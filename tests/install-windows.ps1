@@ -94,7 +94,7 @@ function Get-NewTrace {
     $lines = @()
     if (Test-Path -LiteralPath $trace) { $lines = @(Get-Content -LiteralPath $trace) }
     $new = @($lines | Select-Object -Skip $script:TraceSeen)
-    $script:TraceSeen = $lines.Count
+    $script:TraceSeen = @($lines).Count
     foreach ($line in $new) { Add-Fact "trace: $line" }
     $new
 }
@@ -200,7 +200,7 @@ function Wait-InstalledRunning {
     param([int]$TimeoutSeconds = 45)
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        if ((Get-InstalledProcess).Count -gt 0) { return $true }
+        if (@(Get-InstalledProcess).Count -gt 0) { return $true }
         Start-Sleep -Milliseconds 250
     }
     $false
@@ -211,9 +211,9 @@ function Invoke-Quit {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $code = Invoke-Pulso $P.InstalledExe @('--quit') 30
     $deadline = (Get-Date).AddSeconds(15)
-    while ((Get-InstalledProcess).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    while (@(Get-InstalledProcess).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
     Assert-That ($code -eq 0) "--quit exit code $code (expected 0)"
-    Assert-That ((Get-InstalledProcess).Count -eq 0) "the running Pulso ended ($($watch.ElapsedMilliseconds) ms)"
+    Assert-That (@(Get-InstalledProcess).Count -eq 0) "the running Pulso ended ($($watch.ElapsedMilliseconds) ms)"
 }
 
 function Get-State {
@@ -302,7 +302,7 @@ Invoke-Phase 'fresh install' {
     Assert-That (Test-Trace $lines 'install: installed') 'trace: installed'
 
     $state = Get-State
-    Assert-That (($state.Files.Count -eq 1) -and ($state.Files[0] -eq 'pulso.exe')) "install directory holds exactly pulso.exe: [$($state.Files -join ', ')]"
+    Assert-That ((@($state.Files).Count -eq 1) -and (@($state.Files)[0] -eq 'pulso.exe')) "install directory holds exactly pulso.exe: [$($state.Files -join ', ')]"
     if (Test-Path -LiteralPath $P.InstalledExe) {
         Assert-That ((Get-FileHash -LiteralPath $P.InstalledExe -Algorithm SHA256).Hash -eq $setupHash) "installed copy is byte-identical to Setup ($setupHash)"
         $motw = Get-Item -LiteralPath $P.InstalledExe -Stream Zone.Identifier -ErrorAction SilentlyContinue
@@ -353,7 +353,7 @@ Invoke-Phase 'start and smoke' {
     Add-Fact "Pulso processes: $($running -join '; ')"
     $pe = @(Get-PeFiles $P.InstallDir) + @(Get-PeFiles $P.DataDir | ForEach-Object { "data\$_" })
     $script:Results['pe_inventory'] = $pe
-    Assert-That (($pe.Count -eq 1) -and ($pe[0] -eq 'pulso.exe')) "PE inventory of the install and data folders: [$($pe -join ', ')]"
+    Assert-That ((@($pe).Count -eq 1) -and (@($pe)[0] -eq 'pulso.exe')) "PE inventory of the install and data folders: [$($pe -join ', ')]"
 }
 
 Invoke-Phase 'quit' {
@@ -378,7 +378,7 @@ Invoke-Phase 'same version opened again' {
     Assert-That ($code -eq 0) "plain launch of Setup exit code $code (expected 0, no dialog)"
     Assert-That (Test-Trace $lines 'same version already installed') 'plain launch took the same-version path'
     Start-Sleep -Seconds 2
-    Assert-That ((Get-InstalledProcess).Count -eq 1) "one installed Pulso runs ($((Get-InstalledProcess).Count))"
+    Assert-That (@(Get-InstalledProcess).Count -eq 1) "one installed Pulso runs ($(@(Get-InstalledProcess).Count))"
     Invoke-Quit
 }
 
@@ -397,7 +397,7 @@ Invoke-Phase 'stage 2 refuses a different build' {
     $state = Get-State
     Assert-That (Test-Path -LiteralPath $P.InstalledExe) 'installed exe untouched'
     Assert-That ($state.ShortcutExists -and $state.UninstallKeyExists -and ($null -ne $state.RunValue)) 'shortcut, uninstall key and Run value untouched'
-    Add-Fact "stage-2 copies left in TEMP by the refused run: $($state.TempCopies.Count)"
+    Add-Fact "stage-2 copies left in TEMP by the refused run: $(@($state.TempCopies).Count)"
     Remove-TempCopies
 }
 
@@ -417,7 +417,7 @@ Invoke-Phase 'upgrade over self' {
     Assert-That (Test-Trace $lines 'a different build is installed') 'installer saw a different installed build'
     Assert-That ((Get-FileHash -LiteralPath $P.InstalledExe -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $other -Algorithm SHA256).Hash) 'installed copy is now the other build'
     $state = Get-State
-    Assert-That (($state.Files.Count -eq 1) -and ($state.Files[0] -eq 'pulso.exe')) "install directory still holds exactly pulso.exe: [$($state.Files -join ', ')]"
+    Assert-That ((@($state.Files).Count -eq 1) -and (@($state.Files)[0] -eq 'pulso.exe')) "install directory still holds exactly pulso.exe: [$($state.Files -join ', ')]"
     Assert-That (Wait-InstalledRunning) 'the upgraded copy was started'
 
     $code = Invoke-Pulso $setup @('--install', '--quiet')
@@ -451,11 +451,11 @@ Invoke-Phase 'uninstall' {
     Assert-That (Test-Trace $lines 'stage2: removed everything') 'stage 2: removed everything'
     Assert-NothingInstalled 'after uninstall' -WithData
     $copies = (Get-State).TempCopies
-    $script:Results['stage2_copy_left'] = $copies.Count
-    Add-Fact "stage-2 copy left in TEMP (documented leftover): $($copies.Count) $($copies -join ', ')"
-    Assert-That ($copies.Count -le 1) "at most one stage-2 copy left ($($copies.Count))"
+    $script:Results['stage2_copy_left'] = @($copies).Count
+    Add-Fact "stage-2 copy left in TEMP (documented leftover): $(@($copies).Count) $($copies -join ', ')"
+    Assert-That (@($copies).Count -le 1) "at most one stage-2 copy left ($(@($copies).Count))"
     Remove-TempCopies
-    Assert-That ((Get-State).TempCopies.Count -eq 0) 'the leftover copy can be deleted (not locked)'
+    Assert-That (@((Get-State).TempCopies).Count -eq 0) 'the leftover copy can be deleted (not locked)'
 }
 
 Invoke-Phase 'junction in place of the install directory' {
@@ -478,9 +478,9 @@ Invoke-Phase 'junction in place of the install directory' {
         $lines = Get-NewTrace
         Assert-That ($code -eq 1) "installer exit code $code (expected 1: refused)"
         Assert-That (Test-Trace $lines 'install: refused: link') 'installer refused: link in the way'
-        Assert-That ((Get-InstalledProcess).Count -eq 0 -and @(Get-PulsoProcess).Count -eq 0) 'nothing was started'
+        Assert-That (@(Get-InstalledProcess).Count -eq 0 -and @(Get-PulsoProcess).Count -eq 0) 'nothing was started'
         $behind = @(Get-ChildItem -LiteralPath $canary -Force | ForEach-Object { $_.Name })
-        Assert-That (($behind.Count -eq 1) -and ($behind[0] -eq 'pulso.exe')) "nothing was written behind the junction: [$($behind -join ', ')]"
+        Assert-That ((@($behind).Count -eq 1) -and (@($behind)[0] -eq 'pulso.exe')) "nothing was written behind the junction: [$($behind -join ', ')]"
         $state = Get-State
         Assert-That ((-not $state.ShortcutExists) -and (-not $state.UninstallKeyExists) -and ($null -eq $state.RunValue)) 'no shortcut, uninstall key or Run value was created'
     } finally {
