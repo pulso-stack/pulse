@@ -124,6 +124,6 @@ requests. Test names are Rust test functions unless noted.
 | Window: four commands, `main` only, validated actions | `pulso-app/src/commands.rs`, `ipc.rs`, `capabilities/main.json` | `build_script_and_capability_list_the_same_commands`, `values_are_validated`; `--ui-selftest` results `probe_window_denied` and `navigation_to_dashboard_blocked` (`App` workflow) | implemented (macOS self-test not yet run in CI) |
 | One PE file, System32-only imports, `DependentLoadFlags 0x800` | `pulso-app/build.rs`, `src/main.rs` | `tests/ci/build-windows.ps1` PE inventory gate (`App` workflow) | implemented |
 | DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install` | `tests/install-windows.ps1` | planned |
-| Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` | `tests/install-windows.ps1` | planned |
+| Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` (`fsutil.rs`, `windows/paths.rs`, `windows/uninstall.rs`) | `tests/install-windows.ps1` phases "uninstall", "uninstall while Pulso is running", "junction in place of the install directory", "symbolic link in place of the install directory", "links in place of the settings, data and WebView2 folders", "junction inside the data folder" (`Install` workflow) | implemented |
 | Support report redaction | `pulso-app/src/actions.rs` | `reports_hide_serials` | implemented |
 | No `unsafe` in the server and adb crates | `pulso-core`, `pulso-adb` | `#![forbid(unsafe_code)]` (compiler) | implemented |
