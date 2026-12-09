@@ -785,7 +785,12 @@ mod tests {
     fn window_labels_are_not_repeated() {
         // Advanced and Help are panels of their own: the footer must not repeat them.
         let html = include_str!("../ui/index.html");
-        for key in ["footer.advanced", "footer.help", "footer.preview", "footer.quit"] {
+        for key in [
+            "footer.advanced",
+            "footer.help",
+            "footer.preview",
+            "footer.quit",
+        ] {
             let attribute = format!("data-text=\"{key}\"");
             assert_eq!(html.matches(attribute.as_str()).count(), 1, "{key}");
         }
