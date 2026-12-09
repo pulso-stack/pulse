@@ -44,19 +44,18 @@ repository:
 - **Approvers** (approve each signing request):
   [@pulso-stack](https://github.com/pulso-stack)
 
-Multi-factor authentication will be enabled for this account on GitHub, and on SignPath when the
-account is created, before the first signed release. Changes from other contributors reach `main`
-only through pull requests reviewed by the maintainer. Protection of the `main` branch and of the
-`v*` release tags is planned before `0.1.0`. Build scripts and workflow files are part of the
-source code and are reviewed in the same way. If more maintainers join, this section will list
-them and their roles.
+Multi-factor authentication is enabled for this account on GitHub, and will be enabled on
+SignPath when the account is created, before the first signed release. Changes from other
+contributors reach `main` only through pull requests reviewed by the maintainer. The `main` branch
+is protected by a repository ruleset (no direct pushes, no force pushes, no deletion), and the
+`v*` release tags by another (they cannot be moved, force-pushed or deleted). Build scripts and
+workflow files are part of the source code and are reviewed in the same way. If more maintainers
+join, this section will list them and their roles.
 
 <!--
-Maintainer note: change the paragraph above to the present tense only when it is true:
-- GitHub MFA on pulso-stack: confirmed by the owner;
-- SignPath MFA: the SignPath account exists and has MFA on;
-- `main` protected: GET https://api.github.com/repos/pulso-stack/pulse/branches/main shows
-  "protected": true; tag ruleset for `v*` exists (Settings > Rules > Rulesets).
+Maintainer note: GitHub MFA on pulso-stack confirmed by the owner and the `protect-main` /
+`protect-release-tags` rulesets checked on 2026-12-09. Change the SignPath sentence to the present
+tense only when the SignPath account exists and has MFA on.
 -->
 
 ## Privacy
