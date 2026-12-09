@@ -89,12 +89,31 @@ function Assert-That([bool]$Condition, [string]$What) {
     }
 }
 
-# Trace lines written since the previous call.
+# A running Pulso keeps its log open for writing and appends to the trace file, and
+# [IO.File]::OpenRead asks for FileShare.Read, which Windows refuses while a writer has the
+# file open. Every read of a file Pulso may hold (log, trace, config) goes through here.
+function Open-SharedRead([string]$LiteralPath) {
+    [IO.File]::Open($LiteralPath, [IO.FileMode]::Open, [IO.FileAccess]::Read,
+        ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+}
+
+function Read-SharedText([string]$LiteralPath) {
+    $stream = Open-SharedRead $LiteralPath
+    try {
+        $reader = [IO.StreamReader]::new($stream)
+        try { $reader.ReadToEnd() } finally { $reader.Dispose() }
+    } finally { $stream.Dispose() }
+}
+
+# Trace lines written since the previous call. Only complete lines count: one still being
+# written (no newline yet) is picked up by the next call.
 function Get-NewTrace {
     $lines = @()
-    if (Test-Path -LiteralPath $trace) { $lines = @(Get-Content -LiteralPath $trace) }
+    if (Test-Path -LiteralPath $trace) {
+        $lines = @((Read-SharedText $trace).Split("`n") | Select-Object -SkipLast 1 | ForEach-Object { $_.TrimEnd("`r") })
+    }
     $new = @($lines | Select-Object -Skip $script:TraceSeen)
-    $script:TraceSeen = $lines.Count
+    $script:TraceSeen = @($lines).Count
     foreach ($line in $new) { Add-Fact "trace: $line" }
     $new
 }
@@ -128,11 +147,11 @@ function Invoke-Phase {
     Write-Host '::endgroup::'
     $level = 'notice'
     if ($script:PhaseFailed) { $level = if ($Observation) { 'warning' } else { 'error' } }
-    $body = ($script:Facts -join "`n")
-    Write-Host "::$level title=$(ConvertTo-CommandProperty "install-windows: $Name")::$(ConvertTo-CommandData $body)"
+    $report = ($script:Facts -join "`n")
+    Write-Host "::$level title=$(ConvertTo-CommandProperty "install-windows: $Name")::$(ConvertTo-CommandData $report)"
     if ($env:GITHUB_STEP_SUMMARY) {
         Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Value @(
-            "### $Name ($level)", '', '```', $body, '```', '')
+            "### $Name ($level)", '', '```', $report, '```', '')
     }
     $script:Results[$Name] = [ordered]@{ failed = $script:PhaseFailed; facts = @($script:Facts) }
 }
@@ -200,7 +219,7 @@ function Wait-InstalledRunning {
     param([int]$TimeoutSeconds = 45)
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     while ((Get-Date) -lt $deadline) {
-        if ((Get-InstalledProcess).Count -gt 0) { return $true }
+        if (@(Get-InstalledProcess).Count -gt 0) { return $true }
         Start-Sleep -Milliseconds 250
     }
     $false
@@ -211,9 +230,9 @@ function Invoke-Quit {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     $code = Invoke-Pulso $P.InstalledExe @('--quit') 30
     $deadline = (Get-Date).AddSeconds(15)
-    while ((Get-InstalledProcess).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
+    while (@(Get-InstalledProcess).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
     Assert-That ($code -eq 0) "--quit exit code $code (expected 0)"
-    Assert-That ((Get-InstalledProcess).Count -eq 0) "the running Pulso ended ($($watch.ElapsedMilliseconds) ms)"
+    Assert-That (@(Get-InstalledProcess).Count -eq 0) "the running Pulso ended ($($watch.ElapsedMilliseconds) ms)"
 }
 
 function Get-State {
@@ -258,7 +277,14 @@ function Assert-NothingInstalled([string]$When, [switch]$WithData) {
 function Get-PeFiles([string]$Folder) {
     if (-not (Test-Path -LiteralPath $Folder)) { return @() }
     @(Get-ChildItem -LiteralPath $Folder -Recurse -File -Force | Where-Object {
-            $stream = [IO.File]::OpenRead($_.FullName)
+            $file = $_.FullName
+            try {
+                $stream = Open-SharedRead $file
+            } catch {
+                # Gone since the listing (the running app rotates its log): not a PE file.
+                if (Test-Path -LiteralPath $file) { throw }
+                return $false
+            }
             try { $a = $stream.ReadByte(); $b = $stream.ReadByte() } finally { $stream.Dispose() }
             ($a -eq 0x4D) -and ($b -eq 0x5A)
         } | ForEach-Object { $_.FullName.Substring($Folder.Length).TrimStart('\') })
@@ -277,6 +303,60 @@ function Reset-Install {
     Remove-ItemProperty -LiteralPath $P.RunKey -Name $P.RunValue -ErrorAction SilentlyContinue
     foreach ($path in $P.ConfigDir, $P.DataDir, $P.WebViewDir) { Remove-Item -LiteralPath $path -Recurse -Force -ErrorAction SilentlyContinue }
     Remove-TempCopies
+}
+
+# Name as a person reads it: no '&' accelerator mark, no control or format characters, single
+# spaces, lower case.
+function ConvertTo-UiaKey([string]$Text) {
+    (($Text -replace '&', '') -replace '[\p{C}\s]+', ' ').Trim().ToLowerInvariant()
+}
+
+# One object per UI Automation element below $Top. FindAll only returns the control view, and
+# a task dialog (DirectUI) does not promise its buttons are in it, so the raw view is walked
+# too; elements seen twice are listed once.
+function Get-UiaDescendants($Top) {
+    $automation = [System.Windows.Automation.AutomationElement]
+    $found = [System.Collections.Generic.List[object]]::new()
+    try {
+        foreach ($element in $Top.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $found.Add($element)
+        }
+    } catch { Add-Fact "UI Automation FindAll failed: $($_.Exception.Message)" }
+    try {
+        $walker = [System.Windows.Automation.TreeWalker]::RawViewWalker
+        $pending = [System.Collections.Generic.Queue[object]]::new()
+        $pending.Enqueue($Top)
+        $visited = 0
+        while ($pending.Count -gt 0 -and $visited -lt 2000) {
+            $child = $walker.GetFirstChild($pending.Dequeue())
+            while ($null -ne $child -and $visited -lt 2000) {
+                $visited++
+                $found.Add($child)
+                $pending.Enqueue($child)
+                $child = $walker.GetNextSibling($child)
+            }
+        }
+    } catch { Add-Fact "UI Automation raw view walk stopped: $($_.Exception.Message)" }
+    $seen = [System.Collections.Generic.HashSet[string]]::new()
+    foreach ($element in $found) {
+        try {
+            $id = @($element.GetRuntimeId()) -join '.'
+            if ($id -and -not $seen.Add($id)) { continue }
+            $current = $element.Current
+            $type = $current.ControlType
+            [pscustomobject]@{
+                Element   = $element
+                Name      = "$($current.Name)"
+                Key       = ConvertTo-UiaKey "$($current.Name)"
+                Type      = if ($type) { $type.ProgrammaticName -replace '^ControlType\.', '' } else { '?' }
+                Class     = "$($current.ClassName)"
+                CanInvoke = [bool]$element.GetCurrentPropertyValue($automation::IsInvokePatternAvailableProperty)
+            }
+        } catch {
+            # The element went away while it was read.
+            continue
+        }
+    }
 }
 
 # --------------------------------------------------------------------------------------------
@@ -302,7 +382,7 @@ Invoke-Phase 'fresh install' {
     Assert-That (Test-Trace $lines 'install: installed') 'trace: installed'
 
     $state = Get-State
-    Assert-That (($state.Files.Count -eq 1) -and ($state.Files[0] -eq 'pulso.exe')) "install directory holds exactly pulso.exe: [$($state.Files -join ', ')]"
+    Assert-That ((@($state.Files).Count -eq 1) -and (@($state.Files)[0] -eq 'pulso.exe')) "install directory holds exactly pulso.exe: [$($state.Files -join ', ')]"
     if (Test-Path -LiteralPath $P.InstalledExe) {
         Assert-That ((Get-FileHash -LiteralPath $P.InstalledExe -Algorithm SHA256).Hash -eq $setupHash) "installed copy is byte-identical to Setup ($setupHash)"
         $motw = Get-Item -LiteralPath $P.InstalledExe -Stream Zone.Identifier -ErrorAction SilentlyContinue
@@ -331,7 +411,7 @@ Invoke-Phase 'fresh install' {
     Assert-That ($state.RunValue -eq "`"$($P.InstalledExe)`" --autostart") "Run value = $($state.RunValue)"
     $configFile = Join-Path $P.ConfigDir 'config.json'
     if (Test-Path -LiteralPath $configFile) {
-        $config = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json
+        $config = Read-SharedText $configFile | ConvertFrom-Json
         Assert-That ($config.autostart -eq $true) "config.json autostart = $($config.autostart)"
         Assert-That ($null -eq $config.adb_consent_version) 'a quiet install records no adb consent'
     } else {
@@ -353,7 +433,7 @@ Invoke-Phase 'start and smoke' {
     Add-Fact "Pulso processes: $($running -join '; ')"
     $pe = @(Get-PeFiles $P.InstallDir) + @(Get-PeFiles $P.DataDir | ForEach-Object { "data\$_" })
     $script:Results['pe_inventory'] = $pe
-    Assert-That (($pe.Count -eq 1) -and ($pe[0] -eq 'pulso.exe')) "PE inventory of the install and data folders: [$($pe -join ', ')]"
+    Assert-That ((@($pe).Count -eq 1) -and (@($pe)[0] -eq 'pulso.exe')) "PE inventory of the install and data folders: [$($pe -join ', ')]"
 }
 
 Invoke-Phase 'quit' {
@@ -378,7 +458,7 @@ Invoke-Phase 'same version opened again' {
     Assert-That ($code -eq 0) "plain launch of Setup exit code $code (expected 0, no dialog)"
     Assert-That (Test-Trace $lines 'same version already installed') 'plain launch took the same-version path'
     Start-Sleep -Seconds 2
-    Assert-That ((Get-InstalledProcess).Count -eq 1) "one installed Pulso runs ($((Get-InstalledProcess).Count))"
+    Assert-That (@(Get-InstalledProcess).Count -eq 1) "one installed Pulso runs ($(@(Get-InstalledProcess).Count))"
     Invoke-Quit
 }
 
@@ -397,7 +477,7 @@ Invoke-Phase 'stage 2 refuses a different build' {
     $state = Get-State
     Assert-That (Test-Path -LiteralPath $P.InstalledExe) 'installed exe untouched'
     Assert-That ($state.ShortcutExists -and $state.UninstallKeyExists -and ($null -ne $state.RunValue)) 'shortcut, uninstall key and Run value untouched'
-    Add-Fact "stage-2 copies left in TEMP by the refused run: $($state.TempCopies.Count)"
+    Add-Fact "stage-2 copies left in TEMP by the refused run: $(@($state.TempCopies).Count)"
     Remove-TempCopies
 }
 
@@ -417,7 +497,7 @@ Invoke-Phase 'upgrade over self' {
     Assert-That (Test-Trace $lines 'a different build is installed') 'installer saw a different installed build'
     Assert-That ((Get-FileHash -LiteralPath $P.InstalledExe -Algorithm SHA256).Hash -eq (Get-FileHash -LiteralPath $other -Algorithm SHA256).Hash) 'installed copy is now the other build'
     $state = Get-State
-    Assert-That (($state.Files.Count -eq 1) -and ($state.Files[0] -eq 'pulso.exe')) "install directory still holds exactly pulso.exe: [$($state.Files -join ', ')]"
+    Assert-That ((@($state.Files).Count -eq 1) -and (@($state.Files)[0] -eq 'pulso.exe')) "install directory still holds exactly pulso.exe: [$($state.Files -join ', ')]"
     Assert-That (Wait-InstalledRunning) 'the upgraded copy was started'
 
     $code = Invoke-Pulso $setup @('--install', '--quiet')
@@ -451,11 +531,11 @@ Invoke-Phase 'uninstall' {
     Assert-That (Test-Trace $lines 'stage2: removed everything') 'stage 2: removed everything'
     Assert-NothingInstalled 'after uninstall' -WithData
     $copies = (Get-State).TempCopies
-    $script:Results['stage2_copy_left'] = $copies.Count
-    Add-Fact "stage-2 copy left in TEMP (documented leftover): $($copies.Count) $($copies -join ', ')"
-    Assert-That ($copies.Count -le 1) "at most one stage-2 copy left ($($copies.Count))"
+    $script:Results['stage2_copy_left'] = @($copies).Count
+    Add-Fact "stage-2 copy left in TEMP (documented leftover): $(@($copies).Count) $($copies -join ', ')"
+    Assert-That (@($copies).Count -le 1) "at most one stage-2 copy left ($(@($copies).Count))"
     Remove-TempCopies
-    Assert-That ((Get-State).TempCopies.Count -eq 0) 'the leftover copy can be deleted (not locked)'
+    Assert-That (@((Get-State).TempCopies).Count -eq 0) 'the leftover copy can be deleted (not locked)'
 }
 
 Invoke-Phase 'junction in place of the install directory' {
@@ -478,9 +558,9 @@ Invoke-Phase 'junction in place of the install directory' {
         $lines = Get-NewTrace
         Assert-That ($code -eq 1) "installer exit code $code (expected 1: refused)"
         Assert-That (Test-Trace $lines 'install: refused: link') 'installer refused: link in the way'
-        Assert-That ((Get-InstalledProcess).Count -eq 0 -and @(Get-PulsoProcess).Count -eq 0) 'nothing was started'
+        Assert-That (@(Get-InstalledProcess).Count -eq 0 -and @(Get-PulsoProcess).Count -eq 0) 'nothing was started'
         $behind = @(Get-ChildItem -LiteralPath $canary -Force | ForEach-Object { $_.Name })
-        Assert-That (($behind.Count -eq 1) -and ($behind[0] -eq 'pulso.exe')) "nothing was written behind the junction: [$($behind -join ', ')]"
+        Assert-That ((@($behind).Count -eq 1) -and (@($behind)[0] -eq 'pulso.exe')) "nothing was written behind the junction: [$($behind -join ', ')]"
         $state = Get-State
         Assert-That ((-not $state.ShortcutExists) -and (-not $state.UninstallKeyExists) -and ($null -eq $state.RunValue)) 'no shortcut, uninstall key or Run value was created'
     } finally {
@@ -554,7 +634,7 @@ Invoke-Phase 'v0 running on a non-default port' {
     Assert-That (Test-Trace $lines "port $v0Port carried") "port $v0Port carried over"
     $configFile = Join-Path $P.ConfigDir 'config.json'
     if (Test-Path -LiteralPath $configFile) {
-        $config = Get-Content -LiteralPath $configFile -Raw | ConvertFrom-Json
+        $config = Read-SharedText $configFile | ConvertFrom-Json
         Assert-That ($config.port -eq $v0Port) "config.json port = $($config.port)"
     } else {
         Assert-That $false "config.json written ($configFile)"
@@ -573,6 +653,9 @@ Invoke-Phase 'plain launch shows the install dialog (observation, UI Automation)
     Add-Type -AssemblyName UIAutomationClient
     Add-Type -AssemblyName UIAutomationTypes
     $process = Start-Process -FilePath $setup -PassThru
+    # Keeps the process handle, so ExitCode can be read after the process ended.
+    $null = $process.Handle
+    $cancelledBy = $null
     try {
         $A = [System.Windows.Automation.AutomationElement]
         $byPid = New-Object System.Windows.Automation.PropertyCondition($A::ProcessIdProperty, $process.Id)
@@ -584,9 +667,9 @@ Invoke-Phase 'plain launch shows the install dialog (observation, UI Automation)
         }
         Assert-That ($null -ne $window) 'a dialog window appeared'
         if ($window) {
-            $all = $window.FindAll([System.Windows.Automation.TreeScope]::Descendants, [System.Windows.Automation.Condition]::TrueCondition)
-            $names = @($all | ForEach-Object { $_.Current.Name } | Where-Object { $_ })
-            Add-Fact "dialog texts: $(($names | Select-Object -First 12) -join ' | ')"
+            $elements = @(Get-UiaDescendants $window)
+            $names = @($elements | ForEach-Object { $_.Name } | Where-Object { $_ } | Select-Object -Unique)
+            Add-Fact "dialog texts: $(($names | Select-Object -First 16) -join ' | ')"
             Assert-That (@($names | Where-Object { $_ -like '*Install Pulso on this PC*' }).Count -gt 0) 'the dialog asks "Install Pulso on this PC?"'
             Assert-That (@($names | Where-Object { $_ -like '*Android SDK terms*' }).Count -gt 0) 'the dialog names the Android SDK terms'
             Add-Fact "task dialog with the autostart checkbox: $(@($names | Where-Object { $_ -eq 'Start Pulso when I sign in' }).Count -gt 0)"
@@ -599,18 +682,87 @@ Invoke-Phase 'plain launch shows the install dialog (observation, UI Automation)
                 $bitmap.Save((Join-Path $OutDir 'install-dialog.png'))
                 $graphics.Dispose(); $bitmap.Dispose()
             } catch { Add-Fact "screenshot failed: $($_.Exception.Message)" }
-            $cancel = @($all | Where-Object { $_.Current.Name -eq 'Cancel' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button }) | Select-Object -First 1
-            Assert-That ($null -ne $cancel) 'a Cancel button exists'
-            if ($cancel) {
-                $cancel.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                Assert-That ($process.WaitForExit(15000)) 'the installer ended after Cancel'
-                if ($process.HasExited) { Assert-That ($process.ExitCode -eq 1) "exit code after Cancel $($process.ExitCode) (expected 1)" }
+
+            # Ways to cancel, most direct first. How a task dialog exposes its Cancel (control
+            # type, name with an accelerator, control or raw view) is not a product property,
+            # so the absence of such an element is a fact, not a failure: what is asserted is
+            # that the dialog can be cancelled and that nothing is installed afterwards.
+            $invokePattern = [System.Windows.Automation.InvokePattern]::Pattern
+            $steps = [System.Collections.Generic.List[object]]::new()
+            $named = @($elements | Where-Object { $_.Key -eq 'cancel' })
+            if (@($named).Count -gt 0) {
+                Add-Fact "elements named Cancel: $((@($named) | ForEach-Object { "$($_.Type) class '$($_.Class)' invoke=$($_.CanInvoke)" }) -join '; ')"
+            } else {
+                $invokable = @($elements | Where-Object { $_.CanInvoke } | ForEach-Object { "$($_.Type) '$($_.Name)'" } | Select-Object -First 12)
+                Add-Fact "no element named Cancel is exposed to UI Automation; invokable elements: $($invokable -join '; ')"
             }
+            foreach ($item in @($named | Where-Object { $_.CanInvoke })) {
+                $steps.Add([pscustomobject]@{
+                        Label  = "InvokePattern on the $($item.Type) named '$($item.Name)' (class '$($item.Class)')"
+                        Target = $item.Element
+                        Action = { param($target) $target.GetCurrentPattern($invokePattern).Invoke() }
+                    })
+            }
+            # A label inside the button: the button is the nearest ancestor that can be invoked.
+            foreach ($item in @($named | Where-Object { -not $_.CanInvoke })) {
+                try {
+                    $ancestor = $item.Element
+                    foreach ($level in 1..2) {
+                        $ancestor = [System.Windows.Automation.TreeWalker]::RawViewWalker.GetParent($ancestor)
+                        if ($null -eq $ancestor -or $ancestor -eq $window) { break }
+                        if ([bool]$ancestor.GetCurrentPropertyValue($A::IsInvokePatternAvailableProperty)) {
+                            $steps.Add([pscustomobject]@{
+                                    Label  = "InvokePattern on the ancestor (level $level) of the $($item.Type) named '$($item.Name)'"
+                                    Target = $ancestor
+                                    Action = { param($target) $target.GetCurrentPattern($invokePattern).Invoke() }
+                                })
+                            break
+                        }
+                    }
+                } catch { Add-Fact "no invokable ancestor for the $($item.Type) named '$($item.Name)': $($_.Exception.Message)" }
+            }
+            # The dialog allows cancellation (TDF_ALLOW_DIALOG_CANCELLATION; a message box
+            # with a Cancel button behaves the same): closing the window or Esc is a Cancel.
+            # The managed UI Automation client has no LegacyIAccessible pattern, so there is
+            # no DoDefaultAction step.
+            $steps.Add([pscustomobject]@{
+                    Label  = 'WindowPattern.Close on the dialog window'
+                    Target = $window
+                    Action = { param($target) $target.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }
+                })
+            $steps.Add([pscustomobject]@{
+                    Label  = 'WM_CLOSE to the dialog window (Process.CloseMainWindow)'
+                    Target = $process
+                    Action = { param($target) $target.Refresh(); if (-not $target.CloseMainWindow()) { throw 'the process has no main window' } }
+                })
+            $steps.Add([pscustomobject]@{
+                    Label  = 'Escape key sent to the focused dialog'
+                    Target = $window
+                    Action = {
+                        param($target)
+                        Add-Type -AssemblyName System.Windows.Forms
+                        $target.SetFocus()
+                        [System.Windows.Forms.SendKeys]::SendWait('{ESC}')
+                    }
+                })
+            foreach ($step in $steps) {
+                try {
+                    & $step.Action $step.Target
+                } catch {
+                    Add-Fact "$($step.Label): $($_.Exception.Message)"
+                }
+                if ($process.WaitForExit(8000)) { $cancelledBy = $step.Label; break }
+                Add-Fact "$($step.Label): the dialog stayed open"
+            }
+            if ($cancelledBy) { Add-Fact "cancelled by: $cancelledBy" }
+            Assert-That ($null -ne $cancelledBy) 'the dialog can be cancelled and the installer ends'
+            if ($process.HasExited) { Assert-That ($process.ExitCode -eq 1) "exit code after Cancel $($process.ExitCode) (expected 1)" }
         }
     } finally {
         if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue }
     }
-    $null = Get-NewTrace
+    $lines = Get-NewTrace
+    if ($cancelledBy) { Assert-That (Test-Trace $lines 'install: cancelled by the user') 'trace: cancelled by the user' }
     Assert-NothingInstalled 'after Cancel'
 }
 
