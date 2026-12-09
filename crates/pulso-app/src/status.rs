@@ -780,4 +780,24 @@ mod tests {
         }
         assert!(found > 20);
     }
+
+    #[test]
+    fn window_labels_are_not_repeated() {
+        // Advanced and Help are panels of their own: the footer must not repeat them.
+        let html = include_str!("../ui/index.html");
+        for key in [
+            "footer.advanced",
+            "footer.help",
+            "footer.preview",
+            "footer.quit",
+        ] {
+            let attribute = format!("data-text=\"{key}\"");
+            assert_eq!(html.matches(attribute.as_str()).count(), 1, "{key}");
+        }
+        assert!(!html.contains("data-toggle"));
+        // A fixed view button is hidden while the state offers the same action.
+        let script = include_str!("../ui/app.js");
+        assert!(script.contains("var focused = hideRepeatedButtons(buttons);"));
+        assert!(script.contains(".footer button[data-action]"));
+    }
 }
