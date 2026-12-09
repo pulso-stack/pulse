@@ -5,9 +5,9 @@
 
 use crate::http::policy::Rejection;
 
-/// Sends the `Content-Security-Policy` header with the page (plan 3.6 item 8). On since the
-/// `csp` job of `page.yml` showed zero violations in headless Chrome, desktop and phone
-/// viewports; that job and `the_page_csp_is_on_by_default_and_complete` keep it so.
+/// Sends the `Content-Security-Policy` header with the page (plan 3.6 item 8). The `csp` job of
+/// `page.yml` (headless Chrome, desktop and phone viewports, zero violations allowed) and
+/// `the_page_csp_is_on_by_default_and_complete` keep it on.
 pub const PAGE_CSP_ENABLED: bool = true;
 
 /// `Content-Type` of the error texts.

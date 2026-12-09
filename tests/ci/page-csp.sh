@@ -32,8 +32,14 @@ run_chrome() {
     > "$out/$name.html" 2> "$out/$name.log" || true
 }
 
+# Chrome's violation messages ("Refused to ... because it violates the following Content
+# Security Policy directive", newer: "... violates the following ... The action has been
+# blocked"). Matching the message text, not the words "Content-Security-Policy", which the
+# control page's own URL contains. The automatic /favicon.ico request is left out: the page has
+# no icon, the server answers 404 anyway, and a user sees nothing.
 violations() {
-  grep -E -i "Content[ -]Security[ -]Policy|Refused to (execute|apply|load|connect|evaluate)" "$1" || true
+  grep -E -i "violates the following Content Security Policy|Refused to (execute|apply|load|connect|evaluate|frame)" "$1" \
+    | grep -v -i "favicon\.ico" || true
 }
 
 # --- Control ---------------------------------------------------------------------------------
@@ -69,6 +75,18 @@ if [ -z "$header" ]; then
   exit 1
 fi
 echo "Policy: $header"
+
+# The fake sampler reports ready only after its first tick (about one second); Chrome's virtual
+# time would run all the page's polls before that.
+ready=false
+for _ in $(seq 1 100); do
+  if curl -s "${url}api/stats" | grep -q '"ready":true'; then ready=true; break; fi
+  sleep 0.1
+done
+if [ "$ready" != true ]; then
+  echo "::error title=Page CSP::/api/stats never reported ready."
+  exit 1
+fi
 
 # --- Desktop and phone -----------------------------------------------------------------------
 failed=0
