@@ -242,6 +242,12 @@ fn port_owner_name(owner: &PortOwner) -> Option<String> {
     }
 }
 
+/// When the last `am start` worked, the time it was sent; a failed one gives `None`, so a
+/// desktop-browser poll (Preview on this PC) is not taken for the phone (see [`is_polling`]).
+fn worked_show(shown_at: Option<Instant>, show_failed: bool) -> Option<Instant> {
+    shown_at.filter(|_| !show_failed)
+}
+
 /// True when the page on the phone polled recently (plan 3.4: a hint, never proof).
 fn is_polling(polls: Option<PollStats>, shown_at: Option<Instant>, now: Instant) -> bool {
     let Some(polls) = polls else {
@@ -670,7 +676,10 @@ impl AdbPhoneLoop {
         now: Instant,
         out: &mut Reporter<'_>,
     ) {
-        if is_polling((self.polls)(), link.shown_at, now) {
+        // A poll from a desktop browser (Preview on this PC) counts only after a show that
+        // worked: after a failed one, the page that polls is not on the phone.
+        let opened_at = worked_show(link.shown_at, link.show_failed);
+        if is_polling((self.polls)(), opened_at, now) {
             link.polled = true;
             link.show_failed = false;
             self.details().seen_on_phone = true;
@@ -871,6 +880,9 @@ mod tests {
         assert!(!is_polling(Some(polls), None, now));
         assert!(is_polling(Some(polls), Some(now), now));
         assert!(!is_polling(Some(polls), Some(old), now));
+        // After a failed `am start`, Preview on this PC does not make the phone "showing".
+        assert!(!is_polling(Some(polls), worked_show(Some(now), true), now));
+        assert!(is_polling(Some(polls), worked_show(Some(now), false), now));
     }
 
     #[test]
