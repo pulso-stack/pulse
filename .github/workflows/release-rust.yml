@@ -31,7 +31,8 @@
 #
 # To verify a download: SHA256SUMS.txt, and
 #   gh attestation verify <file> --repo pulso-stack/pulse [--bundle Pulso-X.Y.Z.sigstore.json]
-#   (the SBOM attestation bundle is Pulso-X.Y.Z-Windows.spdx.sigstore.json)
+#   (the SBOM attestation bundle is Pulso-X.Y.Z-Windows.spdx.sigstore.json; Pulso-X.Y.Z.intoto.jsonl
+#   holds the provenance bundle again as JSON Lines, for Scorecard and SLSA tooling)
 
 name: Release (Rust)
 
@@ -373,14 +374,22 @@ jobs:
           # gh reads a *.json bundle file as ONE bundle, so each bundle gets its own file:
           #   Pulso-X.Y.Z.sigstore.json               SLSA provenance of every release file
           #   Pulso-X.Y.Z-Windows.spdx.sigstore.json  SBOM attestation of the Windows exe
+          #   Pulso-X.Y.Z.intoto.jsonl                the same provenance bundle as JSON Lines
+          #                                           (one bundle per line), the name OpenSSF
+          #                                           Scorecard (Signed-Releases) and SLSA tools
+          #                                           look for; gh reads it with --bundle too
           provenance="$ASSETS/Pulso-$VERSION.sigstore.json"
+          intoto="$ASSETS/Pulso-$VERSION.intoto.jsonl"
           sbom="$ASSETS/Pulso-$VERSION-Windows.spdx.sigstore.json"
           jq -c . "$BUNDLE_PROVENANCE" > "$provenance"
+          jq -c . "$BUNDLE_PROVENANCE" > "$intoto"
           jq -c . "$BUNDLE_SBOM_WINDOWS" > "$sbom"
-          for file in "$provenance" "$sbom"; do
+          for file in "$provenance" "$intoto" "$sbom"; do
             [ "$(wc -l < "$file")" -eq 1 ] || { echo "::error::$(basename "$file") must hold exactly one bundle"; exit 1; }
           done
-          gh attestation verify "$ASSETS/Pulso-$VERSION-Windows-Setup.exe" --bundle "$provenance" --repo "$GITHUB_REPOSITORY"
+          for bundle in "$provenance" "$intoto"; do
+            gh attestation verify "$ASSETS/Pulso-$VERSION-Windows-Setup.exe" --bundle "$bundle" --repo "$GITHUB_REPOSITORY"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: release-assets
