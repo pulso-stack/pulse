@@ -599,10 +599,16 @@ Invoke-Phase 'plain launch shows the install dialog (observation, UI Automation)
                 $bitmap.Save((Join-Path $OutDir 'install-dialog.png'))
                 $graphics.Dispose(); $bitmap.Dispose()
             } catch { Add-Fact "screenshot failed: $($_.Exception.Message)" }
-            $cancel = @($all | Where-Object { $_.Current.Name -eq 'Cancel' -and $_.Current.ControlType -eq [System.Windows.Automation.ControlType]::Button }) | Select-Object -First 1
+            # A task dialog does not always expose its common buttons as ControlType.Button, so
+            # take any element named Cancel that can be invoked.
+            $invoke = [System.Windows.Automation.InvokePattern]::Pattern
+            $cancel = @($all | Where-Object {
+                    $_.Current.Name -eq 'Cancel' -and [bool]$_.GetCurrentPropertyValue($A::IsInvokePatternAvailableProperty)
+                }) | Select-Object -First 1
+            if ($cancel) { Add-Fact "Cancel control type: $($cancel.Current.ControlType.ProgrammaticName)" }
             Assert-That ($null -ne $cancel) 'a Cancel button exists'
             if ($cancel) {
-                $cancel.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+                $cancel.GetCurrentPattern($invoke).Invoke()
                 Assert-That ($process.WaitForExit(15000)) 'the installer ended after Cancel'
                 if ($process.HasExited) { Assert-That ($process.ExitCode -eq 1) "exit code after Cancel $($process.ExitCode) (expected 1)" }
             }
