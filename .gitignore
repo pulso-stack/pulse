@@ -1,0 +1,12 @@
+# Files created at runtime
+pulso.log
+pulso.pid
+*.log
+.DS_Store
+
+# Local working notes
+CLAUDE.md
+RUST-PLAN-DRAFT.md
+
+# Rust build output
+/target/

@@ -1,0 +1,118 @@
+# Lockfile and rustfmt bootstrap: generates Cargo.lock and mise.lock in CI, runs
+# `cargo fmt --all`, and commits the result in one bot commit.
+#
+# Why this exists: nothing can be compiled, resolved or formatted on the maintainer's PC,
+# so the lockfiles and the rustfmt output are produced here and land in git through a bot
+# commit on the same branch ("CI: update lockfiles and apply rustfmt" when .rs files
+# changed). Only tracked .rs files under crates/ or spikes/ are ever rewritten; no file
+# is created, and the commit job re-checks every path against an allowlist.
+#
+# Pipeline security:
+#   - runs only for pushes (or manual runs) on `rust/**` branches: never on main, tags
+#     or pull requests;
+#   - job `resolve` runs cargo and mise with a read-only token and no stored credentials;
+#   - job `commit` is the only one that can write: it runs no tool, it only copies the
+#     files produced by `resolve` (the two lockfiles and the formatted .rs files) and
+#     pushes them.
+#
+# A push made with the workflow token does not start other workflows, so `commit`
+# starts rust-core.yml itself (workflow_dispatch) after it has pushed.
+#   - If that dispatch is refused (possible while rust-core.yml is not on the default
+#     branch yet), push an empty commit:
+#       git commit --allow-empty -m "Run CI" && git push
+#   - The bot commit starts no pull_request runs either. Open the pull request only
+#     after the lockfile commit has landed, or push an empty commit afterwards, so the
+#     pull request checks (CI, CodeQL, Rust core) run on the final head.
+
+name: Lockfiles and rustfmt
+
+on:
+  push:
+    branches: ['rust/**']
+    paths:
+      - '**/Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'mise.toml'
+      - '.github/workflows/lockfile.yml'
+      - 'tests/ci/lockfiles.sh'
+      - 'tests/ci/commit-lockfiles.sh'
+      - '**/*.rs'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: lockfile-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  MISE_AUTO_INSTALL: "false"   # mise installs only what tests/ci/lockfiles.sh asks for
+
+jobs:
+  resolve:
+    name: Resolve lockfiles and rustfmt
+    if: startsWith(github.ref, 'refs/heads/rust/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # install: false, because an out-of-date mise.lock would make the locked
+      # install fail before the script below can refresh it.
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install: false
+          cache: false
+
+      - name: Generate the lockfiles and format the sources
+        env:
+          MISE_GITHUB_TOKEN: ${{ github.token }}   # read-only; avoids API rate limits in `mise lock`
+        run: bash tests/ci/lockfiles.sh
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lockfiles
+          path: |
+            Cargo.lock
+            mise.lock
+            rustfmt-out/
+          if-no-files-found: error
+          retention-days: 7
+
+  commit:
+    name: Commit the lockfiles and formatting
+    needs: resolve
+    if: startsWith(github.ref, 'refs/heads/rust/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write   # push the bot commit to the same rust/** branch
+      actions: write    # start rust-core.yml on the new commit (workflow_dispatch)
+    steps:
+      # The only checkout in the repository that keeps its credentials: this job has
+      # to `git push`. It runs no cargo, no mise and no third-party code after it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: true   # zizmor: ignore[artipacked] this job pushes the lockfile commit
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: lockfiles
+          path: ${{ runner.temp }}/lockfiles
+
+      - name: Commit and push if something changed
+        env:
+          BRANCH: ${{ github.ref_name }}
+          LOCK_DIR: ${{ runner.temp }}/lockfiles
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: bash tests/ci/commit-lockfiles.sh

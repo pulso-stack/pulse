@@ -1,0 +1,273 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/logo-horizontal-dark.svg">
+    <img src="assets/brand/logo-horizontal.svg" alt="Pulso" width="360">
+  </picture>
+</p>
+
+[![CI](https://github.com/pulso-stack/pulse/actions/workflows/rust-core.yml/badge.svg)](https://github.com/pulso-stack/pulse/actions/workflows/rust-core.yml) [![CodeQL](https://github.com/pulso-stack/pulse/actions/workflows/codeql.yml/badge.svg)](https://github.com/pulso-stack/pulse/actions/workflows/codeql.yml) [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/pulso-stack/pulse/badge)](https://scorecard.dev/viewer/?uri=github.com/pulso-stack/pulse) [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/17850/badge)](https://www.bestpractices.dev/projects/17850) [![MIT License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+
+Turn an old Android phone into a live monitor for your computer. Plug the phone in with a USB
+cable and it shows your PC's clock, CPU, memory, GPU, network and disks, updated every second.
+No Wi-Fi, no account, and your computer's data stays on your computer and the phone.
+
+## Download
+
+**[Download Pulso from the Releases page](https://github.com/pulso-stack/pulse/releases/latest)**
+and pick the file for your computer. No terminal needed. Test versions (`-beta`) are also listed
+on [all releases](https://github.com/pulso-stack/pulse/releases).
+
+> [!WARNING]
+> **Test versions `0.1.0-beta.N` are not digitally signed.** The first signed version will be
+> `0.1.0` (see the [Code signing policy](CODE_SIGNING.md)). Until then, on Windows:
+> - If your PC has **Smart App Control** turned on, Windows blocks Pulso and offers no way to
+>   continue. Wait for the signed `0.1.0`, or use the older script version described in
+>   [For developers](#the-older-powershell--perl-version).
+> - Otherwise you may see **"Windows protected your PC"** (SmartScreen). Click **More info** and
+>   then **Run anyway**, but only if the file came from this repository's Releases page and its
+>   checksum matches (see [Is this download legit?](#is-this-download-legit)).
+
+### Windows
+
+Needs Windows 10 (22H2) or Windows 11. No administrator rights.
+
+1. Download **`Pulso-X.Y.Z-Windows-Setup.exe`** and open it.
+2. Pulso asks **"Install Pulso on this PC?"** and says what it will do: install for your user
+   only, start when you sign in (you can untick this), keep your phone screen on while it is
+   plugged in, and, if needed, download Google's Android connection tools (about 8 MB). Press
+   **Install**.
+3. The Pulso window opens with a short checklist. Pulso lives next to the clock afterwards (the
+   icon may be hidden behind the small `^` arrow). Right-click it for **Open Pulso**,
+   **Show on phone**, **Preview on this PC**, **Start when I sign in** and **Quit Pulso**.
+
+There is one file: the same `Setup.exe` is the installer, the app and the uninstaller.
+
+### macOS
+
+Not available yet in the `0.1.0-beta` versions: the macOS app is planned and will be a
+`Pulso-X.Y.Z-macOS.dmg` on the same Releases page. It will not be notarized by Apple, so macOS
+will ask you to allow it once in **System Settings > Privacy & Security > Open Anyway**. Until
+then, Mac users can run the [older Perl version](#the-older-powershell--perl-version).
+
+### On the phone (Android)
+
+1. Turn on **Developer options**: open **Settings > About phone** and tap **Build number**
+   seven times (Xiaomi: **MIUI version**).
+2. In **Developer options**, turn on **USB debugging**.
+3. Plug the phone into the computer with a USB **data** cable (charge-only cables do not work).
+4. Unlock the phone. It asks **"Allow USB debugging?"**. Tick "Always allow from this computer"
+   and tap **Allow**.
+
+The dashboard opens by itself in a browser on the phone. Tap the screen once for full screen.
+If no browser opens, the Pulso window says what to do.
+
+## Code signing policy
+
+Windows releases from `0.1.0` on will be signed through the free code signing program of
+[SignPath Foundation](https://signpath.org). Exactly one file is signed per release, the
+`Setup.exe`, and only when it was built by this repository's release workflow from a version
+tag. Pulso has a single maintainer, who writes, reviews and approves every release. Read the
+full [Code signing policy](CODE_SIGNING.md), including what is not signed and the privacy
+statement.
+
+## What Pulso changes on your phone, and how it is undone
+
+Pulso changes at most three things on the phone. It writes down the first two before making them
+and puts them back when you quit Pulso, when you uninstall it, and when it starts again after a
+crash.
+
+| Change | Why | How it is undone |
+|---|---|---|
+| A USB port forwarding (`adb reverse`) so that the phone's `localhost` reaches the PC | The dashboard travels over the cable, not over Wi-Fi | Removed when Pulso quits, and by itself when the cable is unplugged. A forwarding made by another tool is left alone. |
+| "Stay awake while charging over USB", only if **Keep the phone screen on while plugged in** is on (the default) | The screen does not turn off while the dashboard shows | The original setting is put back when Pulso quits, but only if nobody changed it in the meantime. If the phone is not plugged in at that moment, Pulso does it the next time that phone is connected (for up to 30 days). |
+| One browser tab with the dashboard | To show it | Not undone (a tab is harmless). Close it like any tab. |
+
+If you want Pulso to leave the phone as it is when it quits, turn on **Leave the phone as it is
+when Pulso quits** in the window's Advanced section.
+
+To turn "Stay awake" off by hand (for example after the older script version): on the phone open
+**Developer options** and turn off **Stay awake**.
+
+## Updates
+
+Pulso does not check for updates and never contacts any server for that. To hear about new
+versions, watch the [Releases page](https://github.com/pulso-stack/pulse/releases) (on GitHub:
+**Watch > Custom > Releases**). To update, download the new `Setup.exe` and open it: it replaces
+the installed version.
+
+## Uninstall
+
+**Windows:** open **Settings > Apps > Installed apps**, find **Pulso**, choose **Uninstall** and
+confirm (or, in the Pulso window, **Help > Uninstall Pulso**). Pulso quits, puts the phone's screen setting back if the phone is plugged in, and
+removes the program, its Start Menu shortcut, its start-up entry, its settings and logs and the
+Android tools it downloaded. If the phone is not plugged in, Pulso asks you to plug it in or to
+continue anyway; in that case turn off **Stay awake** in the phone's Developer options yourself.
+
+**macOS:** planned with the macOS app (**Help > Uninstall Pulso**). If the app was moved to the
+Trash first, delete `~/Library/Application Support/Pulso`, `~/Library/Logs/Pulso` and
+`~/Library/LaunchAgents/io.github.pulso-stack.pulso.plist` by hand.
+
+## Privacy
+
+Pulso has no account, no telemetry, no crash reporting and no update check. The dashboard is
+served only on this computer (`localhost`) and reaches the phone through the USB cable. **Pulso
+makes exactly one network transfer:** if Google's Android platform-tools (`adb`) are not already
+on the computer, and only after you agree (by pressing **Install** or **Get started**), it
+downloads them from `dl.google.com` and checks them against a SHA-256 value fixed in Pulso's
+source code. Pulso sends nothing about you, your computer or your phone with that request; Google
+sees what any download shows (IP address and time), as described in the
+[Google Privacy Policy](https://policies.google.com/privacy). You can avoid the download by
+choosing **Use Android tools from a folder...** instead. Links in the app (Google's terms, the
+Releases page, this page) open in your browser only when you click them. Details:
+[CODE_SIGNING.md, Privacy](CODE_SIGNING.md#privacy).
+
+## Is this download legit?
+
+Every release is built only by GitHub Actions, from a version tag, in this repository. Each
+release comes with:
+
+- **`SHA256SUMS.txt`**: compare it with `Get-FileHash <file>` (Windows) or
+  `shasum -a 256 <file>` (macOS).
+- **A provenance attestation (SLSA)** signed through GitHub, which proves the file was built by
+  this repository's release workflow: `gh attestation verify <file> --repo pulso-stack/pulse`.
+- **An SBOM** (SPDX) listing every component compiled into the program.
+- From `0.1.0` on, **a digital signature on the Windows file** (see the
+  [Code signing policy](#code-signing-policy)).
+
+Step-by-step verification: [SECURITY.md](SECURITY.md#verifying-a-download).
+
+## What it shows
+
+- Clock and date (in the phone's language)
+- CPU (total and per core)
+- Memory
+- GPU (usage, memory and temperature)
+- Network (download/upload)
+- Disks (usage and free space)
+- Computer name and uptime
+
+Each card has a small chart of the last 60 seconds. On Windows, the GPU temperature, name and
+total memory come from NVIDIA's `nvidia-smi` when an NVIDIA driver is installed. Without it, the
+GPU card shows usage and memory in use only; the GPU name and total memory for other GPUs are
+planned.
+
+## How it works
+
+Pulso is one small native program (written in Rust) with a tray icon and one window. It runs a
+tiny web server that listens **only on `localhost`** (port 8080, or the next free one), and the
+phone reaches it through the USB cable with `adb reverse`, so nothing is exposed to the network.
+The dashboard is a single page with no external resources, built into the program.
+
+## Troubleshooting
+
+The Pulso window always says what is wrong in one sentence and offers a button for the next step.
+The **My phone does not show up** panel lists the usual fixes, and **Help > Copy report for
+support** copies a short report (the PC name, your user name and most of the phone's serial are hidden) that you
+can paste into an issue.
+
+**The phone never asks "Allow USB debugging?"**
+Unplug and plug the cable again with the phone unlocked. Still nothing: in Developer options tap
+**Revoke USB debugging authorisations**, then plug in again. If the phone asks what USB is for,
+choose **File transfer**.
+
+**The page does not open on the phone**
+Open a browser on the phone and go to the address the Pulso window shows (`localhost:8080`, for
+example). Some phones have Chrome disabled; enable it in the phone's app settings, open it once
+to get past its welcome screens, then press **Show on phone**.
+
+**Opening `127.0.0.1:8080` gives error 400**
+That is by design: the server only answers to the name `localhost` (a protection against
+malicious websites). Use `http://localhost:8080`, or **Preview on this PC**.
+
+**The phone screen still turns off**
+Check that **Keep the phone screen on while plugged in** is on. Some phones (MIUI, for example)
+also need the browser's battery saver turned off in the phone's app settings.
+
+## Security
+
+The server answers only `GET`/`HEAD` for the page and `/api/stats`, only to `localhost`, and
+refuses requests from other websites. There is no endpoint that runs commands or writes files.
+Details, the threat model and how to report a vulnerability privately: [SECURITY.md](SECURITY.md)
+and [docs/threat-model.md](docs/threat-model.md).
+
+## For developers
+
+Want to help? Read [CONTRIBUTING.md](CONTRIBUTING.md) (how to contribute, what CI checks, the test policy).
+
+Nothing in this project is built on a developer's PC: every build and test runs in GitHub
+Actions (the maintainer's PC runs Smart App Control). The Rust workspace lives in `crates/`:
+
+| Crate | What it is for |
+|---|---|
+| `pulso-core` | `/api/stats` model, sampler, HTTP server and its request policy, settings, logs |
+| `pulso-metrics` | CPU, memory, disks, network, GPU per OS |
+| `pulso-adb` | adb client, phone state and journal, finding or downloading platform-tools |
+| `pulso-app` | the app: tray, window, modes (`--install`, `--uninstall`, `--quit`, ...) |
+| `pulso-install` | per-user install and uninstall, start-up entry, migration from the script version |
+| `pulso-cli` | `pulso-headless`, the server without a window (used by the tests) |
+
+Tools and versions are pinned in `mise.toml` / `mise.lock` and `rust-toolchain.toml`; CI installs
+them with `jdx/mise-action`. Compiler errors show up as public annotations on the workflow run.
+The `/api/stats` contract and `index.html` are the same as in the script version, and
+`tests/smoke.ps1` runs unchanged against both.
+
+### The older PowerShell / Perl version
+
+The first version of Pulso is a set of scripts in `windows/` and `macos/`. They stay here, unchanged,
+until the signed Rust version has been validated (planned for `1.0.0`). They are the way to use
+Pulso on a PC with Smart App Control today. Quit the Rust app before starting them (both use port
+8080 by default).
+
+**Windows** (PowerShell, in the project folder):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\windows\start.ps1           # start; Ctrl+C stops
+powershell -ExecutionPolicy Bypass -File .\windows\stop.ps1 -All       # stop, also when hidden
+powershell -ExecutionPolicy Bypass -File .\windows\install-startup.ps1 # start with Windows; undo: remove-startup.ps1
+```
+
+The scripts are not signed and do not need to be: Smart App Control blocks `.exe`/`.dll` files,
+not scripts, and the default execution policy (RemoteSigned) runs local scripts. If you downloaded
+the project as a `.zip`, run `Get-ChildItem -Recurse | Unblock-File` once in the folder. adb is
+looked for in the Pulso folder, `PATH`, the winget folder and `C:\platform-tools`.
+
+**macOS** (needs only `adb`; uses `/usr/bin/perl` and built-in tools, no `sudo`):
+
+```bash
+chmod +x macos/*.sh
+./macos/start.sh              # stop: Ctrl+C or ./macos/stop.sh
+./macos/install-startup.sh    # start at login; undo: ./macos/remove-startup.sh
+```
+
+Options: `start.ps1 -Port 9090 -Serial SERIAL -Browser ''` and `stop.ps1 -KeepPhone`;
+`start.sh --port 9090 --serial SERIAL --browser com.android.chrome` and `stop.sh --keep-phone`.
+
+On the phone, the scripts run `adb reverse tcp:8080 tcp:8080` (undo:
+`adb reverse --remove tcp:8080`), `adb shell svc power stayon usb` (undo:
+`adb shell svc power stayon false`) and open the page with `am start`. `stop` undoes the first two.
+The scripts keep no record of the phone's original setting, so the Rust app cannot tell their
+changes from your own and does not undo them: turn off **Stay awake** by hand if needed.
+
+## License
+
+[MIT](LICENSE)
+
+<!--
+Maintainer note (invisible on GitHub). Before tagging a release, check that every claim below
+still matches the code in crates/ and the release workflow:
+- merge order: M7 (installer) and M9 (release pipeline) are on main before this text; grep main
+  for the strings the docs quote and fix the docs to what ships, marking anything missing as
+  "planned": "Install Pulso on this PC?", "View terms", "Try again", "Continue anyway"
+  (crates/pulso-install/src/windows/dialog.rs), removal of %APPDATA%\Pulso on uninstall
+  (pulso-install paths.rs), jobs `sign-windows` and `verify-windows` (release-rust.yml);
+- the install dialog, Start Menu entry, "Installed apps" entry and uninstall flow (pulso-install, M7);
+- the asset names and the checksum/SBOM/provenance files (release-rust.yml, M9; the notes top is
+  tests/ci/release-notes.sh, hand-edited sections follow .github/release-notes-template.md);
+- tools/platform-tools.json has a "sha256" for windows and macos (committed from the adb-pin job of
+  adb.yml); without it Pulso cannot download adb, so add the Known-limits line from the template;
+- SECURITY.md and CODE_SIGNING.md: private vulnerability reporting is on
+  (GET /repos/pulso-stack/pulse/private-vulnerability-reporting shows "enabled": true);
+- macOS stays marked "not available yet" until the dmg is built (M3 + M8);
+- the "Download" link: GitHub's /releases/latest only shows releases that are NOT marked as
+  pre-release, so a -beta tag must be published as a normal release for that link to work.
+-->

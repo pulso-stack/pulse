@@ -1,0 +1,124 @@
+# Pulso (Rust rewrite) - workspace root. Owned by lane W: dependency changes go through it.
+#
+# Which cargo commands work where (nothing here needs tauri-cli, Node or a bundler):
+#
+#   Linux (ubuntu-latest; fast lane, no GTK/WebKit packages needed)
+#     cargo fmt --all --check
+#     cargo clippy --locked -p pulso-core -p pulso-adb -p pulso-metrics -p pulso-cli --all-targets -- -D warnings
+#     cargo test   --locked -p pulso-core -p pulso-adb -p pulso-metrics -p pulso-cli
+#     `--workspace` also works on Linux: there pulso-install has no OS module and pulso-app is
+#     a stub `main` (every Tauri dependency is gated to Windows/macOS and its build script
+#     skips tauri-build), but it compiles tauri-build for the host for nothing, so prefer `-p`.
+#
+#   Windows (x86_64-pc-windows-msvc) and macOS (aarch64-apple-darwin, x86_64-apple-darwin)
+#     cargo clippy --locked --workspace --all-targets -- -D warnings
+#     cargo test   --locked --workspace
+#     cargo build  --locked -p pulso-app            (debug; still a production build, see below)
+#     cargo build  --locked --release -p pulso-app  (the shipped binary `pulso` / `pulso.exe`)
+#     cargo run    --locked -p pulso-cli -- --print-page-hash
+#     macOS arm64 only: cargo check --locked --workspace --target x86_64-apple-darwin
+#
+# Rules the pipeline must respect:
+#   - Do NOT set RUSTFLAGS / CARGO_ENCODED_RUSTFLAGS / CARGO_BUILD_RUSTFLAGS: any of them
+#     replaces the rustflags of .cargo/config.toml (`+crt-static` on windows-msvc). Pass lints
+#     after `--` as above.
+#   - `custom-protocol` is a Cargo feature of the `tauri` dependency in crates/pulso-app/Cargo.toml,
+#     never a command-line flag, so every build embeds `crates/pulso-app/ui/` (no dev server).
+#   - Cargo.lock does not exist until the CI bootstrap generates it; nothing here invents one.
+#   - tauri-build writes `crates/pulso-app/gen/` during a build (ignored by that crate's
+#     .gitignore); `/target/` must be ignored by the root .gitignore.
+
+[workspace]
+resolver = "3"
+members = [
+    "crates/pulso-core",
+    "crates/pulso-metrics",
+    "crates/pulso-adb",
+    "crates/pulso-install",
+    "crates/pulso-cli",
+    "crates/pulso-app",
+]
+
+[workspace.package]
+version = "0.1.0-beta.3"
+edition = "2024"
+# Equal to the toolchain pinned in rust-toolchain.toml and mise.toml (only that one is built).
+rust-version = "1.100"
+license = "MIT"
+repository = "https://github.com/pulso-stack/pulse"
+publish = false
+
+# Versions verified on crates.io on 2026-12-07 (latest stable of each, except `windows`:
+# Tauri 2.13 needs ^0.62 and sysinfo 0.40.5 needs >=0.62,<0.63, so 0.62.x is the only
+# release line both accept; Tauri and sysinfo are bumped together).
+[workspace.dependencies]
+# Workspace crates.
+pulso-core = { path = "crates/pulso-core" }
+pulso-metrics = { path = "crates/pulso-metrics" }
+pulso-adb = { path = "crates/pulso-adb" }
+pulso-install = { path = "crates/pulso-install" }
+
+# UI (pulso-app only). `custom-protocol` = production build (bundled assets, no dev server).
+tauri = { version = "2.13.0", features = ["custom-protocol", "tray-icon"] }
+tauri-build = { version = "2.8.0" }
+tauri-plugin-single-instance = { version = "2.5.5" }
+tauri-plugin-dialog = { version = "2.9.0" }
+
+# Metrics.
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
+libc = { version = "0.2.191" }
+windows = { version = "0.62.2", features = [
+    # Shared.
+    "Win32_Foundation",
+    "Win32_Security",
+    # Metrics: disks, network, host name, clock, CPU fallback, PDH GPU counters.
+    "Win32_Storage_FileSystem",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_System_SystemInformation",
+    "Win32_System_WindowsProgramming",
+    "Win32_System_Performance",
+    "Win32_System_Threading",
+    # Signer checks (nvidia-smi, located adb): WinVerifyTrust and the certificate chain.
+    "Win32_Security_WinTrust",
+    "Win32_Security_Cryptography",
+    # Install, uninstall, autostart, shortcuts, native dialog, opener, DLL search order.
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_Com",
+    "Win32_UI_Shell",
+    "Win32_UI_Shell_Common",
+    "Win32_UI_Controls",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+# HTTP server.
+socket2 = { version = "0.6.5", features = ["all"] }
+httparse = { version = "1.10.1" }
+
+# Model, config, journal.
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = { version = "1.0.157" }
+
+# Logging (rotation is built in; colours and the regex text filter are not needed).
+log = { version = "0.4.35" }
+flexi_logger = { version = "0.32.0", default-features = false }
+
+# adb download: sync HTTP with the OS trust store, ring as the only crypto provider.
+ureq = { version = "3.6.0", default-features = false, features = [
+    "rustls-no-provider",
+    "platform-verifier",
+    "win-system-proxy",
+] }
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12"] }
+sha2 = { version = "0.11.3" }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
+
+# Plan 6.4. `panic = "unwind"` is required by the watchdog (catch_unwind).
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = "symbols"
+panic = "unwind"
+overflow-checks = true

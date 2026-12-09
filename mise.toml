@@ -1,0 +1,56 @@
+# mise (https://mise.jdx.dev) is the single source of truth for tool versions.
+#
+# - CI: every job installs its tools with jdx/mise-action (mise itself is pinned
+#   there to the version in `min_version` below; tests/ci/policy.sh checks that
+#   the two agree).
+# - Contributors: `mise install` reproduces the same toolchain locally.
+#   mise is not required to build: rustup alone still works through
+#   rust-toolchain.toml, whose `channel` must equal the `rust` version below
+#   (tests/ci/policy.sh checks it).
+#
+# Versions are exact pins. `mise.lock` (generated in CI by
+# .github/workflows/lockfile.yml, committed next to Cargo.lock) adds download
+# URLs and checksums. When it exists, jdx/mise-action installs with
+# `mise install --locked` on its own: a tool without a lock entry, or a download
+# without a recorded checksum, fails the job before anything is downloaded.
+# The `lockfile` setting is left unset on purpose: mise then reads and updates
+# an existing mise.lock but never creates one as a side effect of an install
+# (only `mise lock`, run by tests/ci/lockfiles.sh, creates it).
+
+min_version = "2026.12.5"
+
+[settings]
+# Platforms `mise lock` resolves: the four GitHub-hosted runners CI uses.
+# These platforms are "named": `mise lock --check` fails when a tool has no
+# build for one of them, unless the tool's `os` option leaves that platform out.
+lockfile_platforms = ["linux-x64", "macos-arm64", "macos-x64", "windows-x64"]
+
+[settings.cargo]
+# `cargo:` tools are always built from source with `cargo install`:
+# no prebuilt binary wraps rustc in the release build (cargo-auditable).
+binstall = false
+
+[tools]
+# Installed through rustup. Inside the mise environment RUSTUP_TOOLCHAIN is set,
+# which makes rustup ignore rust-toolchain.toml, so the components CI needs are
+# listed here too. Cross targets are added by the job that needs them.
+rust = { version = "1.100.1", profile = "minimal", components = ["rustfmt", "clippy"] }
+
+# CI tools (registry short names resolve to the aqua backend, which verifies
+# the release checksum / GitHub artifact attestation of each download, and whose
+# download URL and checksum per platform are recorded in mise.lock).
+#
+# cargo-deny publishes no Intel macOS build (release assets of 0.22.3: Linux x64
+# and arm64, Windows x64, macOS arm64). `os` limits the tool to the platforms it
+# has a build for, so mise.lock is complete without a macos-x64 entry; CI runs
+# cargo-deny on Linux only. On a platform outside `os` mise skips the tool without
+# an error: never add cargo-deny to the `install_args` of a macos-15-intel job
+# (`cargo deny` would then simply not be found).
+cargo-deny = { version = "0.22.3", os = ["linux", "windows", "macos/arm64"] }
+zizmor = "1.33.1"
+
+# Release build only (M9): embeds the dependency list in the binary for the SBOM.
+# The cargo backend (like `rust`, installed by rustup) has no download URL to
+# lock: mise.lock records its exact version only, and `cargo install` fetches the
+# crate from crates.io, which verifies it against the registry index checksum.
+"cargo:cargo-auditable" = "0.7.8"

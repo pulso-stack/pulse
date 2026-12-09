@@ -1,0 +1,468 @@
+# Release of the Rust version (plan 6.4, milestone M9). Tags only; a manual run is a dry run.
+#
+#   tag vX.Y.Z            release: build, test, (sign), attest, publish a normal GitHub release
+#   tag vX.Y.Z-beta.N     public pre-release (owner decision 2026-12-07: unsigned pre-releases
+#   tag vX.Y.Z-rc.N       before the first signed 0.1.0); the whole path runs (attest, draft,
+#                         upload, undraft) but the release is marked pre-release and is NEVER
+#                         sent to SignPath. macOS is optional for pre-releases only: if the dmg
+#                         fails to build or test, the pre-release ships without it (the notes
+#                         say so); a full release fails instead.
+#   workflow_dispatch     read-only dry run: build, test, SBOMs and checksums as workflow
+#                         artifacts; no attestation (it would write a permanent public
+#                         transparency-log entry for a non-release), no environment, no publish.
+#
+# Jobs: check -> build-windows -> test-windows, sbom-check (macOS returns in phase 2)
+#       -> sign-windows -> verify-windows (signed releases only) -> attest -> publish
+#       (dry-run instead of sign/attest/publish on workflow_dispatch).
+#
+# Pipeline security:
+#   - no permissions by default; each job asks for the minimum it needs; only `attest`
+#     (id-token, attestations) and `publish` (contents: write) can write anything;
+#   - the SignPath token and the publish step live in the environment `release`, which the
+#     owner limits to tags v* with a required reviewer (GitHub settings);
+#   - actions pinned by commit SHA; checkout never persists credentials;
+#   - NO cache of any kind in this workflow (jdx/mise-action with `cache: false`, no
+#     Swatinem/rust-cache): a release must not read state written by other runs;
+#   - tools come from mise.toml through jdx/mise-action (mise itself pinned); cargo-auditable is
+#     built from source by mise's cargo backend (no prebuilt binary wraps rustc); syft comes from
+#     anchore/sbom-action/download-syft (pinned, installer verifies the release checksum);
+#   - `cargo fetch --locked` first, then every build runs with CARGO_NET_OFFLINE=true;
+#     every cargo call uses --locked; never RUSTFLAGS; no ${{ }} inside run:.
+#
+# To verify a download: SHA256SUMS.txt, and
+#   gh attestation verify <file> --repo pulso-stack/pulse [--bundle Pulso-X.Y.Z.sigstore.json]
+#   (the SBOM attestation bundle is Pulso-X.Y.Z-Windows.spdx.sigstore.json)
+
+name: Release (Rust)
+
+on:
+  push:
+    tags: ['v*.*.*']
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: release-rust-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MISE_AUTO_INSTALL: "false"   # each job installs exactly the tools it names, nothing implicitly
+
+jobs:
+  check:
+    name: Check the tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      core: ${{ steps.check.outputs.core }}
+      release: ${{ steps.check.outputs.release }}
+      prerelease: ${{ steps.check.outputs.prerelease }}
+      sign: ${{ steps.check.outputs.sign }}
+      macos_optional: ${{ steps.check.outputs.macos_optional }}
+      epoch: ${{ steps.check.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0   # "the tagged commit is on main" needs origin/main
+      - name: Tag format, workspace version, commit on main
+        id: check
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
+          SIGNPATH_ORG_SET: ${{ vars.SIGNPATH_ORGANIZATION_ID != '' }}
+        run: bash tests/ci/release-check.sh
+
+  build-windows:
+    name: Build (Windows)
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    outputs:
+      artifact-id: ${{ steps.upload.outputs.artifact-id }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      SOURCE_DATE_EPOCH: ${{ needs.check.outputs.epoch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Rust diagnostics as annotations
+        run: echo "::add-matcher::.github/matchers/rust.json"
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust cargo:cargo-auditable
+          cache: false
+      - name: Fetch the locked dependencies
+        run: cargo fetch --locked
+      - name: Build offline (cargo auditable) and check what ships
+        shell: pwsh
+        env:
+          CARGO_NET_OFFLINE: "true"
+        run: ./tests/ci/build-windows.ps1 -Auditable -OutDir "$env:RUNNER_TEMP/build"
+      - name: Release name and VERSIONINFO
+        shell: pwsh
+        run: ./tests/ci/release-windows-package.ps1 -Exe "$env:RUNNER_TEMP/build/pulso.exe" -Version "$env:VERSION" -OutDir "$env:RUNNER_TEMP/dist"
+      # The artifact SignPath receives: a zip holding exactly Pulso-<version>-Windows-Setup.exe
+      # (packaging/signpath/artifact-configuration.xml).
+      - name: Upload the unsigned exe
+        id: upload
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-unsigned
+          path: ${{ runner.temp }}/dist/Pulso-*-Windows-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: windows-build-facts
+          path: |
+            ${{ runner.temp }}/build/*.json
+            ${{ runner.temp }}/build/*.txt
+          if-no-files-found: ignore
+          retention-days: 30
+
+  test-windows:
+    name: Test the release exe (Windows)
+    needs: [check, build-windows]
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-unsigned
+          path: ${{ runner.temp }}/unsigned
+      - name: Install / headless smoke / quit
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+          RELEASE: ${{ needs.check.outputs.release }}
+        # Tag releases require the install test (M7); dry runs only warn when it is missing.
+        run: |
+          $extra = @{}
+          if ($env:RELEASE -eq 'true') { $extra['RequireInstallTest'] = $true }
+          ./tests/ci/release-test-windows.ps1 -Exe "$env:RUNNER_TEMP/unsigned/Pulso-$env:VERSION-Windows-Setup.exe" -OutDir "$env:RUNNER_TEMP/test-windows" @extra
+      - name: Window and tray (UI Automation, fake adb server)
+        shell: pwsh
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: ./tests/ui-windows.ps1 -Exe "$env:RUNNER_TEMP/unsigned/Pulso-$env:VERSION-Windows-Setup.exe" -OutDir "$env:RUNNER_TEMP/test-windows/ui"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: test-windows
+          path: ${{ runner.temp }}/test-windows/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  sbom-check:
+    name: SBOMs from the binaries (generate + check)
+    needs: [check, build-windows]
+    if: ${{ !cancelled() && needs.check.result == 'success' && needs.build-windows.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      MACOS_BUILT: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download syft
+        id: syft
+        uses: anchore/sbom-action/download-syft@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          syft-version: v1.57.2
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-unsigned
+          path: ${{ runner.temp }}/windows
+      - name: Generate and check
+        env:
+          SYFT: ${{ steps.syft.outputs.cmd }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/sboms"
+          bash tests/ci/release-sbom.sh "$SYFT" "$RUNNER_TEMP/sboms/Pulso-$VERSION-Windows.spdx.json" \
+            "Pulso-Windows" "$VERSION" "$RUNNER_TEMP/windows/Pulso-$VERSION-Windows-Setup.exe"
+          if [ "$MACOS_BUILT" = true ]; then
+            bash tests/ci/release-sbom.sh "$SYFT" "$RUNNER_TEMP/sboms/Pulso-$VERSION-macOS.spdx.json" \
+              "Pulso-macOS" "$VERSION" "$RUNNER_TEMP/macos/pulso-x86_64" "$RUNNER_TEMP/macos/pulso-aarch64"
+          else
+            echo "::warning title=SBOM::No macOS build in this run: no macOS SBOM."
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sboms
+          path: ${{ runner.temp }}/sboms/
+          if-no-files-found: error
+          retention-days: 30
+
+  sign-windows:
+    name: Sign (SignPath)
+    needs: [check, build-windows, test-windows, sbom-check]
+    # Full release tags only, and only once vars.SIGNPATH_ORGANIZATION_ID exists (check job).
+    # macOS is mandatory on full releases: no signing request for a release attest would refuse.
+    if: ${{ !cancelled() && needs.check.outputs.sign == 'true' && needs.test-windows.result == 'success' && needs.sbom-check.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    environment: release
+    permissions:
+      contents: read
+      actions: read   # SignPath downloads the windows-unsigned artifact through this
+    steps:
+      - name: Submit the signing request and wait
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: pulso
+          signing-policy-slug: release-signing
+          github-artifact-id: ${{ needs.build-windows.outputs.artifact-id }}
+          parameters: |
+            version: "${{ needs.check.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 18000   # approval at SignPath is manual
+          output-artifact-directory: ${{ runner.temp }}/signed
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-signed
+          path: ${{ runner.temp }}/signed/Pulso-*-Windows-Setup.exe
+          if-no-files-found: error
+          retention-days: 30
+
+  verify-windows:
+    name: Verify the signed exe (Windows)
+    needs: [check, sign-windows]
+    if: ${{ !cancelled() && needs.sign-windows.result == 'success' }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-unsigned
+          path: ${{ runner.temp }}/unsigned
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-signed
+          path: ${{ runner.temp }}/signed
+      - name: Signature, signer, same sections as the tested build
+        shell: pwsh
+        run: ./tests/ci/release-verify-windows.ps1 -Signed "$env:RUNNER_TEMP/signed/Pulso-$env:VERSION-Windows-Setup.exe" -Unsigned "$env:RUNNER_TEMP/unsigned/Pulso-$env:VERSION-Windows-Setup.exe"
+      - name: Install / headless smoke / quit with the signed file
+        shell: pwsh
+        run: ./tests/ci/release-test-windows.ps1 -Exe "$env:RUNNER_TEMP/signed/Pulso-$env:VERSION-Windows-Setup.exe" -OutDir "$env:RUNNER_TEMP/verify-windows" -RequireInstallTest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: verify-windows
+          path: ${{ runner.temp }}/verify-windows/
+          if-no-files-found: ignore
+          retention-days: 30
+
+  attest:
+    name: Checksums and attestations
+    needs: [check, build-windows, test-windows, sbom-check, sign-windows, verify-windows]
+    # Tag pushes only. Windows built, tested and SBOM-checked; signed and verified when signing
+    # applies (fail closed: a failed or missing signature publishes nothing); macOS built and
+    # tested unless optional (pre-releases).
+    if: >-
+      ${{ !cancelled()
+      && needs.check.outputs.release == 'true'
+      && needs.build-windows.result == 'success'
+      && needs.test-windows.result == 'success'
+      && needs.sbom-check.result == 'success'
+      && ((needs.check.outputs.sign == 'true' && needs.sign-windows.result == 'success' && needs.verify-windows.result == 'success')
+          || (needs.check.outputs.sign != 'true' && needs.sign-windows.result == 'skipped')) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write       # Sigstore signing certificate for the attestations
+      attestations: write   # store the attestations on GitHub
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      SIGNED: ${{ needs.check.outputs.sign }}
+      MACOS: "false"
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-unsigned
+          path: ${{ runner.temp }}/unsigned
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.check.outputs.sign == 'true'
+        with:
+          name: windows-signed
+          path: ${{ runner.temp }}/signed
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sboms
+          path: ${{ runner.temp }}/sboms
+      - name: Assemble the final files and SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          assets="$RUNNER_TEMP/assets"
+          mkdir -p "$assets"
+          exe="Pulso-$VERSION-Windows-Setup.exe"
+          if [ "$SIGNED" = true ]; then
+            cp "$RUNNER_TEMP/signed/$exe" "$assets/$exe"
+          else
+            cp "$RUNNER_TEMP/unsigned/$exe" "$assets/$exe"
+          fi
+          cp "$RUNNER_TEMP/sboms/Pulso-$VERSION-Windows.spdx.json" "$assets/"
+          if [ "$MACOS" = true ]; then
+            cp "$RUNNER_TEMP/macos/Pulso-$VERSION-macOS.dmg" "$assets/"
+            cp "$RUNNER_TEMP/sboms/Pulso-$VERSION-macOS.spdx.json" "$assets/"
+          fi
+          (cd "$assets" && sha256sum -- * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          # Provenance subjects: every final file, plus the unsigned build (digest only) so the
+          # signed exe can be linked to the build that was tested.
+          cp "$assets/SHA256SUMS.txt" "$RUNNER_TEMP/provenance-subjects.txt"
+          if [ "$SIGNED" = true ]; then
+            unsigned_sha="$(sha256sum "$RUNNER_TEMP/unsigned/$exe" | cut -d' ' -f1)"
+            echo "$unsigned_sha  Pulso-$VERSION-Windows-Setup.unsigned.exe" >> "$RUNNER_TEMP/provenance-subjects.txt"
+          fi
+          echo "ASSETS=$assets" >> "$GITHUB_ENV"
+      - name: Provenance (SLSA)
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: ${{ runner.temp }}/provenance-subjects.txt
+      - name: SBOM attestation (Windows)
+        id: sbom-windows
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/assets/Pulso-${{ needs.check.outputs.version }}-Windows-Setup.exe
+          sbom-path: ${{ runner.temp }}/assets/Pulso-${{ needs.check.outputs.version }}-Windows.spdx.json
+      - name: Save the bundles (one Sigstore bundle per file) and verify them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE_PROVENANCE: ${{ steps.provenance.outputs.bundle-path }}
+          BUNDLE_SBOM_WINDOWS: ${{ steps.sbom-windows.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          # gh reads a *.json bundle file as ONE bundle, so each bundle gets its own file:
+          #   Pulso-X.Y.Z.sigstore.json               SLSA provenance of every release file
+          #   Pulso-X.Y.Z-Windows.spdx.sigstore.json  SBOM attestation of the Windows exe
+          provenance="$ASSETS/Pulso-$VERSION.sigstore.json"
+          sbom="$ASSETS/Pulso-$VERSION-Windows.spdx.sigstore.json"
+          jq -c . "$BUNDLE_PROVENANCE" > "$provenance"
+          jq -c . "$BUNDLE_SBOM_WINDOWS" > "$sbom"
+          for file in "$provenance" "$sbom"; do
+            [ "$(wc -l < "$file")" -eq 1 ] || { echo "::error::$(basename "$file") must hold exactly one bundle"; exit 1; }
+          done
+          gh attestation verify "$ASSETS/Pulso-$VERSION-Windows-Setup.exe" --bundle "$provenance" --repo "$GITHUB_REPOSITORY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets/
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Publish the GitHub release
+    needs: [check, attest]
+    if: ${{ !cancelled() && needs.attest.result == 'success' && needs.check.outputs.release == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: release
+    permissions:
+      contents: write   # create the release and upload its files
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      SIGNED: ${{ needs.check.outputs.sign }}
+      PRERELEASE: ${{ needs.check.outputs.prerelease }}
+      MACOS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/assets
+      - name: Draft, upload every file, then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          REPO="$GITHUB_REPOSITORY" bash tests/ci/release-notes.sh > "$RUNNER_TEMP/notes.md"
+          cat "$RUNNER_TEMP/notes.md"
+          kind=(--latest)
+          if [ "$PRERELEASE" = true ]; then kind=(--prerelease --latest=false); fi
+          # Draft first: the release only becomes visible (and, with immutable releases, frozen)
+          # once every file is attached.
+          gh release create "$TAG" "$RUNNER_TEMP"/assets/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --verify-tag \
+            --draft \
+            --title "Pulso $VERSION" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --generate-notes \
+            "${kind[@]}"
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          echo "::notice title=Release::Published $TAG ($(ls "$RUNNER_TEMP/assets" | tr '\n' ' '))"
+
+  dry-run:
+    name: Dry run artifacts (checksums)
+    needs: [check, build-windows, test-windows, sbom-check]
+    if: ${{ !cancelled() && github.event_name == 'workflow_dispatch' && needs.sbom-check.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      MACOS: "false"
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: windows-unsigned
+          path: ${{ runner.temp }}/dry-run
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sboms
+          path: ${{ runner.temp }}/dry-run
+      - name: SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/dry-run"
+          sha256sum -- * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          echo "::notice title=Dry run::$VERSION: $(ls | tr '\n' ' ')(macOS built: $MACOS). Nothing was attested, signed or published."
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dry-run
+          path: ${{ runner.temp }}/dry-run/
+          if-no-files-found: error
+          retention-days: 14

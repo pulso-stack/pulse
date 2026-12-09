@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" width="20" height="20" shape-rendering="crispEdges">
+  <title>Pulso</title>
+  <!-- App icon at 20 px (the 20 px frame of pulso.ico, used by Windows at 125 % scaling), redrawn by hand
+       on the pixel grid because app-icon.svg scaled to 20 px blurs the heartbeat into the first bar.
+       Same three colours as app-icon.svg. Phone body 14x18 px, corners notched instead of rounded. -->
+  <path d="M4 1H16V2H17V18H16V19H4V18H3V2H4Z" fill="#E8572E"/>
+  <!-- Screen (12x12 px) and home button (2x2 px) -->
+  <path d="M4 3H16V15H4Z M9 16H11V18H9Z" fill="#2A1A14"/>
+  <!-- Baseline (row 11), one heartbeat (1 px spike up 4 rows, 1 px dip down 2 rows), a 1 px gap,
+       then two 2 px rising bars (3 and 6 rows) with a 1 px gap between them.
+       A free column is kept left and right, and free rows above the tall bar and below the dip. -->
+  <path d="M5 11H15V12H5Z M7 7H8V11H7Z M8 12H9V14H8Z M10 8H12V11H10Z M13 5H15V11H13Z" fill="#FFD27A"/>
+</svg>

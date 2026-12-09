@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" width="18" height="18" shape-rendering="crispEdges">
+  <title>Pulso</title>
+  <!-- macOS template image: black + alpha only. Screen and home button are holes (even-odd). -->
+  <path fill="#000000" fill-rule="evenodd" d="M4 1H14V2H15V16H14V17H4V16H3V2H4Z M4 3V13H14V3Z M8 14V15H10V14Z"/>
+  <!-- Signal inside the screen hole: baseline (row 9), heartbeat (spike up 4 rows, dip down 2 rows), two rising bars.
+       A free row is kept above the tall bar and below the dip so nothing touches the frame.
+       The tall bar is 5 rows here (6 in tray-16.svg) because the screen hole starts at row 3, not row 2. -->
+  <path fill="#000000" d="M5 9H13V10H5Z M6 5H7V9H6Z M7 10H8V12H7Z M8 6H10V9H8Z M11 4H13V9H11Z"/>
+</svg>

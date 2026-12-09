@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pulso</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main id="app">
+  <header class="status-line">
+    <span id="dot" class="dot dot-waiting" aria-hidden="true"></span>
+    <p id="status-text" role="status" aria-live="polite"></p>
+  </header>
+  <div id="state-buttons" class="buttons"></div>
+
+  <section id="close-hint" class="hint" hidden>
+    <p id="close-hint-text"></p>
+    <button type="button" class="primary" data-action="close_window" data-text="close.ok"></button>
+  </section>
+
+  <section id="setup" data-view="setup">
+    <h1 data-text="setup.heading"></h1>
+    <ol id="rows" class="rows"></ol>
+    <details id="help-panel" class="panel">
+      <summary data-text="help.panel.title"></summary>
+      <ol>
+        <li data-text="help.panel.1"></li>
+        <li data-text="help.panel.2"></li>
+        <li data-text="help.panel.3"></li>
+        <li data-text="help.panel.4"></li>
+        <li data-text="help.panel.5" data-platform="windows"></li>
+      </ol>
+    </details>
+    <p class="note" data-text="setup.note"></p>
+    <div class="buttons">
+      <button type="button" data-action="show_on_phone" data-text="status.show"></button>
+      <button type="button" class="link" data-action="skip_setup" data-text="setup.skip"></button>
+    </div>
+  </section>
+
+  <section id="status-view" data-view="status" hidden>
+    <div class="buttons">
+      <button type="button" class="primary" data-action="show_on_phone" data-text="status.show"></button>
+    </div>
+  </section>
+
+  <section class="switches">
+    <label class="switch"><input type="checkbox" data-action="set_autostart"><span data-text="status.autostart"></span></label>
+    <label class="switch"><input type="checkbox" data-action="set_keep_awake"><span data-text="status.keepAwake"></span></label>
+  </section>
+
+  <details id="advanced" class="panel">
+    <summary data-text="footer.advanced"></summary>
+    <dl class="values">
+      <dt data-text="advanced.phone"></dt><dd id="value-phone"></dd>
+      <dt data-text="advanced.browser"></dt><dd id="value-browser"></dd>
+      <dt data-text="advanced.port"></dt><dd id="value-port"></dd>
+    </dl>
+    <div class="buttons">
+      <button type="button" data-action="use_automatic_phone" data-text="advanced.automatic"></button>
+      <button type="button" data-action="use_another_port" data-text="advanced.anotherPort"></button>
+    </div>
+    <label class="switch"><input type="checkbox" data-action="set_keep_phone"><span data-text="advanced.keepPhone"></span></label>
+    <div class="buttons">
+      <button type="button" data-action="look_for_tools" data-text="advanced.lookAgain"></button>
+      <button type="button" data-action="use_tools_folder" data-text="advanced.useFolder"></button>
+      <button type="button" data-action="remove_tools" data-text="advanced.removeTools"></button>
+    </div>
+  </details>
+
+  <details id="help" class="panel">
+    <summary data-text="footer.help"></summary>
+    <div class="buttons">
+      <button type="button" data-action="copy_report" data-text="help.copyReport"></button>
+      <button type="button" data-action="open_log_folder" data-text="help.openLogs"></button>
+    </div>
+    <p class="small" data-text="help.reportNote"></p>
+    <p id="report-result" class="small" hidden></p>
+    <textarea id="report-text" class="report" readonly hidden></textarea>
+    <div class="buttons">
+      <button type="button" class="link" data-action="open_help" data-text="help.page"></button>
+      <button type="button" class="link" data-action="view_terms" data-text="help.terms"></button>
+      <button type="button" class="link" data-action="code_signing_policy" data-text="help.signing"></button>
+    </div>
+    <p class="small"><span data-text="help.version"></span> <span id="version"></span>. <span data-text="help.licence"></span></p>
+    <div class="buttons" data-platform="macos">
+      <button type="button" data-action="uninstall" data-text="help.uninstall"></button>
+    </div>
+  </details>
+
+  <footer class="footer">
+    <button type="button" data-action="preview_on_pc" data-text="footer.preview"></button>
+    <button type="button" data-toggle="advanced" data-text="footer.advanced"></button>
+    <button type="button" data-toggle="help" data-text="footer.help"></button>
+    <button type="button" data-action="quit" data-text="footer.quit"></button>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

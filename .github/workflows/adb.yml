@@ -1,0 +1,297 @@
+# adb library (plan M4a): the wire client, the phone state machine and the server
+# lifecycle against a mock adb server, the download against a local HTTP fixture, and the
+# check of the pinned platform-tools at Google (`adb-pin`).
+#
+# Jobs:
+#   - test:    clippy + tests of crates/pulso-adb with the `test-seams` feature on Linux,
+#              Windows and macOS (rust-core.yml runs the same crate without the feature).
+#              tests/download_fixture.rs exists only with that feature and this is the
+#              only workflow that sets it, so the job also runs when the lockfile, the
+#              toolchain or pulso-core change, and on the weekly schedule.
+#   - adb-pin: downloads the zips pinned in tools/platform-tools.json from dl.google.com,
+#              checks size and sha1 against the pin and against Google's own list
+#              (repository2-3.xml), prints the sha256, and records how Google signs the
+#              files. Every fact is a public ::notice annotation of the run. A sha256 that
+#              is committed must match; one that is not committed yet is reported as a
+#              warning with the value to commit. A newer version at Google, or any
+#              mismatch, fails the job: the pin is bumped in a reviewed commit, never
+#              automatically. The job then runs the real zip through Pulso's extraction
+#              and the real download through Pulso's own HTTPS code (ureq, rustls, the OS
+#              trust store) with the sha256 it has just measured: no other test reaches
+#              that code over TLS.
+#
+# The mock adb server and the HTTP fixture are Rust test code in crates/pulso-adb/tests/.
+# The adb-pin script is inline for now; moving it to tests/ci/adb-pin.sh is a request to
+# the lane that owns tests/ci/.
+#
+# Pipeline security:
+#   - no permissions by default; each job gets read-only access to the code;
+#   - actions pinned by commit SHA; checkout never persists credentials;
+#   - tools come from mise.toml through jdx/mise-action (mise itself pinned);
+#   - every cargo call uses --locked; no secret is used; no ${{ }} inside run:;
+#   - never set RUSTFLAGS (it would replace the rustflags of .cargo/config.toml);
+#   - the downloaded zip is only hashed, listed and extracted: nothing from it is executed.
+
+name: adb
+
+on:
+  push:
+    branches: [main, 'rust/**']
+    paths:
+      - 'crates/pulso-adb/**'
+      - 'crates/pulso-core/**'
+      - 'tools/platform-tools.json'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'mise.toml'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/adb.yml'
+  schedule:
+    - cron: '41 5 * * 3'   # every Wednesday: is the pin still what Google serves?
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: adb-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MISE_AUTO_INSTALL: "false"   # each job installs exactly the tools it names, nothing implicitly
+
+jobs:
+  gate:
+    name: Is the workspace ready?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: gate
+        run: bash tests/ci/gate.sh
+
+  test:
+    name: Mock server and download fixtures (${{ matrix.key }})
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            key: linux
+          - os: windows-latest
+            key: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Rust diagnostics as annotations
+        run: echo "::add-matcher::.github/matchers/rust.json"
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy (with the test seams)
+        run: cargo clippy --locked -p pulso-adb --all-targets --features test-seams -- -D warnings
+      - name: Tests (mock adb server, HTTP download fixture)
+        run: cargo test --locked -p pulso-adb --features test-seams
+
+  adb-pin:
+    name: Pinned platform-tools (${{ matrix.pin }})
+    needs: gate
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            pin: windows
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Download the pinned zip and compare it with the pin and with Google's list
+        id: pin
+        env:
+          PIN: ${{ matrix.pin }}
+        run: |
+          set -euo pipefail
+          pin_file=tools/platform-tools.json
+
+          # jq on Windows ends its lines with CR LF.
+          field() { jq -r --arg os "$PIN" "$1" "$pin_file" | tr -d '\r'; }
+          # digest <1|256> <file>: read from stdin, so no file name is echoed back.
+          digest() {
+            if command -v "sha${1}sum" > /dev/null 2>&1; then
+              "sha${1}sum" < "$2" | cut -d' ' -f1
+            else
+              shasum -a "$1" < "$2" | cut -d' ' -f1
+            fi
+          }
+          fetch() {
+            curl --fail --silent --show-error --proto '=https' --tlsv1.2 \
+              --retry 3 --max-time 600 -o "$1" "$2"
+          }
+
+          version="$(field '.version')"
+          url="$(field '.[$os].url')"
+          pinned_sha1="$(field '.[$os].sha1')"
+          pinned_size="$(field '.[$os].size')"
+          pinned_sha256="$(field '.[$os].sha256 // ""')"
+          case "$url" in
+            https://dl.google.com/android/repository/*.zip) ;;
+            *)
+              echo "::error title=adb-pin $PIN::The pinned URL is not a zip on dl.google.com: $url"
+              exit 1
+              ;;
+          esac
+          file="${url##*/}"
+          # Forward slashes only, so the same path works in Git Bash on Windows.
+          work="${RUNNER_TEMP//\\//}/platform-tools"
+          mkdir -p "$work"
+
+          # 1. Google's own list still names this exact file (a newer version = drift).
+          fetch "$work/repository.xml" https://dl.google.com/android/repository/repository2-3.xml
+          block="$(sed -n '/<remotePackage path="platform-tools">/,/<\/remotePackage>/p' "$work/repository.xml" | tr -d ' \t\r\n')"
+          if [ -z "$block" ]; then
+            echo "::error title=adb-pin $PIN::platform-tools was not found in Google's repository2-3.xml (did its format change?)."
+            exit 1
+          fi
+          # Spaces are stripped above, hence `checksumtype`.
+          listed="<size>${pinned_size}</size><checksumtype=\"sha1\">${pinned_sha1}</checksum><url>${file}</url>"
+          case "$block" in
+            *"$listed"*) ;;
+            *)
+              echo "::error title=adb-pin $PIN drift::Google's list no longer has $file with size $pinned_size and sha1 $pinned_sha1. tools/platform-tools.json needs a reviewed bump."
+              exit 1
+              ;;
+          esac
+          echo "Google's list names $file with the pinned size and sha1."
+
+          # 2. The file itself.
+          fetch "$work/pinned.zip" "$url"
+          size="$(wc -c < "$work/pinned.zip" | tr -d ' \r')"
+          sha1="$(digest 1 "$work/pinned.zip")"
+          sha256="$(digest 256 "$work/pinned.zip")"
+          echo "::notice title=adb-pin $PIN zip::version=$version file=$file size=$size sha1=$sha1 sha256=$sha256"
+          # For the real download through Pulso's own code, further down.
+          echo "sha256=$sha256" >> "$GITHUB_OUTPUT"
+          if [ "$size" != "$pinned_size" ]; then
+            echo "::error title=adb-pin $PIN::Size is $size, the pin says $pinned_size."
+            exit 1
+          fi
+          if [ "$sha1" != "$pinned_sha1" ]; then
+            echo "::error title=adb-pin $PIN::sha1 is $sha1, the pin says $pinned_sha1."
+            exit 1
+          fi
+          if [ -z "$pinned_sha256" ]; then
+            echo "::warning title=adb-pin $PIN sha256 is not committed yet::Set \"sha256\": \"$sha256\" under \"$PIN\" in tools/platform-tools.json. Until then Pulso refuses to download the Android tools."
+          elif [ "$sha256" != "$pinned_sha256" ]; then
+            echo "::error title=adb-pin $PIN::sha256 is $sha256, the pin says $pinned_sha256."
+            exit 1
+          else
+            echo "The committed sha256 matches."
+          fi
+
+          # 3. Unpacked for the signature facts below. Nothing in it is executed.
+          rm -rf "$work/unzipped"
+          unzip -q "$work/pinned.zip" -d "$work/unzipped"
+          ls -l "$work/unzipped/platform-tools"
+
+      - name: How Google signs the Windows files (Authenticode)
+        if: matrix.pin == 'windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'platform-tools/unzipped/platform-tools'
+          foreach ($name in 'adb.exe', 'AdbWinApi.dll', 'AdbWinUsbApi.dll') {
+            $signature = Get-AuthenticodeSignature -LiteralPath (Join-Path $dir $name)
+            $certificate = $signature.SignerCertificate
+            if ($null -eq $certificate) {
+              Write-Output "::notice title=adb-pin signature of $name::Status=$($signature.Status); no signer certificate"
+              continue
+            }
+            $stamp = 'none'
+            if ($null -ne $signature.TimeStamperCertificate) { $stamp = $signature.TimeStamperCertificate.Subject }
+            $facts = @(
+              "Status=$($signature.Status)"
+              "Subject=$($certificate.Subject)"
+              "Issuer=$($certificate.Issuer)"
+              "Thumbprint=$($certificate.Thumbprint)"
+              "NotAfter=$($certificate.NotAfter.ToString('yyyy-MM-dd'))"
+              "Timestamp=$stamp"
+            ) -join '; '
+            Write-Output "::notice title=adb-pin signature of $name::$facts"
+          }
+
+      - name: How Google signs the macOS adb (codesign, lipo)
+        if: matrix.pin == 'macos'
+        run: |
+          set -euo pipefail
+          adb="$RUNNER_TEMP/platform-tools/unzipped/platform-tools/adb"
+          if details="$(codesign -dv --verbose=4 "$adb" 2>&1)"; then
+            printf '%s\n' "$details"
+            facts="$(printf '%s\n' "$details" | grep -E '^(Identifier|Format|CodeDirectory|Authority|TeamIdentifier|Timestamp|Runtime Version)=' | tr '\n' ';' || true)"
+            echo "::notice title=adb-pin codesign of adb::$facts"
+            requirement="$(codesign -d -r- "$adb" 2>&1 | grep -E '^designated' | tr '\n' ' ' || true)"
+            echo "::notice title=adb-pin requirement of adb::$requirement"
+            if codesign --verify --strict "$adb"; then
+              echo "::notice title=adb-pin codesign --verify of adb::valid"
+            else
+              echo "::notice title=adb-pin codesign --verify of adb::NOT valid"
+            fi
+          else
+            echo "::notice title=adb-pin codesign of adb::not signed ($(printf '%s' "$details" | tr '\n' ' '))"
+          fi
+          echo "::notice title=adb-pin architectures of adb::$(lipo -info "$adb")"
+
+      # The real archive through Pulso's own extraction (allowlist, zip-slip and size rules).
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        if: needs.gate.outputs.ready == 'true'
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: needs.gate.outputs.ready == 'true'
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: The real zip passes Pulso's extraction
+        if: needs.gate.outputs.ready == 'true'
+        env:
+          PULSO_ADB_REAL_ZIP: ${{ runner.temp }}/platform-tools/pinned.zip
+          PULSO_ADB_REAL_OS: ${{ matrix.pin }}
+        run: cargo test --locked -p pulso-adb --features test-seams --test download_fixture -- --ignored the_real_zip_extracts
+      # The production download path (HTTPS only, certificate judged by the OS trust
+      # store, no redirect followed, size and SHA-256 checked) against Google itself, with
+      # the SHA-256 measured above: it runs even while the pin has no committed sha256.
+      - name: The real download passes Pulso's own download code
+        if: needs.gate.outputs.ready == 'true'
+        env:
+          PULSO_ADB_REAL_OS: ${{ matrix.pin }}
+          PULSO_ADB_REAL_SHA256: ${{ steps.pin.outputs.sha256 }}
+        run: cargo test --locked -p pulso-adb --features test-seams --test download_fixture -- --ignored the_real_download_installs

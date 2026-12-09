@@ -1,0 +1,4 @@
+Android Debug Bridge version 1.0.41
+Version 37.0.3-16887417
+Installed as %USERPROFILE%\AppData\Local\Microsoft\WinGet\Packages\Google.PlatformTools_Microsoft.Winget.Source_8wekyb3d8bbwe\platform-tools\adb.exe
+Running on Windows 10.0.26300

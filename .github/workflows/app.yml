@@ -1,0 +1,107 @@
+# The app (plan 6.2, milestone M6): the Windows release build with its PE inventory gate,
+# the window and tray tests of the shipped exe on Windows, and the window self-test on macOS.
+#
+# Pipeline security:
+#   - no permissions by default; each job gets read-only access to the code;
+#   - actions pinned by commit SHA (the pins of the other workflows of this repository);
+#     checkout never persists credentials;
+#   - tools come from mise.toml through jdx/mise-action (mise itself pinned);
+#   - every cargo call uses --locked; scripts live in tests/; no secret is used; no
+#     pull_request_target; never RUSTFLAGS (it would replace .cargo/config.toml).
+#
+# Evidence for the maintainer, readable without signing in: one ::notice per job with the
+# facts (imports of pulso.exe from `dumpbin /dependents`, WebView2 version, timings) and the
+# artifacts (unsigned exe, screenshots of every state of plan table 4.5, reports, logs).
+
+name: App
+
+on:
+  push:
+    branches: [main, 'rust/**']
+    paths:
+      - 'crates/pulso-app/**'
+      - 'crates/pulso-core/**'
+      - 'crates/pulso-adb/**'
+      - 'crates/pulso-metrics/**'
+      - 'crates/pulso-install/**'
+      - 'assets/brand/**'
+      - 'tools/platform-tools.json'
+      - 'tests/ui-windows.ps1'
+      - 'tests/ci/build-windows.ps1'
+      - 'Cargo.lock'
+      - '.github/workflows/app.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: app-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MISE_AUTO_INSTALL: "false"   # each job installs exactly the tools it names, nothing implicitly
+
+jobs:
+  build-windows:
+    name: Build and PE inventory (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Rust diagnostics as annotations
+        run: echo "::add-matcher::.github/matchers/rust.json"
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: app-windows-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build pulso.exe and check what ships
+        shell: pwsh
+        run: ./tests/ci/build-windows.ps1 -OutDir "$env:RUNNER_TEMP/app-build"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pulso-windows-unsigned
+          path: ${{ runner.temp }}/app-build/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  ui-windows:
+    name: Window and tray (Windows)
+    needs: build-windows
+    runs-on: windows-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pulso-windows-unsigned
+          path: ${{ runner.temp }}/app-build
+      - name: Self-test of every state, lifecycle with a fake adb server
+        shell: pwsh
+        run: ./tests/ui-windows.ps1 -Exe "$env:RUNNER_TEMP/app-build/pulso.exe" -OutDir "$env:RUNNER_TEMP/ui-windows"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ui-windows
+          path: ${{ runner.temp }}/ui-windows/
+          if-no-files-found: ignore
+          retention-days: 14

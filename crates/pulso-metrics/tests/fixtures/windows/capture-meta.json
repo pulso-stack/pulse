@@ -1,0 +1,94 @@
+{
+  "script": "tests/fixtures-capture.ps1",
+  "capturedAtUtc": "2026-12-08T01:56:42Z",
+  "samples": 3,
+  "intervalSeconds": 1,
+  "os": {
+    "caption": "Microsoft Windows 11 Pro",
+    "version": "10.0.26300",
+    "buildNumber": "26300",
+    "ubr": 9974,
+    "displayVersion": "26H2",
+    "architecture": "64 bits",
+    "osLanguage": 1046,
+    "locale": "0409"
+  },
+  "locale": {
+    "culture": "en-US",
+    "uiCulture": "pt-BR",
+    "installedUi": "pt-BR",
+    "decimalSeparator": ".",
+    "oemCodePage": 850
+  },
+  "powershell": "5.1.26100.9818",
+  "computerName": {
+    "source": "env:COMPUTERNAME",
+    "length": 15,
+    "isAscii": true,
+    "dnsHostNameLength": 15,
+    "dnsHostNameEqualsIgnoreCase": true,
+    "dnsHostNameEqualsExact": true
+  },
+  "nvidiaSmi": {
+    "path": "%WINDIR%\\System32\\nvidia-smi.exe",
+    "found": true,
+    "csvQuery": "--query-gpu=name,temperature.gpu,utilization.gpu,memory.used,memory.total --format=csv,noheader,nounits",
+    "csvRuns": [
+      {
+        "elapsedMs": 917,
+        "exitCode": 0,
+        "timedOut": false,
+        "stdoutLength": 59,
+        "stderr": "",
+        "error": null
+      },
+      {
+        "elapsedMs": 3365,
+        "exitCode": 0,
+        "timedOut": false,
+        "stdoutLength": 59,
+        "stderr": "",
+        "error": null
+      },
+      {
+        "elapsedMs": 5074,
+        "exitCode": 0,
+        "timedOut": false,
+        "stdoutLength": 59,
+        "stderr": "",
+        "error": null
+      }
+    ],
+    "xmlQuery": "-q -x",
+    "xmlRun": {
+      "exitCode": 0,
+      "timedOut": false,
+      "stdoutLength": 71599,
+      "stderr": "",
+      "error": null
+    }
+  },
+  "adb": {
+    "found": true,
+    "path": "%LOCALAPPDATA%\\Microsoft\\WinGet\\Packages\\Google.PlatformTools_Microsoft.Winget.Source_8wekyb3d8bbwe\\platform-tools\\adb.exe",
+    "serverWasRunning": true,
+    "startAdbServerSwitch": false,
+    "devicesQueried": true,
+    "serverStoppedAfterwards": false,
+    "deviceCount": 1,
+    "versionExitCode": 0,
+    "devicesExitCode": 0,
+    "devicesTimedOut": false,
+    "devicesStderr": ""
+  },
+  "counts": {
+    "gpuEngineInstancesPerSample": [
+      437,
+      437,
+      437
+    ],
+    "netAdaptersIncludeHidden": 10,
+    "netAdaptersVisible": 4,
+    "logicalDisks": 2
+  }
+}

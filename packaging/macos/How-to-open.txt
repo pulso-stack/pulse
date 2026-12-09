@@ -1,0 +1,26 @@
+How to open Pulso on macOS
+==========================
+
+1. Drag Pulso into the Applications folder.
+2. Open Applications and double-click Pulso.
+
+Pulso is free, open-source software. It does not have an Apple Developer ID, so the
+first time you open it macOS says it cannot check the app for malicious software.
+This is expected. To open it anyway:
+
+  macOS 15 and newer:
+    1. Double-click Pulso, then click "Done" in the warning.
+    2. Open System Settings > Privacy & Security.
+    3. Scroll down to the message about Pulso and click "Open Anyway".
+    4. Confirm with your password or Touch ID, then click "Open Anyway" again.
+
+  macOS 12 to 14:
+    Right-click (or Control-click) Pulso in Applications, choose "Open",
+    then click "Open" in the warning.
+
+You only have to do this once. Pulso then lives in the menu bar (top right of the
+screen), not in the Dock.
+
+To check that this download is the one the Pulso project built, see the release page:
+every file has a SHA-256 checksum (SHA256SUMS.txt) and a GitHub provenance attestation.
+https://github.com/pulso-stack/pulse/releases

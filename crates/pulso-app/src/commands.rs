@@ -1,0 +1,257 @@
+//! The fixed command set of the window (plan 3.6 item 10).
+//!
+//! The webview can call exactly the four Tauri commands named in [`COMMANDS`]; `build.rs`
+//! declares the same list through `AppManifest::commands`, so each one needs an explicit
+//! permission, and `capabilities/main.json` grants them to the window labelled `main` only.
+//! Every user action goes through `run_action`, whose name and value are validated here into
+//! the closed enum [`Action`] before anything happens. Unknown names and malformed values are
+//! refused.
+
+use pulso_core::validate;
+
+/// The Tauri commands of the app. Keep in sync with `build.rs` and `capabilities/main.json`
+/// (a unit test checks both files).
+#[cfg(test)]
+const COMMANDS: [&str; 4] = ["get_texts", "get_state", "run_action", "report_rendered"];
+
+/// The only window label that may call a command; checked again in Rust.
+pub const MAIN_WINDOW: &str = "main";
+
+/// Longest action name or value accepted from the webview.
+const MAX_INPUT: usize = 64;
+
+/// Name of an action, without its value: what a button in the window is wired to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum ActionId {
+    /// Open the dashboard on the phone now.
+    ShowOnPhone,
+    /// Open `http://localhost:<port>` in the PC's default browser.
+    PreviewOnPc,
+    /// Retry what failed.
+    TryAgain,
+    /// Pick a folder that holds Google's Android tools.
+    UseToolsFolder,
+    /// Open the folder with Pulso's log files.
+    OpenLogFolder,
+    /// Open the page where a newer Pulso can be downloaded.
+    OpenDownloadPage,
+    /// Download the Android tools (again).
+    DownloadTools,
+    /// "Get started": accept the Android SDK terms and download the tools.
+    AcceptTerms,
+    /// Open the Android SDK terms.
+    ViewTerms,
+    /// Use the phone with this serial (value: serial).
+    ChoosePhone,
+    /// Choose the phone automatically.
+    UseAutomaticPhone,
+    /// Move the dashboard to another port.
+    UseAnotherPort,
+    /// Open the help page.
+    OpenHelp,
+    /// Build the support report (returned to the window, which copies it).
+    CopyReport,
+    /// Leave the setup view and use Pulso on this PC only.
+    SkipSetup,
+    /// "Keep the phone screen on while plugged in" (value: on/off).
+    SetKeepAwake,
+    /// "Start Pulso when I sign in" (value: on/off).
+    SetAutostart,
+    /// "Leave the phone as it is when Pulso quits" (value: on/off).
+    SetKeepPhone,
+    /// Look for the Android tools again.
+    LookForTools,
+    /// Remove the Android tools Pulso downloaded.
+    RemoveTools,
+    /// Open the code signing policy.
+    CodeSigningPolicy,
+    /// Close the window (after the "still running" hint).
+    CloseWindow,
+    /// Quit Pulso.
+    Quit,
+    /// Remove Pulso from this Mac (M7/M8).
+    Uninstall,
+}
+
+/// Every action and its wire name, in the order the tests check them.
+pub const ACTIONS: [(ActionId, &str); 24] = [
+    (ActionId::ShowOnPhone, "show_on_phone"),
+    (ActionId::PreviewOnPc, "preview_on_pc"),
+    (ActionId::TryAgain, "try_again"),
+    (ActionId::UseToolsFolder, "use_tools_folder"),
+    (ActionId::OpenLogFolder, "open_log_folder"),
+    (ActionId::OpenDownloadPage, "open_download_page"),
+    (ActionId::DownloadTools, "download_tools"),
+    (ActionId::AcceptTerms, "accept_terms"),
+    (ActionId::ViewTerms, "view_terms"),
+    (ActionId::ChoosePhone, "choose_phone"),
+    (ActionId::UseAutomaticPhone, "use_automatic_phone"),
+    (ActionId::UseAnotherPort, "use_another_port"),
+    (ActionId::OpenHelp, "open_help"),
+    (ActionId::CopyReport, "copy_report"),
+    (ActionId::SkipSetup, "skip_setup"),
+    (ActionId::SetKeepAwake, "set_keep_awake"),
+    (ActionId::SetAutostart, "set_autostart"),
+    (ActionId::SetKeepPhone, "set_keep_phone"),
+    (ActionId::LookForTools, "look_for_tools"),
+    (ActionId::RemoveTools, "remove_tools"),
+    (ActionId::CodeSigningPolicy, "code_signing_policy"),
+    (ActionId::CloseWindow, "close_window"),
+    (ActionId::Quit, "quit"),
+    (ActionId::Uninstall, "uninstall"),
+];
+
+impl ActionId {
+    /// The name the window uses for this action.
+    pub fn as_str(self) -> &'static str {
+        let found = ACTIONS.iter().find(|(id, _)| *id == self);
+        found.map(|(_, name)| *name).unwrap_or("")
+    }
+
+    /// The action with this wire name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        let found = ACTIONS.iter().find(|(_, known)| *known == name);
+        found.map(|(id, _)| *id)
+    }
+}
+
+/// A validated user action.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Action {
+    /// An action without a value.
+    Plain(ActionId),
+    /// Use the phone with this serial (grammar-checked).
+    ChoosePhone(String),
+    /// Turn one of the three switches on or off.
+    Switch(ActionId, bool),
+}
+
+/// Why the window's request was refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ActionError {
+    /// The name is not one of [`ACTIONS`].
+    Unknown,
+    /// The value is missing, unexpected or fails its grammar.
+    BadValue,
+}
+
+impl ActionError {
+    /// Short text returned to the window (never shown to the user).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Unknown => "unknown action",
+            Self::BadValue => "invalid value",
+        }
+    }
+}
+
+fn switch_value(value: Option<&str>) -> Result<bool, ActionError> {
+    match value {
+        Some("on") => Ok(true),
+        Some("off") => Ok(false),
+        _ => Err(ActionError::BadValue),
+    }
+}
+
+impl Action {
+    /// Validates a request from the window: a known name and the value that name needs.
+    pub fn parse(name: &str, value: Option<&str>) -> Result<Self, ActionError> {
+        if name.len() > MAX_INPUT || value.is_some_and(|text| text.len() > MAX_INPUT) {
+            return Err(ActionError::BadValue);
+        }
+        let id = ActionId::from_name(name).ok_or(ActionError::Unknown)?;
+        match id {
+            ActionId::ChoosePhone => match value {
+                Some(serial) if validate::is_valid_serial(serial) => {
+                    Ok(Self::ChoosePhone(serial.to_string()))
+                }
+                _ => Err(ActionError::BadValue),
+            },
+            ActionId::SetKeepAwake | ActionId::SetAutostart | ActionId::SetKeepPhone => {
+                Ok(Self::Switch(id, switch_value(value)?))
+            }
+            _ if value.is_some() => Err(ActionError::BadValue),
+            _ => Ok(Self::Plain(id)),
+        }
+    }
+
+    /// The name of this action.
+    pub fn id(&self) -> ActionId {
+        match self {
+            Self::Plain(id) | Self::Switch(id, _) => *id,
+            Self::ChoosePhone(_) => ActionId::ChoosePhone,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_unique_and_round_trip() {
+        for (index, (id, name)) in ACTIONS.iter().enumerate() {
+            assert_eq!(id.as_str(), *name);
+            assert_eq!(ActionId::from_name(name), Some(*id));
+            let later = &ACTIONS[index + 1..];
+            assert!(later.iter().all(|(other, n)| other != id && n != name));
+        }
+    }
+
+    #[test]
+    fn plain_actions() {
+        let quit = Action::parse("quit", None);
+        assert_eq!(quit, Ok(Action::Plain(ActionId::Quit)));
+        assert_eq!(
+            Action::parse("quit", Some("now")),
+            Err(ActionError::BadValue)
+        );
+        assert_eq!(Action::parse("rm -rf", None), Err(ActionError::Unknown));
+        assert_eq!(Action::parse("Quit", None), Err(ActionError::Unknown));
+        assert_eq!(Action::parse("", None), Err(ActionError::Unknown));
+        let long = "x".repeat(MAX_INPUT + 1);
+        assert_eq!(Action::parse(&long, None), Err(ActionError::BadValue));
+    }
+
+    #[test]
+    fn values_are_validated() {
+        let chosen = Action::parse("choose_phone", Some("a1b2c3d4"));
+        assert_eq!(chosen, Ok(Action::ChoosePhone("a1b2c3d4".to_string())));
+        let bad = Action::parse("choose_phone", Some("a1b2c3d4; reboot"));
+        assert_eq!(bad, Err(ActionError::BadValue));
+        assert_eq!(
+            Action::parse("choose_phone", None),
+            Err(ActionError::BadValue)
+        );
+
+        let on = Action::parse("set_keep_awake", Some("on"));
+        assert_eq!(on, Ok(Action::Switch(ActionId::SetKeepAwake, true)));
+        let off = Action::parse("set_autostart", Some("off"));
+        assert_eq!(off, Ok(Action::Switch(ActionId::SetAutostart, false)));
+        let yes = Action::parse("set_keep_phone", Some("yes"));
+        assert_eq!(yes, Err(ActionError::BadValue));
+        assert_eq!(
+            Action::parse("set_keep_phone", None),
+            Err(ActionError::BadValue)
+        );
+    }
+
+    #[test]
+    fn build_script_and_capability_list_the_same_commands() {
+        let build = include_str!("../build.rs");
+        let capability = include_str!("../capabilities/main.json");
+        for command in COMMANDS {
+            assert!(
+                build.contains(&format!("\"{command}\"")),
+                "build.rs lacks {command}"
+            );
+            let permission = format!("\"allow-{}\"", command.replace('_', "-"));
+            assert!(
+                capability.contains(&permission),
+                "capability lacks {permission}"
+            );
+        }
+        assert!(capability.contains("\"windows\": [\"main\"]"));
+        assert!(!capability.contains("\"remote\""));
+    }
+}

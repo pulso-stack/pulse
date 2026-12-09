@@ -1,0 +1,18 @@
+# Line endings: macOS scripts need LF; Windows scripts stay CRLF.
+* text=auto
+*.sh   text eol=lf
+*.pl   text eol=lf
+*.yml  text eol=lf
+*.ps1  text eol=crlf
+*.psd1 text eol=crlf
+macos/app/Pulso text eol=lf
+
+# Rust rewrite: sources, the embedded page and the app UI are LF on every runner, so the
+# bytes compiled in (and the page hash) are identical on Windows, macOS and Linux.
+*.rs   text eol=lf
+*.toml text eol=lf
+index.html text eol=lf
+crates/**/ui/** text eol=lf
+# Test fixtures and golden files are compared byte for byte: never converted.
+**/tests/fixtures/** -text
+**/golden/** -text

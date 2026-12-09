@@ -1,0 +1,3 @@
+List of devices attached
+PHONE-SERIAL-1            device product:r5qnsxx model:SM_G770F device:r5q transport_id:17
+

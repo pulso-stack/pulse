@@ -1,0 +1,49 @@
+# Throwaway spikes: Tauri hello, self-installer, Smart App Control audit (plan S1, S2, S4).
+#
+# Stub created in M0 so that every lane owns its own workflow file from the start
+# (plan 6.1). The lane that owns it (S1/S2/S4) replaces the placeholder job and adds the
+# real triggers; until then it only runs by hand and does nothing.
+#
+# Shared header, kept by every lane:
+#   - no permissions by default; each job asks for the minimum it needs;
+#   - actions pinned by commit SHA; checkout never persists credentials;
+#   - tools come from mise.toml through jdx/mise-action, with mise itself pinned:
+#       - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+#         with:
+#           version: "2026.12.5"
+#           install_args: rust
+#           cache: false
+#     (workflow-level `env: MISE_AUTO_INSTALL: "false"`, so a job installs only what it names);
+#   - every cargo call uses --locked; scripts live in tests/ci/; no ${{ }} inside run:;
+#   - never set RUSTFLAGS (it would replace the rustflags of .cargo/config.toml);
+#   - Swatinem/rust-cache with `save-if: ${{ github.ref == 'refs/heads/main' }}`.
+
+name: Spikes
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: spikes-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  placeholder:
+    name: Placeholder (S1/S2/S4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Nothing to do yet
+        run: |
+          echo "::notice title=Spikes::Stub workflow. Its content arrives with milestone S1/S2/S4."

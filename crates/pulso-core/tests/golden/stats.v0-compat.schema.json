@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Pulso /api/stats, complete sample, as loose as the v0 servers",
+  "description": "A sample with ready = true from the v0 Windows server, the v0 macOS server or the Rust server. Every number is a JSON number (v0 writes some integers as floats), cores may be empty, a disk label may be null or an empty string. Checked by pulso-headless --check-contract <url>.",
+  "type": "object",
+  "required": ["ready", "time", "host", "uptime", "cpu", "ram", "disks", "net", "gpu", "error"],
+  "additionalProperties": false,
+  "properties": {
+    "ready": { "type": "boolean" },
+    "time": { "type": "string", "minLength": 19, "maxLength": 19 },
+    "host": { "type": "string" },
+    "uptime": { "type": ["number", "null"], "minimum": 0 },
+    "cpu": {
+      "type": "object",
+      "required": ["total", "cores"],
+      "additionalProperties": false,
+      "properties": {
+        "total": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "cores": {
+          "type": "array",
+          "items": { "type": "number", "minimum": 0, "maximum": 100 }
+        }
+      }
+    },
+    "ram": {
+      "type": "object",
+      "required": ["used", "total"],
+      "additionalProperties": false,
+      "properties": {
+        "used": { "type": "number", "minimum": 0 },
+        "total": { "type": "number", "minimum": 0 }
+      }
+    },
+    "disks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "label", "total", "free", "usage"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "label": { "type": ["string", "null"] },
+          "total": { "type": "number", "minimum": 0 },
+          "free": { "type": "number", "minimum": 0 },
+          "usage": { "type": "number", "minimum": 0, "maximum": 100 }
+        }
+      }
+    },
+    "net": {
+      "type": "object",
+      "required": ["down", "up"],
+      "additionalProperties": false,
+      "properties": {
+        "down": { "type": "number", "minimum": 0 },
+        "up": { "type": "number", "minimum": 0 }
+      }
+    },
+    "gpu": {
+      "type": ["object", "null"],
+      "required": ["name", "usage", "temp", "memUsed", "memTotal"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": ["string", "null"] },
+        "usage": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "temp": { "type": ["number", "null"] },
+        "memUsed": { "type": ["number", "null"], "minimum": 0 },
+        "memTotal": { "type": ["number", "null"], "minimum": 0 }
+      }
+    },
+    "error": { "type": ["string", "null"] }
+  }
+}

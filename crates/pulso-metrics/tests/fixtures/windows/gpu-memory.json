@@ -1,0 +1,102 @@
+{
+  "notes": [
+    "GPUAdapterMemory / GPULocalAdapterMemory / GPUNonLocalAdapterMemory counters, values in bytes.",
+    "Instance name: luid_0xHIGH_0xLOW_phys_N (plus _part_N for the local/non-local classes).",
+    "videoControllers: Win32_VideoController rows for the same adapters (AdapterRAM is a 32-bit value and saturates at 4 GiB)."
+  ],
+  "videoControllers": [
+    {
+      "Name": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "AdapterCompatibility": "NVIDIA",
+      "VideoProcessor": "NVIDIA GeForce RTX 4050 Laptop GPU",
+      "AdapterRAM": 4293918720,
+      "DriverVersion": "32.0.16.2101",
+      "DriverDate": "2026-10-19T00:00:00Z",
+      "Status": "OK",
+      "Availability": 3,
+      "ConfigManagerErrorCode": 0,
+      "CurrentHorizontalResolution": 1920,
+      "CurrentVerticalResolution": 1080,
+      "PnPDeviceID": "PCI\\VEN_10DE\u0026DEV_28E1\u0026SUBSYS_0BF81028\u0026REV_A1\\REDACTED-INSTANCE-8"
+    },
+    {
+      "Name": "Intel(R) UHD Graphics",
+      "AdapterCompatibility": "Intel Corporation",
+      "VideoProcessor": "Intel(R) RaptorLake-S Mobile Graphics Controller",
+      "AdapterRAM": 2147479552,
+      "DriverVersion": "32.0.101.7088",
+      "DriverDate": "2026-06-17T00:00:00Z",
+      "Status": "OK",
+      "Availability": 8,
+      "ConfigManagerErrorCode": 0,
+      "CurrentHorizontalResolution": null,
+      "CurrentVerticalResolution": null,
+      "PnPDeviceID": "PCI\\VEN_8086\u0026DEV_A78B\u0026SUBSYS_0BF81028\u0026REV_04\\REDACTED-INSTANCE-9"
+    }
+  ],
+  "samples": [
+    {
+      "elapsedMs": 774,
+      "adapterFormatted": [
+        {"Name":"luid_0x00000000_0x00013DDC_phys_0","DedicatedUsage":0,"SharedUsage":75759616,"TotalCommitted":94089216},
+        {"Name":"luid_0x00000000_0x00013D6E_phys_0","DedicatedUsage":0,"SharedUsage":8192,"TotalCommitted":204800},
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0","DedicatedUsage":3454373888,"SharedUsage":116580352,"TotalCommitted":3957878784}
+      ],
+      "adapterRaw": [
+        {"Name":"luid_0x00000000_0x00013DDC_phys_0","DedicatedUsage":0,"SharedUsage":75759616,"TotalCommitted":94089216},
+        {"Name":"luid_0x00000000_0x00013D6E_phys_0","DedicatedUsage":0,"SharedUsage":8192,"TotalCommitted":204800},
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0","DedicatedUsage":3454373888,"SharedUsage":116580352,"TotalCommitted":3957878784}
+      ],
+      "localAdapterFormatted": [
+        {"Name":"luid_0x00000000_0x00013DDC_phys_0_part_0","LocalUsage":75759616},
+        {"Name":"luid_0x00000000_0x00013D6E_phys_0_part_0","LocalUsage":8192},
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0","LocalUsage":1631690752}
+      ],
+      "nonLocalAdapterFormatted": [
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0_part_0","NonLocalUsage":92336128}
+      ]
+    },
+    {
+      "elapsedMs": 3275,
+      "adapterFormatted": [
+        {"Name":"luid_0x00000000_0x00013DDC_phys_0","DedicatedUsage":0,"SharedUsage":75759616,"TotalCommitted":94089216},
+        {"Name":"luid_0x00000000_0x00013D6E_phys_0","DedicatedUsage":0,"SharedUsage":8192,"TotalCommitted":204800},
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0","DedicatedUsage":3455029248,"SharedUsage":116580352,"TotalCommitted":3958534144}
+      ],
+      "adapterRaw": [
+        {"Name":"luid_0x00000000_0x00013DDC_phys_0","DedicatedUsage":0,"SharedUsage":75759616,"TotalCommitted":94089216},
+        {"Name":"luid_0x00000000_0x00013D6E_phys_0","DedicatedUsage":0,"SharedUsage":8192,"TotalCommitted":204800},
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0","DedicatedUsage":3455029248,"SharedUsage":116580352,"TotalCommitted":3958534144}
+      ],
+      "localAdapterFormatted": [
+        {"Name":"luid_0x00000000_0x00013DDC_phys_0_part_0","LocalUsage":75759616},
+        {"Name":"luid_0x00000000_0x00013D6E_phys_0_part_0","LocalUsage":8192},
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0","LocalUsage":1632346112}
+      ],
+      "nonLocalAdapterFormatted": [
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0_part_0","NonLocalUsage":92336128}
+      ]
+    },
+    {
+      "elapsedMs": 4970,
+      "adapterFormatted": [
+        {"Name":"luid_0x00000000_0x00013DDC_phys_0","DedicatedUsage":0,"SharedUsage":75759616,"TotalCommitted":94089216},
+        {"Name":"luid_0x00000000_0x00013D6E_phys_0","DedicatedUsage":0,"SharedUsage":8192,"TotalCommitted":204800},
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0","DedicatedUsage":3455029248,"SharedUsage":116580352,"TotalCommitted":3958534144}
+      ],
+      "adapterRaw": [
+        {"Name":"luid_0x00000000_0x00013DDC_phys_0","DedicatedUsage":0,"SharedUsage":75759616,"TotalCommitted":94089216},
+        {"Name":"luid_0x00000000_0x00013D6E_phys_0","DedicatedUsage":0,"SharedUsage":8192,"TotalCommitted":204800},
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0","DedicatedUsage":3455029248,"SharedUsage":116580352,"TotalCommitted":3958534144}
+      ],
+      "localAdapterFormatted": [
+        {"Name":"luid_0x00000000_0x00013DDC_phys_0_part_0","LocalUsage":75759616},
+        {"Name":"luid_0x00000000_0x00013D6E_phys_0_part_0","LocalUsage":8192},
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0","LocalUsage":1632346112}
+      ],
+      "nonLocalAdapterFormatted": [
+        {"Name":"luid_0x00000000_0x00010DA6_phys_0_part_0","NonLocalUsage":92336128}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath artifact configuration of the Pulso project (plan 6.4). Paste it as the project's
+  default artifact configuration in SignPath; release-rust.yml (job sign-windows) sends no
+  artifact-configuration-slug, so the default is used.
+
+  The signing request is the GitHub artifact `windows-unsigned` uploaded by the build-windows
+  job: a zip that holds exactly one file, Pulso-<version>-Windows-Setup.exe, at its root.
+  ${version} is the user-defined parameter `version` that the workflow sends (X.Y.Z; only full
+  release tags are ever signed). Only that one PE file is signed (Authenticode); a zip with any
+  other name or content fails the request.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="Pulso-${version}-Windows-Setup.exe" product-name="Pulso" product-version="${version}">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>

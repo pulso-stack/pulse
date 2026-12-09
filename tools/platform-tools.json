@@ -1,0 +1,15 @@
+{
+  "_comment": "Version of adb (Android platform-tools) that Pulso downloads from Google. sha1 and size come from https://dl.google.com/android/repository/repository2-3.xml (Google publishes no SHA-256). sha256 is never typed by hand: the adb-pin job of .github/workflows/adb.yml downloads each zip, checks size and sha1 against Google's list and prints the SHA-256 as a notice; it is committed from there as a \"sha256\" key next to \"sha1\". While that key is missing the Rust version refuses to download (the pin is incomplete); the key is left out rather than set to null because the v0 macOS release job reads this file with plutil. The v0 installers read url, sha1 and version only.",
+  "version": "37.0.3",
+  "windows": {
+    "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-win.zip",
+    "sha1": "7fea85bc18d0480bc81d3603952d666f49496e5a",
+    "sha256": "89d108360a3bf2924d3bea837239edaccc22fd6ff5befd3787c4348a9fe4f09d",
+    "size": 8188601
+  },
+  "macos": {
+    "url": "https://dl.google.com/android/repository/platform-tools_r37.0.3-darwin.zip",
+    "sha1": "d48920e2650321710b4d15d3acd9e277d59cd55b",
+    "size": 16597626
+  }
+}

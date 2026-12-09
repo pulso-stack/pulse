@@ -1,0 +1,113 @@
+#!/bin/bash
+#
+# Pulso - executable of Pulso.app (macOS). This is what runs when the app is double-clicked.
+#
+#   - The first time, it offers to download adb (Android platform-tools) straight from Google,
+#     checks the SHA-256 pinned at build time and keeps it in ~/Library/Application Support/Pulso.
+#   - If Pulso is not running: starts start.sh in the background and opens the dashboard in the browser.
+#   - If it is already running: asks whether to open the dashboard, stop, or turn start-at-login on/off.
+#
+# Dialogs are made with osascript (AppleScript), which ships with macOS.
+
+set -u
+RES="$(cd "$(dirname "$0")/../Resources" && pwd)"
+DATA_DIR="$HOME/Library/Application Support/Pulso"
+LOCAL_ADB="$DATA_DIR/platform-tools/adb"
+PLIST="$HOME/Library/LaunchAgents/io.github.pulso.plist"
+URL="http://localhost:8080"
+mkdir -p "$DATA_DIR"
+
+# shellcheck source=/dev/null
+. "$RES/platform-tools.env"   # PT_URL, PT_SHA256, PT_VERSION (generated at build time)
+
+ask() {   # ask "message" "button1" "button2" ["button3"]  -> prints the chosen button
+    local buttons="" b
+    local msg="$1"; shift
+    for b in "$@"; do buttons="$buttons\"$b\", "; done
+    buttons="${buttons%, }"
+    /usr/bin/osascript -e 'tell me to activate' -e "button returned of (display dialog \"$msg\" with title \"Pulso\" buttons {$buttons} default button \"${*: -1}\" with icon note)" 2>/dev/null
+}
+warn() { /usr/bin/osascript -e 'tell me to activate' -e "display dialog \"$1\" with title \"Pulso\" buttons {\"OK\"} default button \"OK\" with icon caution" >/dev/null 2>&1; }
+# Short message that goes away by itself (osascript notifications do not always show up).
+notify() { /usr/bin/osascript -e 'tell me to activate' -e "display dialog \"$1\" with title \"Pulso\" buttons {\"OK\"} default button \"OK\" giving up after 4" >/dev/null 2>&1; }
+
+# macOS runs downloaded apps (outside the Applications folder) from a temporary copy.
+case "$RES" in
+    */AppTranslocation/*)
+        warn "Drag Pulso to the Applications folder and open it from there."
+        exit 0 ;;
+esac
+
+# ---------------------------------------------------------------------------
+# adb: use one that already exists; otherwise offer to download it from Google.
+# ---------------------------------------------------------------------------
+has_adb() {
+    [ -x "$LOCAL_ADB" ] && return 0
+    command -v adb >/dev/null 2>&1 && return 0
+    for c in "$HOME/Library/Android/sdk/platform-tools/adb" /opt/homebrew/bin/adb /usr/local/bin/adb; do
+        [ -x "$c" ] && return 0
+    done
+    return 1
+}
+
+download_adb() {
+    local choice tmp
+    # The dismiss button is "Not now": AppleScript treats a button named "Cancel" as the cancel
+    # button, which makes osascript exit with an error instead of printing the button name.
+    choice="$(ask "Pulso needs the Android tools (adb $PT_VERSION), downloaded straight from Google.\n\nBy downloading, you accept the Android SDK Terms." "Not now" "View terms" "Download")"
+    if [ "$choice" = "View terms" ]; then
+        /usr/bin/open "https://developer.android.com/studio/terms"
+        choice="$(ask "After reading the terms: download the Android tools?" "Not now" "Download")"
+    fi
+    [ "$choice" = "Download" ] || return 1
+
+    tmp="$(mktemp -d -t pulso)"
+    if ! /usr/bin/curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 -o "$tmp/pt.zip" "$PT_URL"; then
+        rm -rf "$tmp"; warn "Could not download. Check your internet connection and open Pulso again."; return 1
+    fi
+    if [ "$(/usr/bin/shasum -a 256 "$tmp/pt.zip" | awk '{print $1}')" != "$PT_SHA256" ]; then
+        rm -rf "$tmp"; warn "The downloaded file does not match (different SHA-256). Nothing was installed."; return 1
+    fi
+    rm -rf "$DATA_DIR/platform-tools"
+    if ! /usr/bin/unzip -q "$tmp/pt.zip" -d "$DATA_DIR" || [ ! -x "$LOCAL_ADB" ]; then
+        rm -rf "$tmp"; warn "Could not extract the Android tools. Open Pulso again to retry."; return 1
+    fi
+    rm -rf "$tmp"
+}
+
+if ! has_adb; then
+    download_adb || exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Already running?
+# ---------------------------------------------------------------------------
+is_running() {
+    local pid
+    pid="$(cat "$DATA_DIR/pulso.pid" 2>/dev/null)"
+    [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null && ps -p "$pid" -o command= | grep -q 'start\.sh'
+}
+
+if is_running; then
+    if [ -f "$PLIST" ]; then login_button="Don't start at login"; else login_button="Start at login"; fi
+    choice="$(ask "Pulso is running.\n\nPlug the phone in over USB and the dashboard opens by itself." "Stop Pulso" "$login_button" "Open dashboard")"
+    case "$choice" in
+        "Open dashboard")       /usr/bin/open "$URL" ;;
+        "Stop Pulso")           /bin/bash "$RES/macos/stop.sh" >/dev/null 2>&1; notify "Pulso stopped." ;;
+        "Start at login")       /bin/bash "$RES/macos/install-startup.sh" >/dev/null 2>&1 && notify "Pulso will open by itself at login." ;;
+        "Don't start at login") /bin/bash "$RES/macos/remove-startup.sh" >/dev/null 2>&1; notify "Pulso will no longer open at login." ;;
+    esac
+    exit 0
+fi
+
+# ---------------------------------------------------------------------------
+# Start in the background and open the dashboard.
+# ---------------------------------------------------------------------------
+nohup /bin/bash "$RES/macos/start.sh" >/dev/null 2>&1 &
+disown
+for _ in 1 2 3 4 5 6 7 8 9 10; do
+    /usr/bin/curl -s -m 1 "$URL/api/stats" 2>/dev/null | grep -q '"ready"' && break
+    sleep 1
+done
+/usr/bin/open "$URL"
+notify "Pulso is running. Plug the phone in over USB.\n\nTo stop it, open Pulso again."

@@ -1,0 +1,7 @@
+# Read by rustup (contributors without mise, and any job that does not set RUSTUP_TOOLCHAIN).
+# `channel` must stay equal to the `rust` version in mise.toml (tests/ci/policy.sh checks it).
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["rustfmt", "clippy"]
+targets = ["x86_64-pc-windows-msvc", "aarch64-apple-darwin", "x86_64-apple-darwin"]

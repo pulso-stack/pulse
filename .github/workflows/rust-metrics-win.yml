@@ -1,0 +1,171 @@
+# Windows metrics: CPU, RAM, disks, network, host, clock, GPU (plan M2).
+#
+# What this lane proves on windows-latest (Windows Server 2025, no GPU, no NVIDIA driver):
+#   - clippy and the pulso-metrics tests, including the Windows-only ones (WinVerifyTrust on
+#     an OS binary, the nvidia-smi runner with a real timeout, PDH counters missing or valid,
+#     the real sampler against the contract) and the S3 fixture tests;
+#   - `pulso-headless` WITHOUT --fake-metrics serves real metrics: both contract schemas pass,
+#     tests/smoke.ps1 passes unchanged on Windows PowerShell 5.1 (under 30 s), and `gpu` is
+#     null or a valid object (the runner has no GPU counters or only a basic display adapter).
+#
+# Shared header, kept by every lane:
+#   - no permissions by default; each job asks for the minimum it needs;
+#   - actions pinned by commit SHA; checkout never persists credentials;
+#   - tools come from mise.toml through jdx/mise-action, with mise itself pinned
+#     (workflow-level `env: MISE_AUTO_INSTALL: "false"`, so a job installs only what it names);
+#   - every cargo call uses --locked; no ${{ }} inside run:;
+#   - never set RUSTFLAGS (it would replace the rustflags of .cargo/config.toml);
+#   - Swatinem/rust-cache with `save-if: ${{ github.ref == 'refs/heads/main' }}`.
+
+name: Rust metrics (Windows)
+
+on:
+  push:
+    branches: [main, 'rust/**']
+    paths:
+      - 'crates/pulso-metrics/**'
+      - 'Cargo.lock'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/rust-metrics-win.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rust-metrics-win-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MISE_AUTO_INSTALL: "false"   # each job installs exactly the tools it names, nothing implicitly
+
+jobs:
+  gate:
+    name: Is the workspace ready?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: gate
+        run: bash tests/ci/gate.sh
+
+  metrics:
+    name: Windows metrics (clippy, tests, real-metrics smoke)
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Rust diagnostics as annotations
+        run: echo "::add-matcher::.github/matchers/rust.json"
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
+      - name: Clippy (pulso-metrics, pulso-cli)
+        run: cargo clippy --locked -p pulso-metrics -p pulso-cli --all-targets -- -D warnings
+
+      - name: Tests (pure parsers + S3 fixtures + Windows collectors)
+        run: cargo test --locked -p pulso-metrics -- --nocapture
+
+      - name: Build pulso-headless
+        run: cargo build --locked -p pulso-cli
+
+      - name: Real metrics - contract, smoke.ps1 (PS 5.1), gpu null or valid
+        run: |
+          set -euo pipefail
+          logs="$RUNNER_TEMP/pulso-metrics-win"
+          mkdir -p "$logs"
+          port=18090
+          url="http://localhost:$port"
+          bin=target/debug/pulso-headless.exe
+
+          finish() {
+            status=$?
+            if [ -n "${pid:-}" ]; then kill "$pid" 2>/dev/null || true; fi
+            if [ "$status" -ne 0 ] && [ -f "$logs/pulso-headless.log" ]; then
+              echo "::group::pulso-headless.log"
+              tail -n 200 "$logs/pulso-headless.log" || true
+              echo "::endgroup::"
+            fi
+            exit "$status"
+          }
+          trap finish EXIT
+
+          echo "== pulso-headless with REAL metrics (no --fake-metrics) on port $port"
+          "$bin" --port "$port" > "$logs/pulso-headless.log" 2>&1 &
+          pid=$!
+
+          # Waits for the first complete sample (up to 30 s), then checks both schemas.
+          "$bin" --check-contract "$url"
+          "$bin" --check-contract "$url" --strict
+
+          echo "== tests/smoke.ps1, unchanged, with Windows PowerShell 5.1"
+          started=$SECONDS
+          powershell -NoProfile -ExecutionPolicy Bypass -File tests/smoke.ps1 -Url "$url"
+          took=$((SECONDS - started))
+          echo "smoke.ps1 took ${took}s"
+          if [ "$took" -ge 30 ]; then
+            echo "::error title=Metrics (Windows)::smoke.ps1 on Windows PowerShell 5.1 took ${took}s; the limit is 30 s."
+            exit 1
+          fi
+
+          echo "== gpu is null or a valid object, over several samples"
+          command -v jq > /dev/null || { echo "::error title=Metrics (Windows)::jq is missing on the runner"; exit 1; }
+          gpu_rule='.gpu == null or (
+            (.gpu | type) == "object"
+            and (.gpu | keys) == ["memTotal", "memUsed", "name", "temp", "usage"]
+            and (.gpu.usage == null or (.gpu.usage >= 0 and .gpu.usage <= 100))
+            and (.gpu.memUsed == null or .gpu.memUsed >= 0)
+            and (.gpu.name != null or .gpu.usage != null or .gpu.memUsed != null)
+          )'
+          for attempt in 1 2 3 4 5; do
+            body="$(curl -fsS --max-time 5 "$url/api/stats")"
+            echo "$body" > "$logs/stats-$attempt.json"
+            echo "$body" | jq -e '.ready == true and .error == null' > /dev/null || {
+              echo "::error title=Metrics (Windows)::sample $attempt is not ready or has an error: $body"
+              exit 1
+            }
+            echo "$body" | jq -e "$gpu_rule" > /dev/null || {
+              echo "::error title=Metrics (Windows)::sample $attempt has an invalid gpu: $(echo "$body" | jq -c .gpu)"
+              exit 1
+            }
+            sleep 2
+          done
+          echo "::notice title=Real metrics on windows-latest::gpu=$(jq -c .gpu "$logs/stats-5.json") disks=$(jq -c '[.disks[].name]' "$logs/stats-5.json") net=$(jq -c .net "$logs/stats-5.json") cores=$(jq '.cpu.cores | length' "$logs/stats-5.json")"
+
+          # The server must still be the process started above (it did not crash).
+          if ! kill -0 "$pid" 2>/dev/null; then
+            echo "::error title=Metrics (Windows)::pulso-headless stopped during the checks."
+            exit 1
+          fi
+          echo "Windows real metrics: all checks passed."
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: metrics-windows
+          path: ${{ runner.temp }}/pulso-metrics-win/
+          if-no-files-found: ignore
+          retention-days: 7

@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0e14">
+<title>Pulso</title>
+<style>
+  /* ---------- Dark theme, large fonts ---------- */
+  :root {
+    --bg: #0b0e14;
+    --card: #141925;
+    --border: #222a3a;
+    --text: #e8ecf4;
+    --muted: #8b95a8;
+    --cpu: #4fc3f7;
+    --ram: #ba68c8;
+    --gpu: #81c784;
+    --down: #4dd0e1;
+    --up: #ffb74d;
+    --alert: #ff6b6b;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-variant-numeric: tabular-nums;   /* digits do not "jump" when they change */
+    padding: max(10px, env(safe-area-inset-top)) 10px 10px;
+    overflow: hidden;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #app {
+    height: 100%;
+    display: grid;
+    gap: 10px;
+    /* Portrait: clock on top, cards in 2 columns below */
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: auto repeat(3, 1fr);
+    grid-template-areas:
+      "top   top"
+      "cpu   ram"
+      "gpu   net"
+      "disks disks";
+  }
+  /* Landscape: clock on the left, cards in 3 columns */
+  @media (orientation: landscape) {
+    #app {
+      grid-template-columns: 1.2fr 1fr 1fr 1fr;
+      grid-template-rows: 1fr 1fr;
+      grid-template-areas:
+        "top cpu ram   gpu"
+        "top net disks disks";
+    }
+  }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .title { font-size: 14px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); }
+  .value { font-size: clamp(30px, 9vw, 54px); font-weight: 700; line-height: 1.05; }
+  @media (orientation: landscape) { .value { font-size: clamp(28px, 4.5vw, 54px); } }
+  .value small { font-size: .45em; font-weight: 500; color: var(--muted); margin-left: 2px; }
+  .info { font-size: 15px; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  canvas.chart { flex: 1; width: 100%; min-height: 30px; margin-top: 6px; }
+
+  /* ---------- Top: clock, date, status ---------- */
+  #top { grid-area: top; justify-content: center; align-items: center; text-align: center; }
+  #clock { font-size: clamp(64px, 22vw, 130px); font-weight: 200; line-height: 1; letter-spacing: -.02em; }
+  @media (orientation: landscape) { #clock { font-size: clamp(48px, 8.5vw, 150px); } }
+  #date { font-size: 20px; color: var(--muted); margin-top: 4px; }
+  #host { font-size: 15px; color: var(--muted); margin-top: 8px; }
+  #status {
+    display: inline-block; margin-top: 8px; padding: 3px 12px; border-radius: 99px;
+    font-size: 14px; font-weight: 600; background: #1d3b2a; color: #7ee2a8;
+  }
+  #status.off { background: #4a1f24; color: var(--alert); }
+  #hint { font-size: 13px; color: #5c667a; margin-top: 6px; }
+
+  #cpu { grid-area: cpu; }  #ram { grid-area: ram; }
+  #gpu { grid-area: gpu; }  #net { grid-area: net; }
+  #disks { grid-area: disks; }
+
+  /* Small per-core CPU bars */
+  #cores { display: flex; gap: 2px; height: 22px; align-items: flex-end; margin-top: 4px; }
+  #cores div { flex: 1; background: var(--cpu); border-radius: 2px; min-height: 2px; opacity: .85; }
+
+  .net-row { display: flex; gap: 14px; align-items: baseline; flex-wrap: wrap; }
+  .net-row .value { font-size: clamp(24px, 7vw, 44px); }
+  @media (orientation: landscape) { .net-row .value { font-size: clamp(24px, 3.5vw, 44px); } }
+
+  /* Disks: one bar per disk */
+  #diskList { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; justify-content: space-evenly; flex: 1; overflow-y: auto; }
+  .disk-row { font-size: 16px; }
+  .disk-row .label { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); white-space: nowrap; }
+  .disk-row .label b { overflow: hidden; text-overflow: ellipsis; }
+  .disk-row .label b { color: var(--text); }
+  .bar { height: 10px; background: #0b0e14; border-radius: 5px; overflow: hidden; margin-top: 3px; }
+  .bar div { height: 100%; background: var(--gpu); border-radius: 5px; }
+  .bar div.full { background: var(--alert); }
+
+  .hot { color: var(--alert); }
+  .disconnected .card:not(#top) { opacity: .35; }
+</style>
+</head>
+<body>
+<div id="app" class="disconnected">
+  <section class="card" id="top">
+    <div id="clock">--:--</div>
+    <div id="date">&nbsp;</div>
+    <div id="host">&nbsp;</div>
+    <div><span id="status" class="off">connecting…</span></div>
+    <div id="hint">tap the screen for full screen</div>
+  </section>
+
+  <section class="card" id="cpu">
+    <div class="title">CPU</div>
+    <div class="value" id="cpuValue">--<small>%</small></div>
+    <div id="cores"></div>
+    <canvas class="chart" id="cpuChart"></canvas>
+  </section>
+
+  <section class="card" id="ram">
+    <div class="title">Memory</div>
+    <div class="value" id="ramValue">--<small>%</small></div>
+    <div class="info" id="ramInfo">&nbsp;</div>
+    <canvas class="chart" id="ramChart"></canvas>
+  </section>
+
+  <section class="card" id="gpu">
+    <div class="title">GPU</div>
+    <div class="value" id="gpuValue">--<small>%</small></div>
+    <div class="info" id="gpuInfo">&nbsp;</div>
+    <canvas class="chart" id="gpuChart"></canvas>
+  </section>
+
+  <section class="card" id="net">
+    <div class="title">Network</div>
+    <div class="net-row">
+      <div class="value" style="color:var(--down)" id="downValue">--</div>
+      <div class="value" style="color:var(--up)" id="upValue">--</div>
+    </div>
+    <canvas class="chart" id="netChart"></canvas>
+  </section>
+
+  <section class="card" id="disks">
+    <div class="title">Disks <span id="uptime" style="float:right;letter-spacing:0;text-transform:none"></span></div>
+    <div id="diskList"></div>
+  </section>
+</div>
+
+<script>
+'use strict';
+
+/* ================= Formatting helpers ================= */
+const $ = (id) => document.getElementById(id);
+
+// Bytes as short text: 1.5 GB
+function formatBytes(n, decimals) {
+  if (n == null) return '--';
+  const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (n >= 1024 && i < units.length - 1) { n /= 1024; i++; }
+  return n.toLocaleString([], { maximumFractionDigits: decimals == null ? (n < 10 ? 1 : 0) : decimals }) + ' ' + units[i];
+}
+// Network speed: 1.2 MB/s
+function formatSpeed(n) { return formatBytes(n) + '/s'; }
+function formatUptime(sec) {
+  const d = Math.floor(sec / 86400), h = Math.floor(sec % 86400 / 3600), m = Math.floor(sec % 3600 / 60);
+  return 'up ' + (d ? d + 'd ' : '') + h + 'h ' + String(m).padStart(2, '0') + 'min';
+}
+function pct(v) { return v == null ? '--' : Math.round(v); }
+
+/* ================= Clock ================= */
+// The clock uses the PC's time (sent with every sample), because a phone with no SIM/Wi-Fi
+// may have the wrong time. Until the first sample arrives, it uses the phone's time.
+let clockOffset = 0;
+function updateClock() {
+  const now = new Date(Date.now() + clockOffset);
+  $('clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const d = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
+  $('date').textContent = d.charAt(0).toUpperCase() + d.slice(1);
+}
+updateClock();
+setInterval(updateClock, 1000);
+
+/* ================= Sparklines (last 60 s) ================= */
+const POINTS = 60;
+class Chart {
+  // series: [{color}], max: fixed number (e.g. 100) or null for automatic scale
+  constructor(canvas, series, max) {
+    this.canvas = canvas; this.series = series; this.max = max;
+    this.data = series.map(() => []);
+  }
+  add(values) {
+    values.forEach((v, i) => {
+      const d = this.data[i];
+      d.push(v == null ? null : v);
+      if (d.length > POINTS) d.shift();
+    });
+    this.draw();
+  }
+  draw() {
+    const c = this.canvas, dpr = window.devicePixelRatio || 1;
+    const w = c.clientWidth, h = c.clientHeight;
+    if (!w || !h) return;
+    if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
+      c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+    }
+    const ctx = c.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    let max = this.max;
+    if (!max) {   // automatic scale with some headroom
+      max = 1;
+      this.data.forEach(d => d.forEach(v => { if (v != null && v > max) max = v; }));
+      max *= 1.15;
+    }
+    const step = w / (POINTS - 1);
+    this.data.forEach((d, i) => {
+      const color = this.series[i].color;
+      const startX = w - (d.length - 1) * step;
+      ctx.beginPath();
+      let first = true, firstX = 0, lastX = 0;
+      d.forEach((v, j) => {
+        if (v == null) return;
+        const x = startX + j * step, y = h - 2 - (v / max) * (h - 4);
+        if (first) { ctx.moveTo(x, y); first = false; firstX = x; } else ctx.lineTo(x, y);
+        lastX = x;
+      });
+      if (first) return;
+      ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+      // Soft fill under the line
+      ctx.lineTo(lastX, h); ctx.lineTo(firstX, h); ctx.closePath();
+      ctx.globalAlpha = .15; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
+    });
+  }
+}
+const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const cpuChart = new Chart($('cpuChart'), [{ color: cssVar('--cpu') }], 100);
+const ramChart = new Chart($('ramChart'), [{ color: cssVar('--ram') }], 100);
+const gpuChart = new Chart($('gpuChart'), [{ color: cssVar('--gpu') }], 100);
+const netChart = new Chart($('netChart'), [{ color: cssVar('--down') }, { color: cssVar('--up') }], null);
+const charts = [cpuChart, ramChart, gpuChart, netChart];
+window.addEventListener('resize', () => charts.forEach(c => c.draw()));
+
+/* ================= Data update ================= */
+function render(s) {
+  $('host').textContent = s.host || '';
+  $('uptime').textContent = s.uptime ? formatUptime(s.uptime) : '';
+
+  // CPU
+  $('cpuValue').innerHTML = pct(s.cpu.total) + '<small>%</small>';
+  const cores = s.cpu.cores || [];
+  const coreBox = $('cores');
+  if (coreBox.children.length !== cores.length) {
+    coreBox.innerHTML = '';
+    cores.forEach(() => coreBox.appendChild(document.createElement('div')));
+  }
+  cores.forEach((v, i) => { coreBox.children[i].style.height = Math.max(2, v) + '%'; });
+  cpuChart.add([s.cpu.total]);
+
+  // RAM
+  const ramPct = s.ram.total ? 100 * s.ram.used / s.ram.total : null;
+  $('ramValue').innerHTML = pct(ramPct) + '<small>%</small>';
+  $('ramInfo').textContent = formatBytes(s.ram.used, 1) + ' of ' + formatBytes(s.ram.total, 0);
+  ramChart.add([ramPct]);
+
+  // GPU (may not exist)
+  if (s.gpu) {
+    $('gpuValue').innerHTML = pct(s.gpu.usage) + '<small>%</small>' +
+      (s.gpu.temp != null ? ' <span class="' + (s.gpu.temp >= 80 ? 'hot' : '') + '">' + Math.round(Number(s.gpu.temp)) + '<small>°C</small></span>' : '');
+    let info = s.gpu.memUsed != null ? formatBytes(s.gpu.memUsed, 1) : '';
+    if (s.gpu.memTotal) info += ' of ' + formatBytes(s.gpu.memTotal, 0);
+    $('gpuInfo').textContent = info || (s.gpu.name || '');
+    gpuChart.add([s.gpu.usage]);
+  } else {
+    $('gpuValue').innerHTML = '--';
+    $('gpuInfo').textContent = 'no GPU data';
+  }
+
+  // Network
+  $('downValue').textContent = '↓ ' + formatSpeed(s.net.down);
+  $('upValue').textContent = '↑ ' + formatSpeed(s.net.up);
+  netChart.add([s.net.down, s.net.up]);
+
+  // Disks (text is set with textContent: volume names never become HTML)
+  const list = $('diskList');
+  list.textContent = '';
+  (s.disks || []).forEach(d => {
+    const row = document.createElement('div'); row.className = 'disk-row';
+    const label = document.createElement('div'); label.className = 'label';
+    const name = document.createElement('b'); name.textContent = d.name + (d.label ? ' ' + d.label : '');
+    const free = document.createElement('span'); free.textContent = formatBytes(d.free) + ' free · ' + Math.round(d.usage) + '%';
+    label.append(name, free);
+    const bar = document.createElement('div'); bar.className = 'bar';
+    const fill = document.createElement('div'); fill.style.width = d.usage + '%';
+    if (d.usage >= 90) fill.className = 'full';
+    bar.appendChild(fill);
+    row.append(label, bar);
+    list.appendChild(row);
+  });
+}
+
+function setConnected(ok) {
+  const st = $('status');
+  st.textContent = ok ? 'connected' : 'disconnected';
+  st.classList.toggle('off', !ok);
+  $('app').classList.toggle('disconnected', !ok);
+}
+
+// Fetches /api/stats every 1 s. If it fails, shows "disconnected" and keeps trying.
+// If the server answers but the sample time stops changing for more than 5 s
+// (sampling is stuck), it also shows "disconnected", so frozen numbers are never displayed.
+let lastTime = '', lastChange = Date.now();
+async function poll() {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  try {
+    const r = await fetch('/api/stats', { cache: 'no-store', signal: controller.signal });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    const s = await r.json();
+    if (s.time && s.time !== lastTime) {
+      lastTime = s.time; lastChange = Date.now();
+      const pcTime = new Date(s.time).getTime();   // no time zone in the string = PC local time
+      // The time has 1 s precision; only adjust when the offset changed noticeably.
+      if (!isNaN(pcTime) && Math.abs(pcTime - Date.now() - clockOffset) > 2000) clockOffset = pcTime - Date.now();
+    }
+    const fresh = s.ready && Date.now() - lastChange < 5000;
+    if (fresh) render(s);
+    setConnected(fresh);
+  } catch (e) {
+    setConnected(false);
+  } finally {
+    clearTimeout(timer);
+    setTimeout(poll, 1000);
+  }
+}
+poll();
+
+/* ================= Full screen and keeping the screen on ================= */
+let wakeLock = null;
+async function keepScreenOn() {
+  if (!('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+  try {
+    wakeLock = await navigator.wakeLock.request('screen');
+    wakeLock.addEventListener('release', () => { wakeLock = null; });
+  } catch (e) { /* no permission: the "svc power stayon usb" in the start script covers this */ }
+}
+// The lock is released when the page is hidden; request it again when it comes back.
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && !wakeLock) keepScreenOn();
+});
+document.addEventListener('click', () => {
+  const el = document.documentElement;
+  if (!document.fullscreenElement && el.requestFullscreen) {
+    el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  }
+  $('hint').style.display = 'none';
+  if (!wakeLock) keepScreenOn();
+});
+keepScreenOn();
+</script>
+</body>
+</html>

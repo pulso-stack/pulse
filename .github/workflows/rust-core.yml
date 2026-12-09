@@ -1,0 +1,313 @@
+# Rust core checks (plan 6.2): formatting, structure rules, dependency policy,
+# Linux fast feedback, and the full test matrix on the three shipped platforms.
+#
+# Pipeline security:
+#   - no permissions by default; each job gets read-only access to the code;
+#   - actions pinned by commit SHA; checkout never persists credentials;
+#   - tools come from mise.toml through jdx/mise-action (mise itself pinned);
+#   - every cargo call uses --locked; no secret is used; no pull_request_target.
+#
+# Until Cargo.lock is committed (see lockfile.yml) the Rust jobs are skipped
+# with a notice instead of failing.
+#
+# Expected, not a defect:
+#   - a commit that changes a Cargo.toml or mise.toml is red in the `--locked` jobs
+#     until the bot commit "Update Cargo.lock (CI)" / "Update mise.lock (CI)" lands
+#     on top of it; the run that counts is the one on the bot commit;
+#   - a rust/** branch with an open pull request runs this workflow twice (push and
+#     pull_request);
+#   - the v0 ci.yml also runs zizmor over these workflows; that duplicate goes away
+#     when v0 CI is retired (M12).
+
+name: Rust core
+
+on:
+  push:
+    branches: [main, 'rust/**']
+  pull_request:
+  schedule:
+    - cron: '23 4 * * 2'   # every Tuesday: new advisories against an unchanged tree
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: rust-core-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+# Never RUSTFLAGS here: it would replace the rustflags of .cargo/config.toml (+crt-static).
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MISE_AUTO_INSTALL: "false"   # each job installs exactly the tools it names, nothing implicitly
+
+jobs:
+  gate:
+    name: Is the workspace ready?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      ready: ${{ steps.gate.outputs.ready }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: gate
+        run: bash tests/ci/gate.sh
+
+  workflows:
+    name: Workflow security (zizmor)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: zizmor
+          cache: false
+      - name: zizmor
+        run: zizmor --format=github --offline .github/workflows
+
+  fmt:
+    name: Format
+    needs: gate
+    if: needs.gate.outputs.ready == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Rust diagnostics as annotations
+        run: echo "::add-matcher::.github/matchers/rust.json"
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - name: cargo fmt
+        run: cargo fmt --all --check
+      # rustfmt cannot run on the maintainer's PC, so a failure comes with its own fix:
+      # download the artifact and run `git apply rustfmt.patch` in the repository root.
+      - name: Write the formatting fix as a patch
+        if: failure()
+        run: |
+          cargo fmt --all
+          git diff --binary > "$RUNNER_TEMP/rustfmt.patch"
+          git diff --stat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: rustfmt-patch
+          path: ${{ runner.temp }}/rustfmt.patch
+          if-no-files-found: ignore
+          retention-days: 7
+
+  policy:
+    name: Structure rules
+    needs: gate
+    if: needs.gate.outputs.ready == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    outputs:
+      linux: ${{ steps.hash.outputs.linux }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Structure rules (no compiler needed)
+        run: bash tests/ci/policy.sh
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Embedded page equals index.html
+        id: hash
+        env:
+          HASH_KEY: linux
+        run: bash tests/ci/page-hash.sh
+
+  deny:
+    name: Dependency policy (cargo-deny)
+    needs: gate
+    if: needs.gate.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust cargo-deny
+          cache: false
+      - name: cargo deny
+        run: bash tests/ci/deny.sh
+      - name: Package count per shipped target (recorded, not enforced)
+        run: bash tests/ci/package-count.sh
+
+  check-linux:
+    name: Check on Linux (core, adb, metrics, cli)
+    needs: gate
+    if: needs.gate.outputs.ready == 'true' && github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Rust diagnostics as annotations
+        run: echo "::add-matcher::.github/matchers/rust.json"
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: linux
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked -p pulso-core -p pulso-adb -p pulso-metrics -p pulso-cli --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked -p pulso-core -p pulso-adb -p pulso-metrics -p pulso-cli
+
+  test:
+    name: Test (${{ matrix.key }})
+    needs: gate
+    if: needs.gate.outputs.ready == 'true' && github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            key: windows
+            cross: ''
+          # macOS is out of CI until phase 2 (owner decision, 2026-12-08): Windows-only releases first.
+    outputs:
+      # Each matrix leg writes only the output named after its own key.
+      windows: ${{ steps.hash.outputs.windows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Rust diagnostics as annotations
+        run: echo "::add-matcher::.github/matchers/rust.json"
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Clippy
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      - name: Tests
+        run: cargo test --locked --workspace
+      - name: Build the app
+        run: cargo build --locked -p pulso-app
+      - name: Check the other macOS architecture
+        if: matrix.cross != ''
+        env:
+          CROSS_TARGET: ${{ matrix.cross }}
+        run: bash tests/ci/cross-check.sh
+      - name: Embedded page equals index.html
+        id: hash
+        env:
+          HASH_KEY: ${{ matrix.key }}
+        run: bash tests/ci/page-hash.sh
+
+  # The Rust server keeps the v0 contract (plan 3.5): tests/smoke.ps1 runs unchanged against
+  # `pulso-headless --fake-metrics`, with Windows PowerShell 5.1 (under 30 s) and pwsh on
+  # Windows and with pwsh on macOS; `--check-contract` checks the v0-compatible schema on the
+  # Rust server and on the v0 server of that OS, and the strict schema on the Rust server.
+  # The v0 server is only started from the checkout; no v0 file is changed.
+  contract:
+    name: Contract (${{ matrix.key }})
+    needs: gate
+    if: needs.gate.outputs.ready == 'true' && github.event_name != 'schedule'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            key: windows
+            shells: powershell pwsh
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build pulso-headless
+        run: cargo build --locked -p pulso-cli
+      - name: smoke.ps1 unchanged, both schemas, v0 comparison
+        env:
+          SMOKE_SHELLS: ${{ matrix.shells }}
+          V0_SERVER: ${{ matrix.key }}
+        run: bash tests/ci/contract.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: contract-logs-${{ matrix.key }}
+          path: ${{ runner.temp }}/pulso-contract/
+          if-no-files-found: ignore
+          retention-days: 7
+
+  page-hash:
+    name: Same page on every OS
+    needs: [policy, test]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Compare the page hash printed by the Linux and Windows jobs
+        env:
+          HASH_LINUX: ${{ needs.policy.outputs.linux }}
+          HASH_WINDOWS: ${{ needs.test.outputs.windows }}
+        run: bash tests/ci/compare-hashes.sh

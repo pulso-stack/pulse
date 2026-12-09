@@ -1,0 +1,11 @@
+# Statically link the C runtime on Windows (MSVC): the shipped exe imports OS DLLs only
+# (no vcruntime140.dll next to a single self-installing PE file).
+#
+# These flags are dropped if RUSTFLAGS, CARGO_ENCODED_RUSTFLAGS or CARGO_BUILD_RUSTFLAGS is
+# set: CI must not set them.
+#
+# /DEPENDENTLOADFLAG:0x800 (plan 3.6 item 15) is NOT here on purpose: as a rustflag it would
+# also be linked into build scripts, proc macros and test binaries. crates/pulso-app/build.rs
+# emits it with `cargo:rustc-link-arg-bins`, so only `pulso.exe` gets it.
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]

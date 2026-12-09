@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 460" width="460" height="460">
+  <title>pulso-stack</title>
+  <!-- Full-bleed coral background: visible on GitHub light (3.60:1) and dark (5.26:1), so the disc never vanishes -->
+  <rect width="460" height="460" fill="#E8572E"/>
+  <!-- The mark inverted (espresso phone on coral), scaled to 0.8 and centred:
+       farthest corner sits ~203 px from centre (inscribed circle r = 230) -->
+  <g transform="translate(230 230) scale(0.8) translate(-256 -256)">
+    <rect x="100" y="24" width="312" height="464" rx="68" fill="#2A1A14"/>
+    <circle cx="256" cy="446" r="20" fill="#E8572E"/>
+    <path d="M158 316 H176 L202 196 L230 360 L250 316 H352" fill="none" stroke="#FFD27A" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M266 316 V246 a12 12 0 0 1 12 -12 h16 a12 12 0 0 1 12 12 V316 Z M326 316 V168 a12 12 0 0 1 12 -12 h16 a12 12 0 0 1 12 12 V316 Z" fill="#FFD27A"/>
+  </g>
+</svg>

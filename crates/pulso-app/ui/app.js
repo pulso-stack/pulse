@@ -1,0 +1,278 @@
+// The Pulso window. Every text comes from Rust (get_texts / get_state) and is written with
+// textContent; elements are built with createElement. The page calls only the four app
+// commands; it never talks to the dashboard server.
+(function () {
+  'use strict';
+
+  var POLL_MS = 500;
+  var texts = {};
+  var state = null;
+  var busy = false;
+  var lastHelpPanel = false;
+  // The state buttons and checklist rows are rebuilt only when they change: rebuilding them
+  // on every poll would drop keyboard focus and lose a click whose mousedown and mouseup land
+  // on different elements.
+  var lastButtonsKey = null;
+  var lastRowsKey = null;
+  var probes = { inline: null, dynamic: null, violations: [] };
+
+  function getInvoke() {
+    var api = window.__TAURI__;
+    if (api && api.core && typeof api.core.invoke === 'function') { return api.core.invoke; }
+    var internals = window.__TAURI_INTERNALS__;
+    if (internals && typeof internals.invoke === 'function') { return internals.invoke; }
+    return null;
+  }
+
+  var invoke = getInvoke();
+
+  function byId(id) { return document.getElementById(id); }
+
+  function setText(node, text) {
+    if (node) { node.textContent = text === null || text === undefined ? '' : String(text); }
+  }
+
+  function t(key) {
+    return Object.prototype.hasOwnProperty.call(texts, key) ? texts[key] : '';
+  }
+
+  function clear(node) {
+    while (node && node.firstChild) { node.removeChild(node.firstChild); }
+  }
+
+  function applyTexts() {
+    var nodes = document.querySelectorAll('[data-text]');
+    for (var i = 0; i < nodes.length; i += 1) {
+      setText(nodes[i], t(nodes[i].getAttribute('data-text')));
+    }
+    document.title = t('title');
+  }
+
+  function run(action, value) {
+    if (!invoke) { return Promise.resolve(null); }
+    var args = { action: action, value: value === undefined ? null : value };
+    return invoke('run_action', args).then(function (reply) {
+      if (action === 'copy_report' && reply && typeof reply.text === 'string') {
+        copyReport(reply.text);
+      }
+      refresh();
+      return reply;
+    }, function () {
+      refresh();
+      return null;
+    });
+  }
+
+  function copyReport(text) {
+    var result = byId('report-result');
+    var area = byId('report-text');
+    function fallback() {
+      area.value = text;
+      area.hidden = false;
+      area.select();
+      setText(result, t('help.copyFailed'));
+      result.hidden = false;
+    }
+    if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+      navigator.clipboard.writeText(text).then(function () {
+        area.hidden = true;
+        setText(result, t('help.copied'));
+        result.hidden = false;
+      }, fallback);
+    } else {
+      fallback();
+    }
+  }
+
+  function renderButtons(buttons) {
+    var box = byId('state-buttons');
+    var key = JSON.stringify(buttons);
+    if (key === lastButtonsKey) { return; }
+    lastButtonsKey = key;
+    clear(box);
+    for (var i = 0; i < buttons.length; i += 1) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = i === 0 ? 'primary' : '';
+      button.setAttribute('data-action', buttons[i].action);
+      if (typeof buttons[i].value === 'string') {
+        button.setAttribute('data-value', buttons[i].value);
+      }
+      setText(button, buttons[i].label);
+      box.appendChild(button);
+    }
+    box.hidden = buttons.length === 0;
+  }
+
+  function renderRows(rows) {
+    var list = byId('rows');
+    var key = JSON.stringify(rows);
+    if (key === lastRowsKey) { return; }
+    lastRowsKey = key;
+    clear(list);
+    for (var i = 0; i < rows.length; i += 1) {
+      var item = document.createElement('li');
+      item.className = 'row row-' + rows[i].state;
+      item.setAttribute('data-row', rows[i].id);
+      var mark = document.createElement('span');
+      mark.className = 'mark';
+      mark.setAttribute('aria-hidden', 'true');
+      var label = document.createElement('span');
+      label.className = 'label';
+      setText(label, rows[i].text);
+      item.appendChild(mark);
+      item.appendChild(label);
+      if (typeof rows[i].detail === 'string') {
+        var detail = document.createElement('p');
+        detail.className = 'detail';
+        setText(detail, rows[i].detail);
+        item.appendChild(detail);
+      }
+      list.appendChild(item);
+    }
+  }
+
+  function setChecked(action, checked) {
+    var input = document.querySelector('input[data-action="' + action + '"]');
+    if (input && document.activeElement !== input) { input.checked = !!checked; }
+  }
+
+  function phoneText(phone) {
+    if (!phone) { return t('value.automatic'); }
+    return phone.label + ' (' + phone.tail + ')';
+  }
+
+  function render(next) {
+    state = next;
+    setText(byId('status-text'), next.status.text);
+    byId('dot').className = 'dot dot-' + next.status.dot;
+    renderButtons(next.status.buttons);
+
+    var views = document.querySelectorAll('[data-view]');
+    for (var i = 0; i < views.length; i += 1) {
+      views[i].hidden = views[i].getAttribute('data-view') !== next.view;
+    }
+    var platformOnly = document.querySelectorAll('[data-platform]');
+    for (var j = 0; j < platformOnly.length; j += 1) {
+      platformOnly[j].hidden = platformOnly[j].getAttribute('data-platform') !== next.platform;
+    }
+    renderRows(next.rows);
+    if (next.helpPanel !== lastHelpPanel) {
+      byId('help-panel').open = next.helpPanel;
+      lastHelpPanel = next.helpPanel;
+    }
+
+    setChecked('set_autostart', next.settings.autostart);
+    setChecked('set_keep_awake', next.settings.keepAwake);
+    setChecked('set_keep_phone', next.settings.keepPhone);
+    var chosen = next.settings.serialTail ? next.settings.serialTail : null;
+    setText(byId('value-phone'), next.phone ? phoneText(next.phone) : (chosen || t('value.automatic')));
+    setText(byId('value-browser'), next.settings.browser || t('value.automatic'));
+    setText(byId('value-port'), next.port === null ? t('value.unknown') : next.port);
+    setText(byId('version'), next.version);
+
+    var hint = byId('close-hint');
+    hint.hidden = !next.closeHint;
+    setText(byId('close-hint-text'), t(next.platform === 'macos' ? 'close.hint.macos' : 'close.hint.windows'));
+
+    if (next.selftest) { report(next); }
+  }
+
+  function visibleActions() {
+    var found = [];
+    var nodes = document.querySelectorAll('[data-action]');
+    for (var i = 0; i < nodes.length; i += 1) {
+      if (nodes[i].closest('[hidden]')) { continue; }
+      var name = nodes[i].getAttribute('data-action');
+      if (found.indexOf(name) < 0) { found.push(name); }
+    }
+    return found;
+  }
+
+  function cspProbes() {
+    if (probes.inline !== null) { return; }
+    // An inline script must not run under script-src 'self'.
+    var inline = document.createElement('script');
+    inline.textContent = 'window.__pulsoInlineRan = true;';
+    document.head.appendChild(inline);
+    probes.inline = window.__pulsoInlineRan !== true;
+    // Code built from a string must be refused (no 'unsafe-eval').
+    try {
+      (new Function('return 1'))();
+      probes.dynamic = false;
+    } catch (e) {
+      probes.dynamic = true;
+    }
+  }
+
+  function report(current) {
+    cspProbes();
+    var rows = [];
+    var rowStates = [];
+    for (var i = 0; i < current.rows.length; i += 1) {
+      rows.push(current.rows[i].id);
+      rowStates.push(current.rows[i].state);
+    }
+    var info = {
+      statusKey: current.status.key,
+      statusText: byId('status-text').textContent,
+      view: current.view,
+      actions: visibleActions(),
+      rows: rows,
+      rowStates: rowStates,
+      helpPanelOpen: byId('help-panel').open,
+      href: location.href,
+      origin: location.origin,
+      cspInlineBlocked: probes.inline,
+      cspEvalBlocked: probes.dynamic,
+      cspViolations: probes.violations
+    };
+    invoke('report_rendered', { info: info }).then(null, function () { return null; });
+  }
+
+  function refresh() {
+    if (!invoke || busy) { return; }
+    busy = true;
+    invoke('get_state').then(function (next) {
+      busy = false;
+      render(next);
+    }, function () {
+      busy = false;
+    });
+  }
+
+  document.addEventListener('securitypolicyviolation', function (event) {
+    probes.violations.push(event.violatedDirective);
+  });
+
+  document.addEventListener('click', function (event) {
+    var toggle = event.target.closest('[data-toggle]');
+    if (toggle) {
+      var panel = byId(toggle.getAttribute('data-toggle'));
+      if (panel) {
+        panel.open = true;
+        panel.scrollIntoView();
+      }
+      return;
+    }
+    var target = event.target.closest('[data-action]');
+    if (!target || target.tagName === 'INPUT') { return; }
+    var value = target.getAttribute('data-value');
+    run(target.getAttribute('data-action'), value === null ? undefined : value);
+  });
+
+  document.addEventListener('change', function (event) {
+    var input = event.target;
+    if (input.tagName === 'INPUT' && input.type === 'checkbox' && input.hasAttribute('data-action')) {
+      run(input.getAttribute('data-action'), input.checked ? 'on' : 'off');
+    }
+  });
+
+  if (!invoke) { return; }
+  invoke('get_texts').then(function (pairs) {
+    for (var i = 0; i < pairs.length; i += 1) { texts[pairs[i][0]] = pairs[i][1]; }
+    applyTexts();
+    refresh();
+    window.setInterval(refresh, POLL_MS);
+  }, function () { return null; });
+}());

@@ -1,0 +1,93 @@
+# Install, upgrade and uninstall on Windows (plan 6.2 `install-windows`, milestone M7).
+#
+# Builds the shipped pulso.exe (with the PE inventory gate of tests/ci/build-windows.ps1, the
+# script the release uses) and a `ci-hooks` build, which alone accepts `--quiet` and writes
+# the trace file named by PULSO_CI_TRACE. tests/install-windows.ps1 then drives the Setup exe
+# through: fresh install (files, shortcut, uninstall key, Run value, no Mark of the Web),
+# start + tests/smoke.ps1 on the port, `--quit`, same-version reopen (no copy, no dialog),
+# upgrade over a running Pulso, uninstall (leaves nothing but the documented stage-2 copy in
+# TEMP; notices a pending phone restore), stage 2 refusing a different build and a junction,
+# v0 detection (mutex; HttpListener on a non-default port, port carried, Startup .lnk
+# removed, nothing killed), the shipped build rejecting `--quiet`, and the real install
+# dialog through UI Automation (observation).
+#
+# Pipeline security:
+#   - no permissions by default; the job gets read-only access to the code;
+#   - actions pinned by commit SHA (the pins of the other workflows of this repository);
+#     checkout never persists credentials;
+#   - tools come from mise.toml through jdx/mise-action (mise itself pinned);
+#   - every cargo call uses --locked; scripts live in tests/; no secret is used; no
+#     pull_request_target; never RUSTFLAGS (it would replace .cargo/config.toml).
+#
+# Evidence readable without signing in: one annotation per phase of the test (PASS/FAIL
+# lines and the trace), plus the artifact `install-windows` (trace, results.json, screenshot).
+
+name: Install
+
+on:
+  push:
+    branches: [main, 'rust/**']
+    paths:
+      - 'crates/pulso-install/**'
+      - 'crates/pulso-app/**'
+      - 'tests/install-windows.ps1'
+      - '.github/workflows/install.yml'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: install-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  MISE_AUTO_INSTALL: "false"   # each job installs exactly the tools it names, nothing implicitly
+
+jobs:
+  install-windows:
+    name: Install, upgrade, uninstall (Windows)
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Show Rust diagnostics as annotations
+        run: echo "::add-matcher::.github/matchers/rust.json"
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: install-windows-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the shipped pulso.exe and check what ships
+        shell: pwsh
+        run: ./tests/ci/build-windows.ps1 -OutDir "$env:RUNNER_TEMP/shipped"
+      - name: Build the ci-hooks pulso.exe (accepts --quiet; never shipped)
+        shell: pwsh
+        run: |
+          cargo build --release --locked -p pulso-app --features ci-hooks
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP/ci-hooks" | Out-Null
+          Copy-Item -LiteralPath target/release/pulso.exe -Destination "$env:RUNNER_TEMP/ci-hooks/pulso.exe" -Force
+      - name: Install, upgrade, uninstall
+        shell: pwsh
+        run: ./tests/install-windows.ps1 -Exe "$env:RUNNER_TEMP/ci-hooks/pulso.exe" -ShippedExe "$env:RUNNER_TEMP/shipped/pulso.exe" -OutDir "$env:RUNNER_TEMP/install-windows"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: install-windows
+          path: ${{ runner.temp }}/install-windows/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,12 @@
+{
+  "identifier": "main",
+  "description": "The fixed command set of the Pulso window (plan 3.6 item 10), granted to the window labelled 'main' only. No remote block, no core permissions: the page only calls these four commands.",
+  "local": true,
+  "windows": ["main"],
+  "permissions": [
+    "allow-get-texts",
+    "allow-get-state",
+    "allow-run-action",
+    "allow-report-rendered"
+  ]
+}

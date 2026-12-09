@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 36 36" width="36" height="36">
+  <title>Pulso</title>
+  <!-- macOS template image @2x (36x36 px for the 18x18 pt slot): black + alpha only.
+       Same layout as tray-template-mac.svg doubled, with the detail the extra pixels allow:
+       rounded body and screen corners, a round home button and a slanted heartbeat.
+       Screen and home button are holes (even-odd). All straight edges sit on whole pixels. -->
+  <path fill="#000000" fill-rule="evenodd" d="M11 2H25A5 5 0 0 1 30 7V29A5 5 0 0 1 25 34H11A5 5 0 0 1 6 29V7A5 5 0 0 1 11 2Z M9 6A1 1 0 0 0 8 7V25A1 1 0 0 0 9 26H27A1 1 0 0 0 28 25V7A1 1 0 0 0 27 6Z M18 28A2 2 0 1 0 18 32A2 2 0 1 0 18 28Z"/>
+  <!-- Signal inside the screen hole: 2 px baseline (rows 18-19), one heartbeat, two 3 px rising bars.
+       2 px of free screen stay around the signal so nothing touches the frame. -->
+  <path fill="none" stroke="#000000" stroke-width="2" stroke-linejoin="round" d="M10 19H11.5L13 11L15 23L16.5 19H26"/>
+  <path fill="#000000" d="M18 13H21V19H18Z M23 8H26V19H23Z"/>
+</svg>

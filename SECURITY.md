@@ -1,0 +1,129 @@
+# Security
+
+## Reporting a vulnerability
+
+Please report privately: open the repository's **Security** tab and choose
+**Report a vulnerability** (GitHub private vulnerability reporting). Do not open a public issue
+for a security problem. You will get an answer from the maintainer; please allow a few days.
+A fix is released as a new version and the advisory is published once users can update.
+If the **Report a vulnerability** button is not there, open a public issue that only says you
+have a security report and asks for a private contact, with no details.
+
+Supported versions: only the latest release. The older PowerShell / Perl scripts in `windows/`
+and `macos/` receive no fixes (they are kept for Smart App Control PCs until `1.0.0`).
+
+## Verifying a download
+
+Every release is built by [`.github/workflows/release-rust.yml`](.github/workflows/release-rust.yml)
+from a version tag, on GitHub-hosted runners. Download the files from the
+[Releases page](https://github.com/pulso-stack/pulse/releases) only.
+
+1. **Checksum.** Compare the file with the line for it in `SHA256SUMS.txt`:
+   - Windows (PowerShell): `Get-FileHash .\Pulso-X.Y.Z-Windows-Setup.exe -Algorithm SHA256`
+   - macOS: `shasum -a 256 Pulso-X.Y.Z-macOS.dmg`
+2. **Provenance.** With the [GitHub CLI](https://cli.github.com):
+   `gh attestation verify Pulso-X.Y.Z-Windows-Setup.exe --repo pulso-stack/pulse`.
+   It proves the file was built by this repository's release workflow from the tagged commit.
+   Offline, use the bundle published with the release:
+   `gh attestation verify <file> --repo pulso-stack/pulse --bundle Pulso-X.Y.Z.sigstore.json`.
+3. **SBOM.** `Pulso-X.Y.Z-Windows.spdx.json` (and the macOS one, when the macOS app ships) lists
+   every Rust crate compiled into the program, read from the binary itself.
+4. **Signature** (from `0.1.0` on; `0.1.0-beta.N` are unsigned): in PowerShell,
+   `Get-AuthenticodeSignature .\Pulso-X.Y.Z-Windows-Setup.exe` must say `Valid`, with a signer
+   certificate issued to SignPath Foundation. See [CODE_SIGNING.md](CODE_SIGNING.md).
+
+## Security model
+
+The full threat model is in [docs/threat-model.md](docs/threat-model.md). In short:
+
+- **Local server.** The dashboard listens on `127.0.0.1` and `[::1]` only, on one port (8080 or
+  the next free one), and answers only `GET`/`HEAD` on `/`, `/index.html` and `/api/stats`. There
+  is no endpoint that runs commands, writes files or serves files from disk: the page is compiled
+  into the program.
+- **Requests from web pages are refused.** Checks run in this order: `Host` must be exactly one
+  `localhost` or `localhost:<port>` (else `400`, which also defeats DNS rebinding); method (else
+  `405`); an `Origin` header other than `http://localhost:<port>` gives `403`; `Sec-Fetch-Site`
+  must be absent, `same-origin` or `none` (another localhost port or another site gives `403`; a
+  top-level navigation may open the page, never `/api/stats`); unknown paths give `404`.
+- **Fixed response headers** on every answer: `Cache-Control: no-store`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+  `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, `Connection: close`, and
+  never any `Access-Control-*` (CORS) header. A strict `Content-Security-Policy` for the page
+  (hashes of its inline script and style) is implemented but switched off until the page check in
+  current Chrome shows no violation (planned).
+- **Limits.** 8 KB of request headers, 2 s per socket read or write, 3 s from accept to the last
+  byte, no request bodies, no keep-alive, 4 workers with a queue of 16.
+- **Android tools (adb).** An existing copy is reused only if it passes its OS's checks (on
+  Windows: Google's signature and a recent version). Otherwise, and only after the user agrees,
+  Pulso downloads Google's platform-tools archive from `dl.google.com` over HTTPS, never follows a
+  redirect, caps the size and checks size and SHA-256 against a pin compiled into the program
+  (`tools/platform-tools.json`) before extracting an allowlist of files. A pin without a SHA-256
+  downloads nothing. This is the only code in Pulso that uses the network.
+- **adb server is untrusted.** Whatever listens on port 5037 may belong to another user. Every
+  read is bounded, the exit status of each phone command is checked, and serials, package names
+  and model names must match a strict grammar before use or display.
+- **nvidia-smi is signer-pinned.** On Windows, `nvidia-smi.exe` is run only from System32 and
+  only if `WinVerifyTrust` accepts its signature: NVIDIA's own embedded signature, or the
+  driver catalog signed by "Microsoft Windows Hardware Compatibility Publisher". Revocation is
+  checked from the local cache only. A hung `nvidia-smi` is killed after a timeout.
+- **Window and tray boundary.** The window shows only pages built into the program, under a
+  CSP without inline code or `eval`. It can call exactly four commands, granted only to the
+  window labelled `main` and checked again in Rust; every action name and value is validated
+  into a closed list. The localhost dashboard has no access to these commands, and the window
+  cannot be navigated to it. Device- and log-derived text is written with `textContent` only.
+  The tray menu runs inside the same process. A second start of Pulso reaches the running one
+  only through the single-instance mechanism, which knows three outcomes: quit (`--quit`), show
+  the window, or ignore (a second start at sign-in). A dedicated quit channel for the installer
+  and uninstaller is planned with the installer.
+- **Phone changes are journaled.** The port forwarding and the stay-awake setting are written to
+  a journal before they are applied and undone only if they are still Pulso's own (see the
+  [README](README.md#what-pulso-changes-on-your-phone-and-how-it-is-undone)).
+- **DLL planting.** The exe calls `SetDefaultDllDirectories(System32)` first and is linked with
+  `/DEPENDENTLOADFLAG:0x800`, because it starts from Downloads (install) and from `%TEMP%`
+  (uninstall).
+- **Support report.** "Copy report for support" hides the PC name, the user name and most of
+  each phone serial.
+
+### Known limits (residual risks)
+
+- Loopback is machine-wide: **other user accounts on the same PC** (fast user switching, Remote
+  Desktop) can read `/api/stats`, and **any app on the phone** can read it through the forwarding
+  while the cable is in. The data is read-only metrics.
+- While Pulso keeps an adb server running, **every local user** can drive it, and through it the
+  phone.
+- Another program running as the same user is out of scope: it can already do everything Pulso
+  can.
+- While the phone is on USB with "Keep the phone screen on" enabled, its screen does not turn
+  off or lock by itself.
+
+## Claims and the tests that check them
+
+Tests run in GitHub Actions on every push to `main` and to `rust/**` branches (`Rust core`, `adb`,
+`App`, `Rust metrics (Windows)` workflows; `Install` when the installer lands); `adb`, `App` and
+`Rust metrics (Windows)` run when a push touches their files. `Rust core` also runs on pull
+requests. Test names are Rust test functions unless noted.
+
+| Claim | Code | Tests | Status |
+|---|---|---|---|
+| Listens on both loopbacks only | `pulso-core/src/http/listen.rs` | `a_non_loopback_connection_is_refused`, `ipv6_loopback_answers_too`, `both_loopbacks_share_one_port` | implemented |
+| Another program cannot take or shadow the port | `listen.rs` | `so_reuseaddr_cannot_take_the_port_over`, `a_listener_on_every_ipv4_address_makes_pulso_move_on`, `a_listener_on_the_ipv6_loopback_makes_pulso_move_on`, `a_later_listener_on_every_address_gets_no_loopback_connection`, `the_listeners_cannot_be_bound_twice` | implemented (Windows binds without `SO_EXCLUSIVEADDRUSE`; see the comment at the top of `listen.rs`) |
+| `Host` must be `localhost[:port]` | `http/policy.rs` | `host_variants`, `host_must_be_localhost_with_the_own_port`, `host_is_checked_before_the_method_and_the_method_before_the_path` | implemented |
+| Foreign `Origin` refused | `http/policy.rs` | `origin_rules`, `a_foreign_origin_is_forbidden` | implemented |
+| `Sec-Fetch-Site` rules, navigation exception for the page only | `http/policy.rs` | `fetch_site_rules`, `a_top_level_navigation_from_another_site_reaches_the_page_only` | implemented |
+| `GET`/`HEAD` only, `HEAD` never has a body | `http/policy.rs`, `http/response.rs` | `only_get_and_head_are_allowed`, `head_has_no_body_on_every_status`, `method_not_allowed_lists_the_methods` | implemented |
+| Exact routes, no file system | `http/policy.rs` | `routes_are_exact_and_case_sensitive`, `raw_parent_paths_reach_nothing`, `the_page_is_served_byte_for_byte_on_both_routes` | implemented |
+| Fixed headers, no CORS | `http/response.rs` | `every_response_has_exactly_the_fixed_header_set`, `no_cors_header_is_ever_sent`, `no_cors_header_is_ever_written` | implemented |
+| Page CSP | `http/csp.rs` | `the_page_csp_is_off_by_default_and_complete_when_switched_on` | implemented, switched off (planned: on after the page check) |
+| Size and time limits | `http/mod.rs`, `http/request.rs` | `oversized_headers_get_431`, `a_silent_connection_is_closed_after_the_read_timeout`, `a_slow_header_drip_is_cut_at_the_deadline`, `a_request_body_is_never_read_as_a_request`, `concurrent_clients_are_all_answered` | implemented |
+| Download only from `dl.google.com`, pinned size and SHA-256, safe extraction | `pulso-adb/src/fetch.rs`, `pin.rs`, `extract.rs` | `a_redirect_is_never_followed`, `google_sources_are_https_only`, `a_wrong_hash_is_refused_and_removed`, `an_oversized_download_is_cut_off`, `an_incomplete_pin_makes_no_request`, `zip_slip_is_refused_even_with_a_matching_pin`, `only_the_allowlist_is_extracted` | implemented |
+| Network code only in `fetch.rs` | whole workspace | `tests/ci/policy.sh` section "ureq: only crates/pulso-adb/src/fetch.rs" | implemented |
+| Foreign adb copies are checked | `pulso-adb/src/locate.rs` | `external_windows_copy_needs_signatures_and_version`, `macos_copy_needs_safe_permissions`, `unacceptable_copies_are_skipped` | implemented |
+| adb server treated as untrusted | `pulso-adb/src/wire.rs`, `pulso-core/src/validate.rs` | `blocks_are_bounded`, `output_is_bounded`, `messages_are_sanitized`, `missing_or_bad_marker_is_a_failure`, `bad_serials_and_free_text_never_reach_the_server`, `serials_follow_the_grammar`, `model_names_are_kept_or_dropped`, `an_old_or_broken_foreign_server_is_a_conflict_and_is_never_killed` | implemented |
+| Phone changes journaled and undone only if still ours | `pulso-adb/src/phone.rs`, `journal.rs` | `a_change_is_journaled_before_it_is_applied`, `a_value_the_user_changed_is_not_restored`, `a_killed_pulso_restores_after_the_restart`, `only_phones_in_the_journal_are_touched`, `an_existing_rule_is_not_ours_and_is_left_in_place` | implemented |
+| nvidia-smi signer-pinned | `pulso-metrics/src/windows/trust.rs`, `parse.rs`, `gpu_nvidia_smi.rs` | `captured_nvidia_smi_signer_is_accepted_and_adb_signer_is_not`, `an_os_binary_is_not_accepted_as_nvidia_smi`, `signer_rule`, `the_path_is_in_system32`, `a_hung_program_is_killed_at_the_timeout` | implemented |
+| Window: four commands, `main` only, validated actions | `pulso-app/src/commands.rs`, `ipc.rs`, `capabilities/main.json` | `build_script_and_capability_list_the_same_commands`, `values_are_validated`; `--ui-selftest` results `probe_window_denied` and `navigation_to_dashboard_blocked` (`App` workflow) | implemented (macOS self-test not yet run in CI) |
+| One PE file, System32-only imports, `DependentLoadFlags 0x800` | `pulso-app/build.rs`, `src/main.rs` | `tests/ci/build-windows.ps1` PE inventory gate (`App` workflow) | implemented |
+| DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install` | `tests/install-windows.ps1` | planned |
+| Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` | `tests/install-windows.ps1` | planned |
+| Support report redaction | `pulso-app/src/actions.rs` | `reports_hide_serials` | implemented |
+| No `unsafe` in the server and adb crates | `pulso-core`, `pulso-adb` | `#![forbid(unsafe_code)]` (compiler) | implemented |

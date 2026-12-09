@@ -1,0 +1,23 @@
+[package]
+name = "pulso-adb"
+description = "Pulso adb: smart-socket client, phone state machine and the verified platform-tools download."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[features]
+# Test-only seams (fake download source, fake signer check). Must stay off in pulso-app.
+test-seams = []
+
+[dependencies]
+log = { workspace = true }
+pulso-core = { workspace = true }
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+ureq = { workspace = true }
+zip = { workspace = true }

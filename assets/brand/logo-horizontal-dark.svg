@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1250 512" width="1250" height="512">
+  <title>Pulso</title>
+  <!-- Mark (phone body x 16..328) -->
+  <g transform="translate(-84 0)">
+    <rect x="100" y="24" width="312" height="464" rx="68" fill="#E8572E"/>
+    <rect x="130" y="80" width="252" height="324" rx="20" fill="#2A1A14"/>
+    <circle cx="256" cy="446" r="20" fill="#2A1A14"/>
+    <path d="M158 316 H176 L202 196 L230 360 L250 316 H352" fill="none" stroke="#FFD27A" stroke-width="28" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M266 316 V246 a12 12 0 0 1 12 -12 h16 a12 12 0 0 1 12 12 V316 Z M326 316 V168 a12 12 0 0 1 12 -12 h16 a12 12 0 0 1 12 12 V316 Z" fill="#FFD27A"/>
+  </g>
+  <!-- Wordmark "Pulso": geometric monoline letters drawn as stroked paths (no font).
+       Grid: cap line y=0, x-height y=60, baseline y=160, stroke 26. Variant for dark backgrounds. -->
+  <g transform="translate(410 144) scale(1.4)" fill="none" stroke="#FBEFE3" stroke-width="26" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 160 V0 H40 A46 46 0 0 1 40 92 H0"/>
+    <path d="M148 60 V118 A42 42 0 0 0 232 118 V60 M232 60 V160"/>
+    <path d="M294 0 V160"/>
+    <path d="M411.98 72.5 A30 25 0 1 0 386 110 A30 25 0 1 1 360.02 147.5"/>
+    <circle cx="524" cy="110" r="50"/>
+  </g>
+</svg>

@@ -1,0 +1,5 @@
+# Fixtures are compared byte for byte: never convert line endings here.
+# (Same effect as the root rule `**/tests/fixtures/** -text`; kept here so it cannot be lost.)
+* -text
+.gitattributes text eol=lf
+README.md text eol=lf

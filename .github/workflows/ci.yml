@@ -1,0 +1,177 @@
+# Pulso CI: static analysis, secret scanning and a real test of the server
+# on Windows (PowerShell 5.1) and on macOS (built-in Perl).
+#
+# Pipeline security:
+#   - minimal permissions (read-only access to the code);
+#   - third-party actions pinned by commit SHA (not by tag, which can be moved);
+#   - checkout without persisting credentials;
+#   - nothing runs on pull_request_target and no secret is used.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: Static analysis
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: ShellCheck (macOS scripts)
+        run: shellcheck --shell=bash macos/*.sh macos/app/Pulso tools/build-macos.sh
+
+      - name: Perl syntax
+        run: perl -c macos/server.pl
+
+      - name: PSScriptAnalyzer (Windows scripts)
+        shell: pwsh
+        run: |
+          # Pinned version, so the result does not change when the runner image changes.
+          try {
+            if (-not (Get-Module -ListAvailable PSScriptAnalyzer | Where-Object Version -eq '1.25.0')) {
+              Install-Module PSScriptAnalyzer -RequiredVersion 1.25.0 -Scope CurrentUser -Force
+            }
+            Import-Module PSScriptAnalyzer -RequiredVersion 1.25.0
+            $r = @(Invoke-ScriptAnalyzer -Path windows -Recurse -Settings ./PSScriptAnalyzerSettings.psd1)
+          } catch {
+            # An engine or install error is not a finding: report it as an annotation too.
+            $detail = ($_ | Out-String).Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+            Write-Host "::error title=PSScriptAnalyzer step failed::$detail"
+            throw
+          }
+          $r | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
+
+          # Also report every finding as a workflow annotation, so the result can be read
+          # without signing in (check-run annotations are public, job logs are not).
+          # Escaping follows the workflow-command rules for message data and for properties.
+          function ConvertTo-CommandData([string]$Text) {
+            $Text.Replace('%', '%25').Replace("`r", '%0D').Replace("`n", '%0A')
+          }
+          function ConvertTo-CommandProperty([string]$Text) {
+            (ConvertTo-CommandData $Text).Replace(':', '%3A').Replace(',', '%2C')
+          }
+          $root = (Get-Location).ProviderPath
+          $bad = @($r | Where-Object { "$($_.Severity)" -in 'Error', 'Warning' })
+          $findings = foreach ($d in $bad) {
+            $file = if ($d.ScriptPath) { [IO.Path]::GetRelativePath($root, $d.ScriptPath).Replace('\', '/') } else { "$($d.ScriptName)" }
+            [pscustomobject]@{
+              File     = $file
+              Line     = if ($d.Line -gt 0) { [int]$d.Line } else { 1 }
+              Column   = if ($d.Column -gt 0) { [int]$d.Column } else { 1 }
+              Rule     = "$($d.RuleName)"
+              Severity = "$($d.Severity)"
+              Message  = "$($d.Message)"
+            }
+          }
+          if ($bad.Count -gt 0) {
+            # GitHub keeps only the first 10 error annotations of a step, so the first one lists everything.
+            $list = ($findings | ForEach-Object { "$($_.File):$($_.Line):$($_.Column) [$($_.Severity)] $($_.Rule): $($_.Message)" }) -join "`n"
+            Write-Host "::error title=$(ConvertTo-CommandProperty "PSScriptAnalyzer: $($bad.Count) finding(s)")::$(ConvertTo-CommandData $list)"
+            foreach ($f in $findings) {
+              $properties = "file=$(ConvertTo-CommandProperty $f.File),line=$($f.Line),col=$($f.Column),title=$(ConvertTo-CommandProperty $f.Rule)"
+              Write-Host "::error $properties::$(ConvertTo-CommandData $f.Message)"
+            }
+            throw "PSScriptAnalyzer found $($bad.Count) problem(s)."
+          }
+
+      - name: .ps1 scripts have a UTF-8 BOM (PowerShell 5.1 needs it)
+        shell: pwsh
+        run: |
+          $missing = Get-ChildItem windows, tests -Filter *.ps1 | Where-Object {
+            $b = [IO.File]::ReadAllBytes($_.FullName)
+            -not ($b.Length -ge 3 -and $b[0] -eq 0xEF -and $b[1] -eq 0xBB -and $b[2] -eq 0xBF)
+          }
+          if ($missing) { throw "Missing BOM: $($missing.Name -join ', ')" }
+
+      - name: index.html has no external resources
+        run: |
+          # The page has to work offline: no http(s):// other than localhost.
+          if grep -nE 'https?://' index.html | grep -vE 'https?://localhost'; then
+            echo "index.html references external addresses"; exit 1
+          fi
+
+  workflows:
+    name: Workflow security (zizmor)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: zizmor
+        run: pipx run zizmor==1.33.1 --format=github --offline .github/workflows
+
+  secrets:
+    name: Secret scanning
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read   # the action lists the PR commits through the API
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITLEAKS_ENABLE_COMMENTS: "false"   # only fails the job; does not write to the PR
+
+  windows:
+    name: Test on Windows (PowerShell 5.1)
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Syntax of every .ps1
+        shell: powershell
+        run: |
+          $errors = 0
+          foreach ($f in Get-ChildItem windows -Filter *.ps1) {
+            $tk = $null; $er = $null
+            $null = [System.Management.Automation.Language.Parser]::ParseFile($f.FullName, [ref]$tk, [ref]$er)
+            foreach ($e in $er) { Write-Host "$($f.Name): $($e.Message)"; $errors++ }
+          }
+          if ($errors) { throw "$errors syntax error(s)" }
+
+      - name: Start the server and test the API
+        shell: powershell
+        run: |
+          $srv = Start-Process powershell -PassThru -WindowStyle Hidden -ArgumentList @(
+            '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PWD\windows\server.ps1`"", '-Port', '8080')
+          try {
+            ./tests/smoke.ps1 -Url 'http://localhost:8080'
+          } finally {
+            Stop-Process -Id $srv.Id -ErrorAction SilentlyContinue
+          }
+
+      - name: Build the installer (test build, without downloading adb)
+        shell: pwsh
+        run: |
+          $iscc = (Get-Command iscc.exe -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+            $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          }
+          & $iscc "/DAppVersion=0.0.0" "/DPtUrl=https://dl.google.com/test.zip" "/DPtSha256=0000000000000000000000000000000000000000000000000000000000000000" installer\pulso.iss
+          if ($LASTEXITCODE) { throw "ISCC failed ($LASTEXITCODE)" }

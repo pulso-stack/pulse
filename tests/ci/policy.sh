@@ -1,0 +1,197 @@
+#!/usr/bin/env bash
+# rust-core.yml, job `policy`: structure rules of the workspace (plan 3.1, 3.6, 6.2).
+# Text checks only: no compiler, no network. Run from the repository root:
+#   bash tests/ci/policy.sh
+# Every violation is printed as `file:line: message`; the script fails at the end if there is any.
+set -uo pipefail
+
+failures=0
+
+fail() {
+  # fail <file> <line> <message>
+  failures=$((failures + 1))
+  echo "$1:$2: $3"
+  if [ -n "${GITHUB_ACTIONS:-}" ]; then
+    echo "::error file=$1,line=$2,title=Policy::$3"
+  fi
+}
+
+section() { echo; echo "== $1"; }
+
+# Files of the working tree (tracked or not yet committed), never ignored ones.
+files() { git ls-files --cached --others --exclude-standard -- "$@" | sort -u; }
+
+# scan <label> <extended-regex> <file>...
+# Reports every line whose code part (the text before a `//` comment) matches the regex.
+scan() {
+  local label="$1" regex="$2" f hits
+  shift 2
+  for f in "$@"; do
+    [ -f "$f" ] || continue
+    hits="$(awk -v re="$regex" '{ code = $0; sub(/\/\/.*$/, "", code); if (code ~ re) print NR }' "$f")"
+    for n in $hits; do fail "$f" "$n" "$label"; done
+  done
+}
+
+mapfile -t rust_files < <(files ':(glob)crates/**/*.rs')
+# Test data (captured fixtures, golden files) records what the capture used; it is not code.
+mapfile -t crate_text < <(files 'crates' | grep -E '\.(rs|toml|json|js|html|css)$' \
+  | grep -v -E '/tests/(fixtures|golden)/')
+mapfile -t crate_manifests < <(files ':(glob)crates/*/Cargo.toml')
+
+# ---------------------------------------------------------------------------
+section "Toolchain: rust-toolchain.toml and the workflows agree with mise.toml"
+
+mise_rust="$(sed -n 's/^rust[[:space:]]*=.*version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' mise.toml | head -n 1)"
+[ -n "$mise_rust" ] || fail mise.toml 1 "no exact rust version found in [tools]"
+if [ -f rust-toolchain.toml ]; then
+  channel="$(sed -n 's/^[[:space:]]*channel[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' rust-toolchain.toml | head -n 1)"
+  if [ "$channel" != "$mise_rust" ]; then
+    fail rust-toolchain.toml 1 "channel \"$channel\" differs from rust \"$mise_rust\" in mise.toml"
+  fi
+else
+  fail rust-toolchain.toml 1 "missing (rustup users need it; channel must equal rust in mise.toml)"
+fi
+
+mise_min="$(sed -n 's/^min_version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' mise.toml | head -n 1)"
+[ -n "$mise_min" ] || fail mise.toml 1 "min_version is missing"
+for wf in .github/workflows/*.yml; do
+  uses="$(grep -cE '^[[:space:]]*-?[[:space:]]*uses:[[:space:]]*jdx/mise-action@[0-9a-f]{40}([[:space:]]|$)' "$wf")"
+  any="$(grep -cE '^[[:space:]]*-?[[:space:]]*uses:[[:space:]]*jdx/mise-action@' "$wf")"
+  pins="$(grep -cE "^[[:space:]]+version:[[:space:]]*[\"']?${mise_min}[\"']?[[:space:]]*(#.*)?\$" "$wf")"
+  if [ "$any" != "$uses" ]; then
+    fail "$wf" 1 "jdx/mise-action must be pinned by a full commit SHA"
+  fi
+  if [ "$uses" != "$pins" ]; then
+    fail "$wf" 1 "every jdx/mise-action step must pin mise with version: \"$mise_min\" (min_version of mise.toml); found $pins for $uses steps"
+  fi
+done
+echo "rust $mise_rust, mise $mise_min"
+
+# ---------------------------------------------------------------------------
+section "unsafe: only in the OS layers, and every use explained with // SAFETY:"
+
+for f in "${rust_files[@]}"; do
+  case "$f" in
+    crates/pulso-metrics/src/windows/* | crates/pulso-metrics/src/macos/* | \
+    crates/pulso-install/src/windows/* | crates/pulso-install/src/macos/* | \
+    crates/pulso-app/src/*) allowed=1 ;;
+    *) allowed=0 ;;
+  esac
+  out="$(awk -v allowed="$allowed" '
+    {
+      raw = $0; code = $0; sub(/\/\/.*$/, "", code)
+      if (raw ~ /SAFETY:/) last_safety = NR
+      if (code ~ /(^|[^A-Za-z0-9_])unsafe([^A-Za-z0-9_]|$)/) {
+        if (!allowed) { print NR ": unsafe is not allowed in this file"; next }
+        # Declarations document their contract in a `# Safety` section instead.
+        if (code ~ /unsafe[ \t]+(fn|extern|trait)([^A-Za-z0-9_]|$)/) next
+        if (last_safety == 0 || NR - last_safety > 8)
+          print NR ": unsafe without a // SAFETY: comment on the lines just above"
+      }
+    }' "$f")"
+  while IFS= read -r line; do
+    [ -n "$line" ] && fail "$f" "${line%%:*}" "${line#*: }"
+  done <<< "$out"
+done
+
+for lib in crates/pulso-core/src/lib.rs crates/pulso-adb/src/lib.rs; do
+  if [ ! -f "$lib" ]; then
+    fail "$lib" 1 "missing"
+  elif ! grep -q '^#!\[forbid(unsafe_code)\]' "$lib"; then
+    fail "$lib" 1 "must start with #![forbid(unsafe_code)]"
+  fi
+done
+
+# ---------------------------------------------------------------------------
+section "No PowerShell or cmd in the crates"
+
+for f in "${crate_text[@]}"; do
+  [ -f "$f" ] || continue
+  hits="$(grep -n -i -E '"[^"]*(powershell|pwsh)[^"]*"|"cmd(\.exe)?"|(^|[^a-z0-9_])cmd(\.exe)?[[:space:]]+/[ck]([^a-z0-9_]|$)' "$f" | cut -d: -f1)"
+  for n in $hits; do fail "$f" "$n" "PowerShell / cmd must not be used from the Rust version"; done
+done
+
+# ---------------------------------------------------------------------------
+section "ureq: only crates/pulso-adb/src/fetch.rs"
+
+others=()
+for f in "${rust_files[@]}"; do
+  [ "$f" = crates/pulso-adb/src/fetch.rs ] || others+=("$f")
+done
+scan "ureq may only be used in crates/pulso-adb/src/fetch.rs" \
+  '(^|[^A-Za-z0-9_])ureq::|(^|[^A-Za-z0-9_])(use|extern[ \t]+crate)[ \t]+ureq([^A-Za-z0-9_]|$)' "${others[@]}"
+
+for f in "${crate_manifests[@]}"; do
+  [ "$f" = crates/pulso-adb/Cargo.toml ] && continue
+  hits="$(grep -n -E '^[[:space:]]*ureq[[:space:]]*(=|\.)' "$f" | cut -d: -f1)"
+  for n in $hits; do fail "$f" "$n" "only pulso-adb may depend on ureq"; done
+done
+
+# ---------------------------------------------------------------------------
+section "std::process::Command: only in the allowlisted files"
+
+others=()
+for f in "${rust_files[@]}"; do
+  case "$f" in
+    crates/*/tests/*) ;;   # integration tests may start the binaries under test
+    crates/pulso-metrics/src/windows/gpu_nvidia_smi.rs | \
+    crates/pulso-metrics/src/macos/gpu_ioreg.rs | \
+    crates/pulso-metrics/src/macos/host_clock.rs | \
+    crates/pulso-adb/src/server.rs | \
+    crates/pulso-install/src/windows/uninstall.rs | \
+    crates/pulso-install/src/macos/uninstall.rs | \
+    crates/pulso-install/src/macos/launch_agent.rs | \
+    crates/pulso-install/src/macos/listener_owner.rs | \
+    crates/pulso-app/src/opener.rs) ;;
+    *) others+=("$f") ;;
+  esac
+done
+scan "std::process::Command is only allowed in the files listed in tests/ci/policy.sh (plan 3.1)" \
+  'process::Command|(^|[^A-Za-z0-9_])Command::new' "${others[@]}"
+
+# ---------------------------------------------------------------------------
+section "index.html: no external resources, same bytes on every OS"
+
+if [ -f index.html ]; then
+  hits="$(grep -n -i -E "[a-z][a-z0-9+.-]*://|(src|href|action)[[:space:]]*=[[:space:]]*[\"']?//|url\\([[:space:]]*[\"']?//|@import" index.html | cut -d: -f1)"
+  for n in $hits; do fail index.html "$n" "the page must not reference any URL (everything is inline)"; done
+else
+  fail index.html 1 "missing"
+fi
+if ! grep -q -E '^index\.html[[:space:]].*eol=lf' .gitattributes; then
+  fail .gitattributes 1 "needs the line 'index.html text eol=lf' so the embedded page has the same bytes on every runner"
+fi
+
+# ---------------------------------------------------------------------------
+section "App window: no HTML injection sinks, production features only"
+
+mapfile -t ui_files < <(files 'crates/pulso-app/ui')
+for f in "${ui_files[@]}"; do
+  [ -f "$f" ] || continue
+  hits="$(grep -n -E 'innerHTML|insertAdjacentHTML|document\.write|(^|[^A-Za-z0-9_.])eval[[:space:]]*\(' "$f" | cut -d: -f1)"
+  for n in $hits; do fail "$f" "$n" "innerHTML / insertAdjacentHTML / eval / document.write are not allowed in the app UI"; done
+done
+
+app_manifest=crates/pulso-app/Cargo.toml
+if [ -f "$app_manifest" ]; then
+  # Declared on the tauri dependency itself (here, or in [workspace.dependencies] when this
+  # manifest inherits it), never on a command line: every build is a production build.
+  if ! grep -q 'custom-protocol' "$app_manifest" &&
+     ! { grep -q -E '^[[:space:]]*tauri[[:space:]]*(=.*workspace[[:space:]]*=[[:space:]]*true|\.workspace[[:space:]]*=[[:space:]]*true)' "$app_manifest" &&
+         grep -q -E '^tauri[[:space:]]*=.*custom-protocol' Cargo.toml; }; then
+    fail "$app_manifest" 1 "the tauri dependency must enable the \"custom-protocol\" feature in a manifest"
+  fi
+  hits="$(grep -n 'test-seams' "$app_manifest" | grep -v -E '^[0-9]+:[[:space:]]*#' | cut -d: -f1)"
+  for n in $hits; do fail "$app_manifest" "$n" "the test-seams feature of pulso-adb must stay off in pulso-app"; done
+else
+  fail "$app_manifest" 1 "missing"
+fi
+
+# ---------------------------------------------------------------------------
+echo
+if [ "$failures" -gt 0 ]; then
+  echo "Policy: $failures violation(s)."
+  exit 1
+fi
+echo "Policy: all rules hold (${#rust_files[@]} Rust files checked)."

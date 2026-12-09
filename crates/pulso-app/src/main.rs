@@ -1,0 +1,345 @@
+//! Pulso: the shipped binary (`pulso` / `pulso.exe`), Windows and macOS only.
+//!
+//! The mode is decided from the command line before Tauri starts (plan 3.2, `mode.rs`):
+//! the tray app (`--autostart`, `--show-window`), `--headless`, `--quit`,
+//! `--ui-selftest <out.json>`, and `--install` / `--uninstall`, which call `pulso-install`.
+//! On Windows a plain launch of an exe that is not the installed copy is the installer
+//! (plan 3.2), unless a running Pulso was started from that very file (then it is a second
+//! launch). On Windows the DLL search order is locked to System32 before anything else runs
+//! (plan 3.6 item 15).
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+#[cfg(any(windows, target_os = "macos"))]
+mod actions;
+#[cfg(any(windows, target_os = "macos"))]
+mod app;
+#[cfg(any(windows, target_os = "macos"))]
+mod commands;
+#[cfg(any(windows, target_os = "macos"))]
+mod ipc;
+#[cfg(any(windows, target_os = "macos"))]
+mod lifecycle;
+#[cfg(any(windows, target_os = "macos"))]
+mod mode;
+#[cfg(any(windows, target_os = "macos"))]
+mod native;
+#[cfg(any(windows, target_os = "macos"))]
+mod opener;
+#[cfg(any(windows, target_os = "macos"))]
+mod panic;
+#[cfg(any(windows, target_os = "macos"))]
+mod phone_loop;
+#[cfg(any(windows, target_os = "macos"))]
+mod selftest;
+#[cfg(any(windows, target_os = "macos"))]
+mod status;
+#[cfg(any(windows, target_os = "macos"))]
+mod tray;
+#[cfg(any(windows, target_os = "macos"))]
+mod window;
+
+use std::process::ExitCode;
+
+#[cfg(any(windows, target_os = "macos"))]
+use std::sync::atomic::{AtomicU8, Ordering};
+
+/// Outcome of the DLL search-order lock: 0 not applicable, 1 applied, 2 failed.
+#[cfg(any(windows, target_os = "macos"))]
+static DLL_POLICY: AtomicU8 = AtomicU8::new(0);
+
+/// The DLL search-order lock in words, for the self-test report.
+#[cfg(any(windows, target_os = "macos"))]
+fn dll_policy() -> &'static str {
+    match DLL_POLICY.load(Ordering::SeqCst) {
+        1 => "applied",
+        2 => "failed",
+        _ => "not-applicable",
+    }
+}
+
+#[cfg(windows)]
+mod dll {
+    const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn SetDefaultDllDirectories(directory_flags: u32) -> i32;
+    }
+
+    /// Restricts every later `LoadLibrary` without an explicit search flag to System32.
+    pub fn apply() -> bool {
+        // SAFETY: plain Win32 call with a constant flag; no pointers involved.
+        unsafe { SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) != 0 }
+    }
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn main() -> ExitCode {
+    // First thing on Windows, before anything can load a DLL by name.
+    #[cfg(windows)]
+    DLL_POLICY.store(if dll::apply() { 1 } else { 2 }, Ordering::SeqCst);
+    panic::install();
+    ExitCode::from(desktop::run())
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn main() -> ExitCode {
+    eprintln!("pulso: the desktop app is built for Windows and macOS only");
+    ExitCode::from(2)
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+mod desktop {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, mpsc};
+    use std::thread;
+    use std::time::Duration;
+
+    use pulso_core::config::Config;
+    use pulso_core::headless::{self, HeadlessParts, Running, StopFlag};
+    use pulso_core::logging;
+    use pulso_core::paths::{self, AppPaths};
+    use pulso_core::status::status_channel;
+    use pulso_install::{InstallError, InstallOptions, InstallOutcome, UninstallStage};
+
+    use crate::app;
+    use crate::mode::{self, EXIT_FAILURE, EXIT_NOT_IMPLEMENTED, EXIT_OK, EXIT_USAGE, Mode};
+    use crate::mode::{Overrides, Start};
+    use crate::phone_loop::{AdbPhoneLoop, PhoneSettings, Places, PollSource};
+    use crate::selftest;
+
+    /// How long `--quit` waits for the running Pulso (plan 3.2).
+    const QUIT_WAIT: Duration = Duration::from_secs(15);
+
+    fn arguments() -> Option<Vec<String>> {
+        std::env::args_os()
+            .skip(1)
+            .map(|arg| arg.into_string().ok())
+            .collect()
+    }
+
+    /// Runs the mode of this command line and returns the exit code.
+    pub fn run() -> u8 {
+        let Some(args) = arguments() else {
+            eprintln!("pulso: arguments must be valid Unicode");
+            return EXIT_USAGE;
+        };
+        let mode = match mode::parse(&args) {
+            Ok(mode) => mode,
+            Err(message) => {
+                eprintln!("pulso: {message}");
+                return EXIT_USAGE;
+            }
+        };
+        let paths = match paths::app_paths() {
+            Ok(paths) => paths,
+            Err(error) => {
+                eprintln!("pulso: {error}");
+                return EXIT_FAILURE;
+            }
+        };
+        // Stage 2 of the uninstall deletes the log folder: it must not hold a file there.
+        let stage2 = matches!(mode, Mode::Uninstall { stage2: true, .. });
+        let log = match stage2 {
+            true => None,
+            false => match logging::init(&paths.log_dir, cfg!(debug_assertions)) {
+                Ok(handle) => Some(handle),
+                Err(error) => {
+                    eprintln!("pulso: {error}");
+                    None
+                }
+            },
+        };
+        log::info!("Pulso {} ({mode:?})", env!("CARGO_PKG_VERSION"));
+        let code = match mode {
+            Mode::App {
+                start: Start::Normal,
+                overrides,
+            } if overrides == Overrides::default() && pulso_install::should_self_install() => {
+                log::info!("Pulso: started outside the install folder; installing");
+                install(false)
+            }
+            Mode::App { start, overrides } => app::run(paths, start, overrides, None, None, false),
+            Mode::UiSelftest(options) => {
+                let scenario = match options.state.as_deref() {
+                    None => None,
+                    Some(key) => match selftest::scenario(key) {
+                        Some(scenario) => Some(scenario),
+                        None => {
+                            log::error!("unknown --ui-state {key}");
+                            return EXIT_USAGE;
+                        }
+                    },
+                };
+                let overrides = Overrides::default();
+                app::run(
+                    paths,
+                    Start::ShowWindow,
+                    overrides,
+                    Some(options),
+                    scenario,
+                    false,
+                )
+            }
+            Mode::Headless { overrides } => run_headless(&paths, &overrides),
+            Mode::Quit => quit_running(paths),
+            Mode::Install { quiet } => install(quiet),
+            Mode::Uninstall { stage2, quiet } => uninstall(stage2, quiet),
+        };
+        log::info!("Pulso: exit code {code}");
+        if let Some(log) = &log {
+            log.flush();
+        }
+        code
+    }
+
+    /// `--quit`: the quit channel of `pulso-install`; where it is unavailable, the
+    /// single-instance plugin carries `--quit` to the running app (and a run without one ends
+    /// at once).
+    fn quit_running(paths: AppPaths) -> u8 {
+        match pulso_install::quit_channel::request_quit(QUIT_WAIT) {
+            Ok(true) => EXIT_OK,
+            Ok(false) => EXIT_FAILURE,
+            Err(error) => {
+                log::info!("quit channel unavailable ({error}); using the single-instance channel");
+                app::run(
+                    paths,
+                    Start::Autostart,
+                    Overrides::default(),
+                    None,
+                    None,
+                    true,
+                )
+            }
+        }
+    }
+
+    /// Exit code of a failed install or uninstall step.
+    fn failure_code(error: &InstallError) -> u8 {
+        match error {
+            InstallError::NotImplemented(_) => EXIT_NOT_IMPLEMENTED,
+            _ => EXIT_FAILURE,
+        }
+    }
+
+    fn install(quiet: bool) -> u8 {
+        let options = InstallOptions {
+            autostart: true,
+            quiet,
+        };
+        match pulso_install::install(options) {
+            Ok(InstallOutcome::Installed | InstallOutcome::AlreadyInstalled) => EXIT_OK,
+            Ok(InstallOutcome::Cancelled) => EXIT_FAILURE,
+            Err(error) => {
+                log::error!("install: {error}");
+                failure_code(&error)
+            }
+        }
+    }
+
+    fn uninstall(stage2: bool, quiet: bool) -> u8 {
+        let stage = match stage2 {
+            true => UninstallStage::Stage2,
+            false => UninstallStage::Start,
+        };
+        if quiet {
+            log::info!("uninstall: quiet");
+        }
+        match pulso_install::uninstall_with(stage, quiet) {
+            Ok(()) => EXIT_OK,
+            Err(error) => {
+                log::error!("uninstall: {error}");
+                failure_code(&error)
+            }
+        }
+    }
+
+    /// `--headless`: server, collector and phone loop, no UI, until the quit channel (M7)
+    /// or the process ends.
+    fn run_headless(paths: &AppPaths, overrides: &Overrides) -> u8 {
+        let mut config = Config::load(&paths.config_file()).unwrap_or_else(|error| {
+            log::warn!("the settings file could not be read ({error}); using the defaults");
+            Config::default()
+        });
+        overrides.apply(&mut config);
+        let consent = match (pulso_adb::pin::compiled(), &config.adb_consent_version) {
+            (Ok(pins), Some(accepted)) => pins.version == *accepted,
+            _ => false,
+        };
+        let running: Arc<Mutex<Option<Running>>> = Arc::new(Mutex::new(None));
+        let shared = Arc::clone(&running);
+        let polls: PollSource = Arc::new(move || {
+            let running = shared.lock().ok()?;
+            running.as_ref().map(Running::polls)
+        });
+        // Commands never arrive in this mode; the sender stays alive so the loop waits.
+        let (_commands_tx, commands) = mpsc::channel();
+        let phone = AdbPhoneLoop::new(
+            PhoneSettings {
+                serial: config.serial.clone(),
+                browser: config.browser.clone(),
+                keep_awake: config.keep_awake,
+                keep_phone: config.keep_phone,
+                consent,
+                user_folder: None,
+            },
+            Places::in_data_dir(&paths.data_dir),
+            commands,
+            Arc::default(),
+            polls,
+            pulso_install::listener_owner(),
+            Box::new(pulso_adb::fetch::PinOnly),
+        );
+        let (status, statuses) = status_channel();
+        let logger = thread::Builder::new()
+            .name("pulso-status".to_string())
+            .spawn(move || {
+                for status in statuses {
+                    log::info!("status: {status:?}");
+                }
+            });
+        if let Err(error) = logger {
+            log::warn!("status log thread: {error}");
+        }
+        let stop: StopFlag = Arc::new(AtomicBool::new(false));
+        let quit_flag = Arc::clone(&stop);
+        let registration = pulso_install::quit_channel::listen(Box::new(move || {
+            quit_flag.store(true, Ordering::SeqCst)
+        }));
+        let _registration = match registration {
+            Ok(registration) => registration,
+            Err(error) => {
+                log::info!("quit channel unavailable ({error})");
+                None
+            }
+        };
+        let parts = HeadlessParts {
+            config,
+            sampler: pulso_metrics::system_sampler(),
+            phone: Some(Box::new(phone)),
+            status,
+            stop: Arc::clone(&stop),
+        };
+        match headless::start(parts) {
+            Ok(started) => {
+                log::info!("Pulso: server at http://localhost:{}/", started.port());
+                if let Ok(mut slot) = running.lock() {
+                    *slot = Some(started);
+                }
+            }
+            Err(error) => {
+                log::error!("the dashboard could not start: {error}");
+                return EXIT_FAILURE;
+            }
+        }
+        while !stop.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(100));
+        }
+        let taken = running.lock().ok().and_then(|mut slot| slot.take());
+        if let Some(started) = taken {
+            started.shutdown();
+        }
+        EXIT_OK
+    }
+}

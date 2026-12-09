@@ -1,0 +1,39 @@
+# Keeps dependencies up to date (opens a PR when a new version is out).
+#   - github-actions: the workflow actions, with the SHA already pinned;
+#   - cargo: the Rust crates (Cargo.toml + Cargo.lock).
+# cooldown: a new release is only proposed after it has been public for a while,
+# so a compromised release has time to be noticed and pulled first.
+# Not covered by Dependabot: mise.toml (tool versions) and the mise version in the
+# workflows; those are bumped by hand.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+      semver-minor-days: 7
+      semver-patch-days: 7
+    open-pull-requests-limit: 5
+    ignore:
+      # Held on the 0.62 line on purpose: Tauri and sysinfo must agree on one `windows`
+      # release, so it is bumped together with them by hand (plan section 2).
+      - dependency-name: windows
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+      - dependency-name: windows-core
+        update-types: ['version-update:semver-major', 'version-update:semver-minor']
+    groups:
+      # One PR a week for all minor and patch updates; each major update gets its own PR.
+      cargo-minor-patch:
+        applies-to: version-updates
+        patterns: ['*']
+        update-types: [minor, patch]

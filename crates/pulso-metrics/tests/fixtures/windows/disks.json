@@ -1,0 +1,12 @@
+{
+  "win32LogicalDisk": [
+    {"DeviceID":"C:","DriveType":3,"VolumeName":"","Size":970033459200,"FreeSpace":728213512192,"FileSystem":"NTFS","MediaType":12,"Description":"Disco Fixo Local","Compressed":false,"ProviderName":null,"VolumeSerialNumber":"VOLSERIAL-1"},
+    {"DeviceID":"D:","DriveType":3,"VolumeName":"New Volume","Size":52427747328,"FreeSpace":52223930368,"FileSystem":"NTFS","MediaType":12,"Description":"Disco Fixo Local","Compressed":false,"ProviderName":null,"VolumeSerialNumber":"VOLSERIAL-2"}
+  ],
+  "win32Volume": [
+    {"Name":"C:\\","DeviceID":"\\\\?\\Volume{00000000-0000-0000-0000-000000000013}\\","DriveLetter":"C:","DriveType":3,"Label":null,"Capacity":970033459200,"FreeSpace":728213512192,"FileSystem":"NTFS","BootVolume":true,"SystemVolume":false,"Automount":true,"SerialNumber":"VOLSERIAL-1"},
+    {"Name":"\\\\?\\Volume{00000000-0000-0000-0000-000000000014}\\","DeviceID":"\\\\?\\Volume{00000000-0000-0000-0000-000000000014}\\","DriveLetter":null,"DriveType":3,"Label":null,"Capacity":973074432,"FreeSpace":159744000,"FileSystem":"NTFS","BootVolume":false,"SystemVolume":false,"Automount":true,"SerialNumber":"VOLSERIAL-3"},
+    {"Name":"D:\\","DeviceID":"\\\\?\\Volume{00000000-0000-0000-0000-000000000015}\\","DriveLetter":"D:","DriveType":3,"Label":"New Volume","Capacity":52427747328,"FreeSpace":52223930368,"FileSystem":"NTFS","BootVolume":false,"SystemVolume":false,"Automount":true,"SerialNumber":"VOLSERIAL-2"},
+    {"Name":"\\\\?\\Volume{00000000-0000-0000-0000-000000000016}\\","DeviceID":"\\\\?\\Volume{00000000-0000-0000-0000-000000000016}\\","DriveLetter":null,"DriveType":3,"Label":null,"Capacity":627900416,"FreeSpace":548454400,"FileSystem":"FAT32","BootVolume":false,"SystemVolume":true,"Automount":true,"SerialNumber":"VOLSERIAL-4"}
+  ]
+}

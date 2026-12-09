@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16" shape-rendering="crispEdges">
+  <title>Pulso</title>
+  <!-- Phone body, corners notched on the pixel grid instead of rounded -->
+  <path d="M3 0H13V1H14V15H13V16H3V15H2V1H3Z" fill="#E8572E"/>
+  <!-- Screen and home button -->
+  <path d="M3 2H13V13H3Z M7 14H9V15H7Z" fill="#2A1A14"/>
+  <!-- Baseline (row 9), one heartbeat (1 px spike up 4 rows, 1 px dip down 2 rows), two 2 px rising bars.
+       A free row is kept above the tall bar and below the dip so nothing touches the bezel. -->
+  <path d="M4 9H12V10H4Z M5 5H6V9H5Z M6 10H7V12H6Z M7 6H9V9H7Z M10 3H12V9H10Z" fill="#E8572E"/>
+</svg>
