@@ -24,8 +24,11 @@ pulso-adb = { path = "../crates/pulso-adb" }
 [workspace]
 members = ["."]
 
+# Same overflow checks as the shipped build (root [profile.release]): an overflow that panics
+# in pulso.exe must panic under the fuzzer too. cargo fuzz build -O alone turns them off.
 [profile.release]
 debug = 1
+overflow-checks = true
 
 # Untrusted input reaching the local HTTP server: request head parsing and the request policy.
 [[bin]]

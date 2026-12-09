@@ -48,8 +48,9 @@ jobs:
           mode: code-change
           sanitizer: address
           output-sarif: true
+      # A fork PR gets a read-only token (no security-events): the crash still fails the check.
       - name: Crash report to code scanning
-        if: ${{ !cancelled() && hashFiles('cifuzz-sarif/results.sarif') != '' }}
+        if: ${{ !cancelled() && hashFiles('cifuzz-sarif/results.sarif') != '' && !github.event.pull_request.head.repo.fork }}
         uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
         with:
           sarif_file: cifuzz-sarif/results.sarif

@@ -1,6 +1,8 @@
 # Keeps dependencies up to date (opens a PR when a new version is out).
 #   - github-actions: the workflow actions, with the SHA already pinned;
-#   - cargo: the Rust crates (Cargo.toml + Cargo.lock).
+#   - cargo: the Rust crates (Cargo.toml + Cargo.lock), and the fuzz crate (fuzz/);
+#   - docker: the ClusterFuzzLite base image digest (.clusterfuzzlite/Dockerfile; its pinned
+#     nightly date is bumped by hand).
 # cooldown: a new release is only proposed after it has been public for a while,
 # so a compromised release has time to be noticed and pulled first.
 # Not covered by Dependabot: mise.toml (tool versions) and the mise version in the
@@ -9,6 +11,13 @@ version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: docker
+    directory: /.clusterfuzzlite
     schedule:
       interval: weekly
     cooldown:
@@ -37,3 +46,16 @@ updates:
         applies-to: version-updates
         patterns: ['*']
         update-types: [minor, patch]
+
+  # The fuzz crate has its own workspace and Cargo.lock; it only follows the main one.
+  - package-ecosystem: cargo
+    directory: /fuzz
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      fuzz-all:
+        applies-to: version-updates
+        patterns: ['*']
