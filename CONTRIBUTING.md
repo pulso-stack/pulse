@@ -66,6 +66,15 @@ Then in another (PowerShell 5.1 or 7):
 `tests/ui-windows.ps1` drives the real window and is meant for the GitHub-hosted Windows runner; CI
 runs it for you.
 
+Fuzz targets live in `fuzz/` (cargo-fuzz, Linux or macOS, nightly). ClusterFuzzLite runs them on
+pull requests that touch the parsers and every night. Locally:
+
+```sh
+cargo +nightly fuzz run http_request --fuzz-dir fuzz
+```
+
+A parser change that handles new untrusted input should get a fuzz target or extend one.
+
 ## License
 
 By contributing you agree that your contribution is licensed under the project's

@@ -1,0 +1,61 @@
+# Fuzz targets (cargo-fuzz, libFuzzer), built and run by ClusterFuzzLite
+# (.clusterfuzzlite/, .github/workflows/cflite-*.yml). Nightly only:
+#
+#   cd fuzz && cargo +nightly fuzz run http_request
+#
+# Not a member of the main workspace (own [workspace] below, own Cargo.lock): stable
+# `cargo build/test --workspace` never compiles libFuzzer.
+
+[package]
+name = "pulso-fuzz"
+version = "0.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+pulso-core = { path = "../crates/pulso-core" }
+pulso-adb = { path = "../crates/pulso-adb" }
+
+[workspace]
+members = ["."]
+
+[profile.release]
+debug = 1
+
+# Untrusted input reaching the local HTTP server: request head parsing and the request policy.
+[[bin]]
+name = "http_request"
+path = "fuzz_targets/http_request.rs"
+test = false
+doc = false
+bench = false
+
+# Bytes read from the adb server and from adb shell commands run on the phone.
+[[bin]]
+name = "adb_output"
+path = "fuzz_targets/adb_output.rs"
+test = false
+doc = false
+bench = false
+
+# The phone journal file kept on disk between runs.
+[[bin]]
+name = "journal"
+path = "fuzz_targets/journal.rs"
+test = false
+doc = false
+bench = false
+
+# The downloaded platform-tools zip (checked against a pinned SHA-256 first, but the
+# extractor must hold on its own).
+[[bin]]
+name = "extract_zip"
+path = "fuzz_targets/extract_zip.rs"
+test = false
+doc = false
+bench = false
