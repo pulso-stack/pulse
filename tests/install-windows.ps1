@@ -128,11 +128,11 @@ function Invoke-Phase {
     Write-Host '::endgroup::'
     $level = 'notice'
     if ($script:PhaseFailed) { $level = if ($Observation) { 'warning' } else { 'error' } }
-    $body = ($script:Facts -join "`n")
-    Write-Host "::$level title=$(ConvertTo-CommandProperty "install-windows: $Name")::$(ConvertTo-CommandData $body)"
+    $report = ($script:Facts -join "`n")
+    Write-Host "::$level title=$(ConvertTo-CommandProperty "install-windows: $Name")::$(ConvertTo-CommandData $report)"
     if ($env:GITHUB_STEP_SUMMARY) {
         Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Value @(
-            "### $Name ($level)", '', '```', $body, '```', '')
+            "### $Name ($level)", '', '```', $report, '```', '')
     }
     $script:Results[$Name] = [ordered]@{ failed = $script:PhaseFailed; facts = @($script:Facts) }
 }
