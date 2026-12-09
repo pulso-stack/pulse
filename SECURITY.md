@@ -123,7 +123,7 @@ requests. Test names are Rust test functions unless noted.
 | nvidia-smi signer-pinned | `pulso-metrics/src/windows/trust.rs`, `parse.rs`, `gpu_nvidia_smi.rs` | `captured_nvidia_smi_signer_is_accepted_and_adb_signer_is_not`, `an_os_binary_is_not_accepted_as_nvidia_smi`, `signer_rule`, `the_path_is_in_system32`, `a_hung_program_is_killed_at_the_timeout` | implemented |
 | Window: four commands, `main` only, validated actions | `pulso-app/src/commands.rs`, `ipc.rs`, `capabilities/main.json` | `build_script_and_capability_list_the_same_commands`, `values_are_validated`; `--ui-selftest` results `probe_window_denied` and `navigation_to_dashboard_blocked` (`App` workflow) | implemented (macOS self-test not yet run in CI) |
 | One PE file, System32-only imports, `DependentLoadFlags 0x800` | `pulso-app/build.rs`, `src/main.rs` | `tests/ci/build-windows.ps1` PE inventory gate (`App` workflow) | implemented |
-| DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install` | `tests/install-windows.ps1` | planned |
+| DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install`, `pulso-app/build.rs` (`DependentLoadFlags 0x800`), `src/main.rs` (search-order lock) | `tests/install-windows.ps1` phase "DLL canaries beside Setup and the uninstall copy" (`Install` workflow; canary source `tests/canary/canary.rs`) | implemented |
 | Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` | `tests/install-windows.ps1` | planned |
 | Support report redaction | `pulso-app/src/actions.rs` | `reports_hide_serials` | implemented |
 | No `unsafe` in the server and adb crates | `pulso-core`, `pulso-adb` | `#![forbid(unsafe_code)]` (compiler) | implemented |

@@ -31,6 +31,7 @@ on:
       - 'crates/pulso-install/**'
       - 'crates/pulso-app/**'
       - 'tests/install-windows.ps1'
+      - 'tests/canary/**'
       - '.github/workflows/install.yml'
   workflow_dispatch:
 
