@@ -84,11 +84,33 @@
     }
   }
 
+  // A fixed button of the setup or status view or of the footer whose action the state already
+  // offers (Show on phone, Preview on this PC) is hidden, so the window never shows the same
+  // button twice. Returns the action of the hidden button that had the keyboard focus.
+  function hideRepeatedButtons(buttons) {
+    var offered = [];
+    for (var i = 0; i < buttons.length; i += 1) { offered.push(buttons[i].action); }
+    var focused = null;
+    var fixed = document.querySelectorAll(
+      '[data-view] button[data-action], .footer button[data-action]');
+    for (var j = 0; j < fixed.length; j += 1) {
+      var action = fixed[j].getAttribute('data-action');
+      fixed[j].hidden = offered.indexOf(action) >= 0;
+      if (fixed[j].hidden && document.activeElement === fixed[j]) { focused = action; }
+    }
+    var rows = document.querySelectorAll('[data-view] .buttons');
+    for (var k = 0; k < rows.length; k += 1) {
+      rows[k].hidden = rows[k].querySelector('button:not([hidden])') === null;
+    }
+    return focused;
+  }
+
   function renderButtons(buttons) {
     var box = byId('state-buttons');
     var key = JSON.stringify(buttons);
     if (key === lastButtonsKey) { return; }
     lastButtonsKey = key;
+    var focused = hideRepeatedButtons(buttons);
     clear(box);
     for (var i = 0; i < buttons.length; i += 1) {
       var button = document.createElement('button');
@@ -100,6 +122,8 @@
       }
       setText(button, buttons[i].label);
       box.appendChild(button);
+      // The focus moves from a hidden fixed button to the state's button of the same action.
+      if (buttons[i].action === focused) { button.focus(); focused = null; }
     }
     box.hidden = buttons.length === 0;
   }
@@ -246,15 +270,6 @@
   });
 
   document.addEventListener('click', function (event) {
-    var toggle = event.target.closest('[data-toggle]');
-    if (toggle) {
-      var panel = byId(toggle.getAttribute('data-toggle'));
-      if (panel) {
-        panel.open = true;
-        panel.scrollIntoView();
-      }
-      return;
-    }
     var target = event.target.closest('[data-action]');
     if (!target || target.tagName === 'INPUT') { return; }
     var value = target.getAttribute('data-value');
