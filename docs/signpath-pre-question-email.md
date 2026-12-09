@@ -39,14 +39,14 @@ and no cloud service. The current version is written in PowerShell; it is being 
 as a tray application for non-technical users, built only in GitHub Actions on GitHub-hosted
 runners, from tags, with SLSA provenance and an SBOM for each release.
 
-The code signing policy linked above still describes the current PowerShell version. It will be
-replaced by the text for the Rust version before I apply; my questions are about that version.
+The code signing policy linked above describes the Rust version, and my questions are about that
+version.
 
 **Questions**
 
 1. **One-person project.** I am the only maintainer, so I would be author, reviewer and approver
    at the same time. Multi-factor authentication is enabled on the GitHub account and would be on
-   SignPath. The updated code signing policy will state this openly. Is a single-maintainer
+   SignPath. The code signing policy states this openly. Is a single-maintainer
    project acceptable?
 
 2. **Self-installing single executable.** On Windows the release is one file,
@@ -57,9 +57,9 @@ replaced by the text for the Rust version before I apply; my questions are about
    is ever extracted. The artifact configuration would be a zip (the GitHub Actions artifact)
    containing that one PE file, with product name and version enforced. Is this form acceptable?
 
-3. **"Already released in the form that should be signed".** I plan to publish
-   `v0.1.0-beta.1` as a public GitHub pre-release: the same single executable, unsigned, built by
-   the same workflow. Does such a pre-release satisfy this condition, so that `v0.1.0` can be the
+3. **"Already released in the form that should be signed".** I have published
+   `v0.1.0-beta.3` as a public GitHub pre-release: the same single executable, unsigned, built by
+   the same workflow from a tag, with SHA-256 sums, an SBOM and a provenance attestation. Does such a pre-release satisfy this condition, so that `v0.1.0` can be the
    first signed release? Or do you need a normal (non-pre-release) unsigned release first?
 
 4. **Runtime download of Android platform-tools.** Pulso needs Google's `adb` to talk to the
@@ -69,7 +69,7 @@ replaced by the text for the Rust version before I apply; my questions are about
    against a SHA-256 value that is fixed in the source code, and keeps it in the user's profile.
    Nothing by Google is in the repository, in the release, or in the file submitted for signing.
    Is this acceptable under the "no proprietary code" condition? This download is the only
-   network request made by Pulso's own code, and the updated policy page will say so.
+   network request made by Pulso's own code, and the policy page says so.
 
 I also understand that you look at a project's reputation. Pulso is new; if there is a minimum
 you expect before an application makes sense, I would be grateful to know it.
@@ -93,10 +93,9 @@ Maintainer of Pulso - https://github.com/pulso-stack/pulse
   does not argue. Keep replies in that tone.
 - If the answer to question 3 is "no": publish `v0.1.0-beta.N` again as a normal release, still
   unsigned (already the fallback in the owner decisions of 2026-12-07).
-- Milestone M10 replaces `CODE_SIGNING.md` with the Rust-era text (single maintainer, one signed
-  exe, privacy section); the link stays the same. If the email is sent **after** M10 is merged,
-  change the paragraph under "The project" to say the linked policy already describes the Rust
-  version, and put questions 1 and 4 in the present tense. If it is sent before, keep it as is.
+- `CODE_SIGNING.md` already has the Rust-era text (single maintainer, one signed exe, privacy
+  section), and `v0.1.0-beta.3` is published as a pre-release, so the email is written in the
+  present tense (updated 2026-12-09).
 - A former question 5 (where to commit the `github-build-policies` / `github-scm-policies` file)
   was removed: SignPath documents it. A pipeline policy is created in SignPath "with either an
   internal definition, i.e. YAML pasted in the web interface or an external definition stored in
