@@ -538,6 +538,122 @@ Invoke-Phase 'uninstall' {
     Assert-That (@((Get-State).TempCopies).Count -eq 0) 'the leftover copy can be deleted (not locked)'
 }
 
+# T16 (SECURITY.md): DLLs planted beside the Setup exe and beside the stage-2 uninstall copy
+# (in TEMP) are never loaded, through install, start, quit and uninstall. One canary DLL
+# (tests/canary/canary.rs) is copied under the name of every DLL the exe imports or
+# delay-loads (dumpbin /dependents) and of DLLs Windows commonly loads for a GUI app; when
+# loaded it writes `<name>.loaded` beside itself.
+Invoke-Phase 'DLL canaries beside Setup and the uninstall copy' {
+    Reset-Install
+    $canaryDir = Join-Path $work 'dll-canary'
+    New-Item -ItemType Directory -Force -Path $canaryDir | Out-Null
+    $canaryDll = Join-Path $canaryDir 'canary.dll'
+    & rustc --edition 2024 --crate-type cdylib -O -o $canaryDll (Join-Path $root 'tests/canary/canary.rs')
+    Assert-That (($LASTEXITCODE -eq 0) -and (Test-Path -LiteralPath $canaryDll)) "canary DLL built (rustc exit $LASTEXITCODE)"
+    if (-not (Test-Path -LiteralPath $canaryDll)) { return }
+
+    $names = [Collections.Generic.SortedSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($name in 'version.dll', 'dwmapi.dll', 'uxtheme.dll', 'cryptbase.dll', 'cryptsp.dll',
+        'userenv.dll', 'profapi.dll', 'propsys.dll', 'winhttp.dll', 'iphlpapi.dll', 'dbghelp.dll',
+        'dbgcore.dll', 'secur32.dll', 'sspicli.dll', 'wtsapi32.dll', 'winmm.dll', 'msimg32.dll',
+        'dxgi.dll', 'd3d11.dll', 'dwrite.dll', 'powrprof.dll', 'wldp.dll', 'edputil.dll',
+        'urlmon.dll', 'iertutil.dll', 'netapi32.dll', 'netutils.dll', 'srvcli.dll', 'mpr.dll',
+        'ntmarta.dll', 'devobj.dll', 'cfgmgr32.dll', 'textinputframework.dll', 'coremessaging.dll',
+        'windows.storage.dll', 'WebView2Loader.dll', 'umpdc.dll', 'kernel.appcore.dll', 'msasn1.dll',
+        'wevtapi.dll', 'winnsi.dll', 'dhcpcsvc.dll', 'dnsapi.dll', 'ntasn1.dll', 'ncrypt.dll',
+        'winsta.dll', 'wkscli.dll', 'logoncli.dll', 'samcli.dll', 'dsrole.dll', 'dcomp.dll',
+        'dxcore.dll', 'wintypes.dll', 'mswsock.dll', 'dpapi.dll', 'apphelp.dll', 'oleacc.dll',
+        'rsaenh.dll', 'winspool.drv') { $null = $names.Add($name) }
+    $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+    $dumpbin = $null
+    if (Test-Path -LiteralPath $vswhere) {
+        $dumpbin = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -find 'VC\Tools\MSVC\**\bin\Hostx64\x64\dumpbin.exe' | Select-Object -First 1
+    }
+    if ($dumpbin -and (Test-Path -LiteralPath $dumpbin)) {
+        & $dumpbin /nologo /dependents $setup | ForEach-Object { $_.Trim() } |
+            Where-Object { ($_ -match '^[\w.\-]+\.dll$') -and ($_ -notmatch '^(api|ext)-ms-') } |
+            ForEach-Object { $null = $names.Add($_) }
+    } else {
+        Add-Fact 'dumpbin not found: fixed list of DLL names only'
+    }
+    $script:Results['dll_canaries'] = @($names)
+    Add-Fact "canary names ($($names.Count)): $(@($names) -join ', ')"
+
+    $tempDir = [IO.Path]::GetTempPath().TrimEnd('\')
+    $planted = [Collections.Generic.List[string]]::new()
+    try {
+        foreach ($folder in $downloads, $tempDir) {
+            foreach ($name in $names) {
+                $target = Join-Path $folder $name
+                if (Test-Path -LiteralPath $target) { Add-Fact "not planted, already exists: $target"; continue }
+                Copy-Item -LiteralPath $canaryDll -Destination $target
+                $planted.Add($target)
+            }
+        }
+        Add-Fact "planted $($planted.Count) canaries beside $setup and in $tempDir"
+
+        $code = Invoke-Pulso $setup @('--install', '--quiet')
+        Assert-That ($code -eq 0) "Setup --install --quiet beside the canaries: exit code $code (expected 0)"
+        Assert-That (Wait-InstalledRunning) 'the installed copy started'
+        # The DLLs the running app has loaded (WebView2 and the tray included) are probed
+        # one by one below, beside the names above.
+        foreach ($process in Get-InstalledProcess) {
+            try {
+                foreach ($module in $process.Modules) {
+                    if ($module.ModuleName -match '^[\w.\-]+\.(dll|drv)$') { $null = $names.Add($module.ModuleName) }
+                }
+            } catch { Add-Fact "modules of the running Pulso not read: $_" }
+        }
+        Invoke-Quit
+        $code = Invoke-Pulso $P.InstalledExe @('--uninstall', '--quiet')
+        Wait-Stage2
+        $lines = Get-NewTrace
+        Assert-That ($code -eq 0) "uninstall stage 1 exit code $code (expected 0)"
+        Assert-That (Test-Trace $lines 'stage2: removed everything') 'stage 2 ran from TEMP beside the canaries and removed everything'
+
+        $loaded = @($planted | Where-Object { Test-Path -LiteralPath "$_.loaded" })
+        $script:Results['dll_canaries_loaded'] = $loaded
+        Assert-That ($loaded.Count -eq 0) "no canary DLL was loaded: [$($loaded -join ', ')]"
+    } finally {
+        Stop-AllPulso
+        Wait-Stage2
+        foreach ($path in $planted) {
+            Remove-Item -LiteralPath $path, "$path.loaded" -Force -ErrorAction SilentlyContinue
+        }
+        Reset-Install
+    }
+    Assert-That (@($planted | Where-Object { Test-Path -LiteralPath $_ }).Count -eq 0) 'every canary was removed again'
+
+    # Then one name at a time, so a failure names the DLL: a copy of Setup alone in a folder
+    # with one canary, started with --quit (it only starts and exits). A canary bound at
+    # startup either runs its DllMain (marker file) or lacks the imported function
+    # (STATUS_ENTRYPOINT_NOT_FOUND, 0xC0000139).
+    $script:Results['dll_canaries'] = @($names)
+    Add-Fact "names probed one by one ($($names.Count)): $(@($names) -join ', ')"
+    $probeRoot = Join-Path $work 'dll-probe'
+    $hits = [Collections.Generic.List[string]]::new()
+    foreach ($name in $names) {
+        $dir = Join-Path $probeRoot ($name -replace '[^\w.\-]', '_')
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $probeExe = Join-Path $dir 'probe-setup.exe'
+        Copy-Item -LiteralPath $setup -Destination $probeExe -Force
+        Copy-Item -LiteralPath $canaryDll -Destination (Join-Path $dir $name) -Force
+        try {
+            $code = Invoke-Pulso $probeExe @('--quit') -TimeoutSeconds 20
+            if ($code -ne 0) { $hits.Add(('{0} (exit 0x{1:X8})' -f $name, $code)) }
+        } catch {
+            $hits.Add("$name ($_)")
+        }
+        if (Test-Path -LiteralPath (Join-Path $dir "$name.loaded")) { $hits.Add("$name (loaded)") }
+    }
+    $script:Results['dll_canary_probe'] = @($hits)
+    Assert-That ($hits.Count -eq 0) "Setup --quit with one canary beside it, each name: [$($hits -join ', ')]"
+    try {
+        Remove-Item -LiteralPath $probeRoot -Recurse -Force -ErrorAction Stop
+    } catch { Add-Fact "probe folder not removed: $_" }
+}
+
 Invoke-Phase 'junction in place of the install directory' {
     Reset-Install
     $canary = Join-Path $work 'canary'

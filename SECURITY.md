@@ -84,7 +84,9 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   [README](README.md#what-pulso-changes-on-your-phone-and-how-it-is-undone)).
 - **DLL planting.** The exe calls `SetDefaultDllDirectories(System32)` first and is linked with
   `/DEPENDENTLOADFLAG:0x800`, because it starts from Downloads (install) and from `%TEMP%`
-  (uninstall).
+  (uninstall). That flag does not reach the imports of the System32 DLLs themselves, so
+  `powrprof.dll` and `advapi32.dll` are delay-loaded: bound at startup they pulled `umpdc.dll`
+  and `cryptbase.dll` from the exe's folder (found by the canary test; 0.1.0-beta.3 is affected).
 - **Support report.** "Copy report for support" hides the PC name, the user name and most of
   each phone serial.
 
@@ -127,7 +129,7 @@ requests. Test names are Rust test functions unless noted.
 | nvidia-smi signer-pinned | `pulso-metrics/src/windows/trust.rs`, `parse.rs`, `gpu_nvidia_smi.rs` | `captured_nvidia_smi_signer_is_accepted_and_adb_signer_is_not`, `an_os_binary_is_not_accepted_as_nvidia_smi`, `signer_rule`, `the_path_is_in_system32`, `a_hung_program_is_killed_at_the_timeout` | implemented |
 | Window: four commands, `main` only, validated actions | `pulso-app/src/commands.rs`, `ipc.rs`, `capabilities/main.json` | `build_script_and_capability_list_the_same_commands`, `values_are_validated`; `--ui-selftest` results `probe_window_denied` and `navigation_to_dashboard_blocked` (`App` workflow) | implemented (macOS self-test not yet run in CI) |
 | One PE file, System32-only imports, `DependentLoadFlags 0x800` | `pulso-app/build.rs`, `src/main.rs` | `tests/ci/build-windows.ps1` PE inventory gate (`App` workflow) | implemented |
-| DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install` | `tests/install-windows.ps1` | planned |
+| DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install`, `pulso-app/build.rs` (`DependentLoadFlags 0x800`), `src/main.rs` (search-order lock) | `tests/install-windows.ps1` phase "DLL canaries beside Setup and the uninstall copy" (`Install` workflow; canary source `tests/canary/canary.rs`) | implemented |
 | Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` (`fsutil.rs`, `windows/paths.rs`, `windows/uninstall.rs`) | `tests/install-windows.ps1` phases "uninstall", "uninstall while Pulso is running", "junction in place of the install directory", "symbolic link in place of the install directory", "links in place of the settings, data and WebView2 folders", "junction inside the data folder" (`Install` workflow) | implemented |
 | Support report redaction | `pulso-app/src/actions.rs` | `reports_hide_serials` | implemented |
 | No `unsafe` in the server and adb crates | `pulso-core`, `pulso-adb` | `#![forbid(unsafe_code)]` (compiler) | implemented |

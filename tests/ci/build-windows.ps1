@@ -7,7 +7,8 @@
 # Then the PE inventory gate:
 #   - exactly one PE file ships: the top level of target\release holds only pulso.exe;
 #   - `dumpbin /dependents`: every import is an OS DLL from System32 (or an api-ms/ext-ms
-#     set), no WebView2Loader.dll, no vcruntime/msvcp/ucrtbase(d);
+#     set), no WebView2Loader.dll, no vcruntime/msvcp/ucrtbase(d); powrprof.dll and
+#     advapi32.dll are delay-loaded (T16, see crates/pulso-app/build.rs);
 #   - `dumpbin /loadconfig`: DependentLoadFlags = 0x800 (System32 only, plan 3.6 item 15);
 #   - VERSIONINFO: ProductName "Pulso".
 # The import list is recorded as a ::notice (to compare with the list spike S1 recorded).
@@ -107,6 +108,26 @@ if ($dumpbin -and (Test-Path -LiteralPath $dumpbin)) {
     if ($notSystem.Count) { $failures.Add("imports outside System32: $($notSystem -join ', ')") }
     $unwanted = @($imports | Where-Object { $_ -match '^(WebView2Loader|vcruntime|msvcp|ucrtbase)' })
     if ($unwanted.Count) { $failures.Add("unwanted imports: $($unwanted -join ', ')") }
+
+    # T16: these System32 DLLs pull DLLs from the exe's folder when bound at startup
+    # (umpdc.dll, cryptbase.dll), so build.rs delay-loads them (DELAY_LOADED).
+    # Each must be in the delay-load section and not also in the static one.
+    $static = [Collections.Generic.List[string]]::new()
+    $delayed = [Collections.Generic.List[string]]::new()
+    $section = $null
+    foreach ($line in $dependents) {
+        $text = "$line".Trim()
+        if ($text -match 'delay load dependencies') { $section = $delayed; continue }
+        if ($text -match 'has the following dependencies') { $section = $static; continue }
+        if ($text -match '^Summary') { $section = $null }
+        if (($null -ne $section) -and ($text -match '^[\w.\-]+\.dll$')) { $section.Add($text) }
+    }
+    $facts['delay_loaded'] = (@($delayed | Sort-Object -Unique) -join ',')
+    foreach ($dll in 'powrprof.dll', 'advapi32.dll') {
+        if (-not ($delayed | Where-Object { $_ -ieq $dll })) { $failures.Add("$dll is not delay-loaded (T16)") }
+        if ($static | Where-Object { $_ -ieq $dll }) { $failures.Add("$dll is still a static import (T16)") }
+    }
+    if ($static.Count -eq 0) { $failures.Add('no static imports parsed from dumpbin /dependents') }
 
     $loadConfig = & $dumpbin /nologo /loadconfig $exe
     $loadConfig | Set-Content -LiteralPath (Join-Path $OutDir 'dumpbin-loadconfig.txt') -Encoding UTF8
