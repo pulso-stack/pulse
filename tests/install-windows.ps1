@@ -545,7 +545,7 @@ Invoke-Phase 'uninstall' {
 # loaded it writes `<name>.loaded` beside itself.
 Invoke-Phase 'DLL canaries beside Setup and the uninstall copy' {
     Reset-Install
-    $canaryDir = Join-Path $work 'canary'
+    $canaryDir = Join-Path $work 'dll-canary'
     New-Item -ItemType Directory -Force -Path $canaryDir | Out-Null
     $canaryDll = Join-Path $canaryDir 'canary.dll'
     & rustc --edition 2024 --crate-type cdylib -O -o $canaryDll (Join-Path $root 'tests/canary/canary.rs')
@@ -559,7 +559,8 @@ Invoke-Phase 'DLL canaries beside Setup and the uninstall copy' {
         'dxgi.dll', 'd3d11.dll', 'dwrite.dll', 'powrprof.dll', 'wldp.dll', 'edputil.dll',
         'urlmon.dll', 'iertutil.dll', 'netapi32.dll', 'netutils.dll', 'srvcli.dll', 'mpr.dll',
         'ntmarta.dll', 'devobj.dll', 'cfgmgr32.dll', 'textinputframework.dll', 'coremessaging.dll',
-        'windows.storage.dll', 'WebView2Loader.dll') { $null = $names.Add($name) }
+        'windows.storage.dll', 'WebView2Loader.dll', 'umpdc.dll', 'kernel.appcore.dll', 'msasn1.dll',
+        'wevtapi.dll', 'winnsi.dll', 'dhcpcsvc.dll', 'dnsapi.dll') { $null = $names.Add($name) }
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     $dumpbin = $null
     if (Test-Path -LiteralPath $vswhere) {
@@ -575,6 +576,31 @@ Invoke-Phase 'DLL canaries beside Setup and the uninstall copy' {
     }
     $script:Results['dll_canaries'] = @($names)
     Add-Fact "canary names ($($names.Count)): $(@($names) -join ', ')"
+
+    # One name at a time first, so a failure names the DLL: a copy of Setup alone in a folder
+    # with one canary, started with --quit (nothing runs, so it only starts and exits). A
+    # canary bound at startup either runs its DllMain (marker file) or lacks the imported
+    # function (STATUS_ENTRYPOINT_NOT_FOUND).
+    $probeRoot = Join-Path $work 'dll-probe'
+    $hits = [Collections.Generic.List[string]]::new()
+    foreach ($name in $names) {
+        $dir = Join-Path $probeRoot ($name -replace '[^\w.\-]', '_')
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $probeExe = Join-Path $dir 'probe-setup.exe'
+        Copy-Item -LiteralPath $setup -Destination $probeExe -Force
+        Copy-Item -LiteralPath $canaryDll -Destination (Join-Path $dir $name) -Force
+        $process = Start-Process -FilePath $probeExe -ArgumentList '--quit' -PassThru -WindowStyle Hidden
+        if (-not $process.WaitForExit(15000)) {
+            $process.Kill()
+            $hits.Add("$name (timeout)")
+        } elseif ($process.ExitCode -ne 0) {
+            $hits.Add(('{0} (exit 0x{1:X8})' -f $name, $process.ExitCode))
+        }
+        if (Test-Path -LiteralPath (Join-Path $dir "$name.loaded")) { $hits.Add("$name (loaded)") }
+    }
+    Remove-Item -LiteralPath $probeRoot -Recurse -Force -ErrorAction SilentlyContinue
+    $script:Results['dll_canary_probe'] = @($hits)
+    Assert-That ($hits.Count -eq 0) "Setup --quit with one canary beside it, each name: [$($hits -join ', ')]"
 
     $tempDir = [IO.Path]::GetTempPath().TrimEnd('\')
     $planted = [Collections.Generic.List[string]]::new()

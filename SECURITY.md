@@ -80,7 +80,9 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   [README](README.md#what-pulso-changes-on-your-phone-and-how-it-is-undone)).
 - **DLL planting.** The exe calls `SetDefaultDllDirectories(System32)` first and is linked with
   `/DEPENDENTLOADFLAG:0x800`, because it starts from Downloads (install) and from `%TEMP%`
-  (uninstall).
+  (uninstall). That flag does not reach the imports of the System32 DLLs themselves, so
+  `powrprof.dll` and `advapi32.dll` are delay-loaded: bound at startup they pulled `umpdc.dll`
+  and `cryptbase.dll` from the exe's folder (found by the canary test before any release).
 - **Support report.** "Copy report for support" hides the PC name, the user name and most of
   each phone serial.
 
