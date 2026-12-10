@@ -453,6 +453,7 @@ fn probe(app: &AppHandle) -> (Option<String>, Option<String>) {
     let built = WebviewWindowBuilder::new(app, PROBE_LABEL, WebviewUrl::App("probe.html".into()))
         .title("Pulso probe")
         .inner_size(360.0, 200.0)
+        .additional_browser_args(crate::window::BROWSER_ARGS)
         .build();
     let probe = match built {
         Ok(probe) => probe,

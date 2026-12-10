@@ -88,7 +88,10 @@ In detail:
 - **Components Pulso uses but did not write.** The window is drawn by the Microsoft Edge WebView2
   runtime, which comes with Windows 11 and current Windows 10; the phone is driven by Google's `adb`, which Pulso starts.
   Pulso does not ask either of them to contact any server, and the window loads only pages built
-  into the program. Their own behaviour is described by their vendors: the
+  into the program. Pulso also starts WebView2 with its own background traffic switched off
+  (SmartScreen, component updates, domain reliability reports and pings), because a first
+  measurement showed the runtime opening an HTTPS connection to Microsoft while the window was
+  open. Their own behaviour is described by their vendors: the
   [Microsoft Privacy Statement](https://privacy.microsoft.com/privacystatement) and the
   [Google Privacy Policy](https://policies.google.com/privacy). When Pulso checks the digital
   signature of NVIDIA's `nvidia-smi` before running it, it tells Windows to use only cached
