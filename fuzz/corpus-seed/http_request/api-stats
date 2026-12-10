@@ -1,0 +1,8 @@
+GET /api/stats HTTP/1.1
+Host: localhost:8080
+Origin: http://localhost:8080
+Sec-Fetch-Site: same-origin
+Sec-Fetch-Mode: cors
+Sec-Fetch-Dest: empty
+User-Agent: Mozilla/5.0
+

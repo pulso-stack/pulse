@@ -129,3 +129,4 @@ requests. Test names are Rust test functions unless noted.
 | Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` | `tests/install-windows.ps1` | planned |
 | Support report redaction | `pulso-app/src/actions.rs` | `reports_hide_serials` | implemented |
 | No `unsafe` in the server and adb crates | `pulso-core`, `pulso-adb` | `#![forbid(unsafe_code)]` (compiler) | implemented |
+| Untrusted input never panics the parsers (HTTP request head and policy, adb wire and shell output, phone journal, platform-tools zip) | `pulso-core`, `pulso-adb` | fuzz targets in `fuzz/` (`http_request`, `adb_output`, `journal`, `extract_zip`), run by ClusterFuzzLite on pull requests and nightly (`cflite-pr.yml`, `cflite-batch.yml`); crashes go to code scanning | implemented |
