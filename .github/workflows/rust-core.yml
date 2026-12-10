@@ -167,6 +167,8 @@ jobs:
           cache: false
       - name: cargo deny
         run: bash tests/ci/deny.sh
+      - name: osv-scanner.toml ignores still hold (Scorecard Vulnerabilities)
+        run: bash tests/ci/osv-ignores.sh
       - name: Package count per shipped target (recorded, not enforced)
         run: bash tests/ci/package-count.sh
 
