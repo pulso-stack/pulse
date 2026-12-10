@@ -28,6 +28,19 @@ const FIXED_HEADERS: [&str; 8] = [
     "connection",
 ];
 
+/// The page: the fixed set plus its `Content-Security-Policy` (on by default), before `connection`.
+const PAGE_HEADERS: [&str; 9] = [
+    "content-type",
+    "content-length",
+    "cache-control",
+    "x-content-type-options",
+    "referrer-policy",
+    "cross-origin-resource-policy",
+    "x-frame-options",
+    "content-security-policy",
+    "connection",
+];
+
 struct TestServer {
     port: u16,
     cell: StatsCell,
@@ -287,9 +300,15 @@ fn every_response_has_exactly_the_fixed_header_set() {
         server.raw(b"not http at all\r\n\r\n"),
     ];
     let statuses = [200, 200, 404, 403, 400, 400];
-    for (response, status) in responses.iter().zip(statuses) {
+    for (index, (response, status)) in responses.iter().zip(statuses).enumerate() {
         assert_eq!(response.status, status);
-        assert_eq!(response.header_names(), FIXED_HEADERS, "{status}");
+        // Only the page itself (the 200 on `/`, first) carries the CSP.
+        let expected: &[&str] = if index == 0 {
+            &PAGE_HEADERS
+        } else {
+            &FIXED_HEADERS
+        };
+        assert_eq!(response.header_names(), expected, "{status}");
         assert_eq!(response.header("cache-control"), Some("no-store"));
         let sniffing = response.header("x-content-type-options");
         assert_eq!(sniffing, Some("nosniff"));
@@ -399,12 +418,9 @@ fn head_has_no_body_when_the_head_never_ends() {
 }
 
 #[test]
-fn the_page_csp_is_off_by_default_and_complete_when_switched_on() {
+fn the_page_csp_is_on_by_default_and_complete() {
+    // Default options, as pulso and pulso-headless start the server: the policy must be sent.
     let server = TestServer::start();
-    let names = server.get("/", &[]).header_names().join(",");
-    assert!(!names.contains("content-security-policy"));
-
-    let server = TestServer::start_with(ServerOptions { page_csp: true });
     let page = server.get("/", &[]);
     assert_eq!(page.status, 200);
     assert!(page.body == pulso_core::INDEX_HTML);
@@ -416,8 +432,18 @@ fn the_page_csp_is_off_by_default_and_complete_when_switched_on() {
     let middle = format!("; {attributes}; connect-src 'self'; base-uri 'none'; ");
     assert!(policy.contains(&middle), "{policy}");
     assert!(policy.ends_with("base-uri 'none'; form-action 'none'; frame-ancestors 'none'"));
+    // Same policy on the other route of the page and on HEAD; never on the JSON.
+    let other_route = server.get("/index.html", &[]);
+    assert_eq!(other_route.header("content-security-policy"), Some(policy));
+    let head = server.request("HEAD", "/", &[]);
+    assert_eq!(head.header("content-security-policy"), Some(policy));
     let stats = server.get("/api/stats", &[]);
     assert_eq!(stats.header_names(), FIXED_HEADERS);
+
+    // The switch still works both ways.
+    let off = TestServer::start_with(ServerOptions { page_csp: false });
+    let names = off.get("/", &[]).header_names().join(",");
+    assert!(!names.contains("content-security-policy"), "{names}");
 }
 
 // ---------------------------------------------------------------------------------------------
