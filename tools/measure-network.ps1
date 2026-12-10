@@ -56,10 +56,31 @@ function Test-LocalAddress([string]$Address) {
     $Address -in @('0.0.0.0', '::', '127.0.0.1', '::1', '*') -or $Address -like '127.*' -or $Address -like 'fe80:*'
 }
 
-& pktmon stop 2>$null | Out-Null
-& pktmon filter remove | Out-Null
-& pktmon start --capture --file-name $etl | Out-Host
-if ($LASTEXITCODE -ne 0) { throw "pktmon start failed ($LASTEXITCODE)" }
+# Runs pktmon and returns its exit code. Windows PowerShell 5.1 turns any stderr line of a
+# native command into an error record, which stops the script under
+# ErrorActionPreference = 'Stop' even with 2>$null (pktmon writes "not running" to stderr).
+# So stderr is merged into the output as plain text here, and only the exit code counts.
+function Invoke-Pktmon {
+    param([Parameter(Mandatory)][string[]]$Arguments, [switch]$Quiet)
+    $previous = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        # An empty stderr line comes back as the bare exception type name: dropped.
+        $output = @(& pktmon @Arguments 2>&1 | ForEach-Object { "$_" } |
+                Where-Object { $_ -ne 'System.Management.Automation.RemoteException' })
+        $code = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previous
+    }
+    if (-not $Quiet) { $output | Out-Host }
+    $code
+}
+
+# A capture left over from an earlier run would make "start" fail; "not running" is fine.
+$null = Invoke-Pktmon -Arguments @('stop') -Quiet
+$null = Invoke-Pktmon -Arguments @('filter', 'remove') -Quiet
+$code = Invoke-Pktmon -Arguments @('start', '--capture', '--file-name', $etl)
+if ($code -ne 0) { throw "pktmon start failed ($code)" }
 
 $seen = @{}
 $started = Get-Date
@@ -89,9 +110,10 @@ try {
         Start-Sleep -Milliseconds 500
     }
 } finally {
-    & pktmon stop | Out-Host
+    $null = Invoke-Pktmon -Arguments @('stop')
 }
-& pktmon etl2pcap $etl --out $pcap | Out-Host
+$code = Invoke-Pktmon -Arguments @('etl2pcap', $etl, '--out', $pcap)
+if ($code -ne 0) { Write-Warning "pktmon etl2pcap failed ($code); the capture is still in $etl" }
 
 $dns = @{}
 foreach ($entry in @(Get-DnsClientCache -ErrorAction SilentlyContinue)) {
