@@ -53,6 +53,8 @@ cat <<NOTES
   \`Pulso-$version.sigstore.json\` (provenance) and \`Pulso-$version-Windows.spdx.sigstore.json\` (SBOM):
   \`gh attestation verify <file> --repo $repo\`
   (or with the saved bundle: \`gh attestation verify <file> --repo $repo --bundle Pulso-$version.sigstore.json\`).
+- \`Pulso-$version.intoto.jsonl\`: the same SLSA provenance bundle as JSON Lines, for SLSA tooling;
+  \`--bundle\` accepts it too.
 - SBOMs (SPDX): \`Pulso-$version-Windows.spdx.json\`$( [ "$macos" = true ] && printf ', `Pulso-%s-macOS.spdx.json`' "$version" ), generated from the
   dependency list embedded in each binary.
 NOTES

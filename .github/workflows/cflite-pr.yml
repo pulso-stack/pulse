@@ -1,0 +1,57 @@
+# ClusterFuzzLite on pull requests: builds the cargo-fuzz targets of fuzz/ (.clusterfuzzlite/)
+# with AddressSanitizer and fuzzes the code the PR changes for a few minutes. A crash fails
+# the check; the finding also goes to code scanning (Security tab, maintainers only).
+# The long runs are in cflite-batch.yml.
+
+name: ClusterFuzzLite (PR)
+
+on:
+  pull_request:
+    paths:
+      - 'crates/pulso-core/**'
+      - 'crates/pulso-adb/**'
+      - 'fuzz/**'
+      - '.clusterfuzzlite/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/cflite-pr.yml'
+
+permissions: {}
+
+concurrency:
+  group: cflite-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    name: Fuzz the change (address)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read            # corpus of earlier batch runs (stored as workflow artifacts)
+      security-events: write   # SARIF of a crash to code scanning
+    steps:
+      - name: Build the fuzz targets
+        id: build
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: rust
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          sanitizer: address
+      - name: Fuzz
+        id: run
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fuzz-seconds: 300
+          mode: code-change
+          sanitizer: address
+          output-sarif: true
+      # A fork PR gets a read-only token (no security-events): the crash still fails the check.
+      - name: Crash report to code scanning
+        if: ${{ !cancelled() && hashFiles('cifuzz-sarif/results.sarif') != '' && !github.event.pull_request.head.repo.fork }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: cifuzz-sarif/results.sarif
+          category: clusterfuzzlite

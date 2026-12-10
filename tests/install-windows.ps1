@@ -686,6 +686,149 @@ Invoke-Phase 'junction in place of the install directory' {
     Assert-That (Test-Path -LiteralPath $canaryExe) 'canary file still there after removing the junction'
 }
 
+# ---- T17 (SECURITY.md): clean uninstall, refusal of reparse points -------------------------
+
+# A folder of files that must survive: what a link planted by someone else would point to.
+function New-LinkTarget([string]$Name) {
+    $target = Join-Path $work "link-target-$Name"
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    Set-Content -LiteralPath (Join-Path $target 'keep.txt') -Value 'not Pulso''s' -Encoding ascii
+    $target
+}
+
+# Removes a link without touching what it points to.
+function Remove-Link([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $item = Get-Item -LiteralPath $Path -Force
+    if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($Path, $false) }
+}
+
+Invoke-Phase 'symbolic link in place of the install directory' {
+    Reset-Install
+    $target = New-LinkTarget 'install'
+    $targetExe = Join-Path $target 'pulso.exe'
+    # Same bytes as Setup, so only the link check (not the hash check) can stop stage 2.
+    Copy-Item -LiteralPath $setup -Destination $targetExe -Force
+    New-Item -ItemType Directory -Force -Path $P.ProgramsDir | Out-Null
+    $null = New-Item -ItemType SymbolicLink -Path $P.InstallDir -Target $target
+    try {
+        $null = Invoke-Pulso $setup @('--uninstall', '--quiet')
+        Wait-Stage2
+        $lines = Get-NewTrace
+        Assert-That (Test-Trace $lines 'stage2: refused: link') 'stage 2 refused: symbolic link in the way'
+
+        $code = Invoke-Pulso $setup @('--install', '--quiet')
+        $lines = Get-NewTrace
+        Assert-That ($code -eq 1) "installer exit code $code (expected 1: refused)"
+        Assert-That (Test-Trace $lines 'install: refused: link') 'installer refused: symbolic link in the way'
+        Assert-That (@(Get-PulsoProcess).Count -eq 0) 'nothing was started'
+        $behind = @(Get-ChildItem -LiteralPath $target -Force | ForEach-Object { $_.Name } | Sort-Object)
+        Assert-That (($behind -join ',') -eq 'keep.txt,pulso.exe') "nothing written or deleted behind the link: [$($behind -join ', ')]"
+        $state = Get-State
+        Assert-That ((-not $state.ShortcutExists) -and (-not $state.UninstallKeyExists) -and ($null -eq $state.RunValue)) 'no shortcut, uninstall key or Run value was created'
+    } finally {
+        Remove-Link $P.InstallDir
+        Remove-TempCopies
+    }
+    Assert-That (Test-Path -LiteralPath $targetExe) 'the file behind the symbolic link is still there'
+}
+
+# Each data folder the uninstaller removes, replaced by a junction and by a symbolic link to a
+# folder that is not Pulso's: stage 2 must refuse before deleting anything (install folder,
+# shortcut and registry included), and must leave the target untouched.
+Invoke-Phase 'links in place of the settings, data and WebView2 folders' {
+    foreach ($kind in 'Junction', 'SymbolicLink') {
+        foreach ($folder in @(
+                @{ Name = 'settings'; Path = $P.ConfigDir },
+                @{ Name = 'data'; Path = $P.DataDir },
+                @{ Name = 'webview'; Path = $P.WebViewDir })) {
+            $case = "$($folder.Name) folder as $kind"
+            Reset-Install
+            $code = Invoke-Pulso $setup @('--install', '--quiet')
+            Assert-That ($code -eq 0) "${case}: install exit code $code (expected 0)"
+            $null = Wait-InstalledRunning
+            Invoke-Quit
+            $target = New-LinkTarget "$($folder.Name)-$kind"
+            if (Test-Path -LiteralPath $folder.Path) { Remove-Item -LiteralPath $folder.Path -Recurse -Force }
+            New-Item -ItemType Directory -Force -Path (Split-Path -Parent $folder.Path) | Out-Null
+            $null = New-Item -ItemType $kind -Path $folder.Path -Target $target
+            try {
+                $null = Get-NewTrace
+                $code = Invoke-Pulso $P.InstalledExe @('--uninstall', '--quiet')
+                Wait-Stage2
+                $lines = Get-NewTrace
+                Assert-That (Test-Trace $lines 'stage2: refused: link') "${case}: stage 2 refused"
+                Assert-That (Test-Path -LiteralPath (Join-Path $target 'keep.txt')) "${case}: the file behind the link is still there"
+                $state = Get-State
+                Assert-That ($state.InstallDirExists -and $state.ShortcutExists -and $state.UninstallKeyExists) "${case}: nothing was removed before the refusal"
+            } finally {
+                Remove-Link $folder.Path
+                Remove-TempCopies
+            }
+            # Without the link, the same install uninstalls cleanly.
+            $null = Get-NewTrace
+            $code = Invoke-Pulso $P.InstalledExe @('--uninstall', '--quiet')
+            Wait-Stage2
+            $lines = Get-NewTrace
+            Assert-That (Test-Trace $lines 'stage2: removed everything') "${case}: uninstall after removing the link removed everything"
+            Assert-NothingInstalled "${case}, after the clean uninstall" -WithData
+            Remove-TempCopies
+        }
+    }
+}
+
+# A junction INSIDE the data folder (where the Android tools are kept): the uninstaller removes
+# Pulso's files around it, leaves the link in place, never deletes through it, and says so.
+Invoke-Phase 'junction inside the data folder' {
+    Reset-Install
+    $code = Invoke-Pulso $setup @('--install', '--quiet')
+    Assert-That ($code -eq 0) "install exit code $code (expected 0)"
+    $null = Wait-InstalledRunning
+    Invoke-Quit
+    $target = New-LinkTarget 'inside-data'
+    New-Item -ItemType Directory -Force -Path $P.DataDir | Out-Null
+    $inner = Join-Path $P.DataDir 'platform-tools'
+    if (Test-Path -LiteralPath $inner) { Remove-Item -LiteralPath $inner -Recurse -Force }
+    $null = New-Item -ItemType Junction -Path $inner -Target $target
+    try {
+        $null = Get-NewTrace
+        $null = Invoke-Pulso $P.InstalledExe @('--uninstall', '--quiet')
+        Wait-Stage2
+        $lines = Get-NewTrace
+        Assert-That (Test-Trace $lines 'stage2: left behind: links left in place') 'stage 2 reported the link it left in place'
+        Assert-That (Test-Path -LiteralPath (Join-Path $target 'keep.txt')) 'the file behind the inner junction is still there'
+        $state = Get-State
+        Assert-That ((-not $state.InstallDirExists) -and (-not $state.ShortcutExists) -and (-not $state.UninstallKeyExists) -and ($null -eq $state.RunValue)) 'install folder, shortcut and registry entries were removed'
+        Assert-That (-not $state.ConfigDirExists) 'settings folder was removed'
+    } finally {
+        Remove-Link $inner
+        Reset-Install
+    }
+}
+
+# Uninstall started while Pulso runs (no --quit first) and with a phone change still journaled:
+# stage 2 stops the running copy and leaves nothing behind.
+Invoke-Phase 'uninstall while Pulso is running' {
+    Reset-Install
+    $code = Invoke-Pulso $setup @('--install', '--quiet')
+    Assert-That ($code -eq 0) "install exit code $code (expected 0)"
+    Assert-That (Wait-InstalledRunning) 'the installed copy is running'
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $journal = '{"version":1,"phones":{"CI0PENDING2":{"port":8080,"reverse_created":true,"original_stayon":0,"written_stayon":2,"applied_at":' + $now + '}}}'
+    New-Item -ItemType Directory -Force -Path $P.DataDir | Out-Null
+    Set-Content -LiteralPath (Join-Path $P.DataDir 'phone-journal.json') -Value $journal -Encoding ascii -NoNewline
+    $null = Get-NewTrace
+    $code = Invoke-Pulso $P.InstalledExe @('--uninstall', '--quiet')
+    Wait-Stage2
+    $lines = Get-NewTrace
+    Assert-That ($code -eq 0) "stage 1 exit code $code (expected 0)"
+    Assert-That (Test-Trace $lines 'stage2: removed everything') 'stage 2: removed everything'
+    Assert-That (@(Get-InstalledProcess).Count -eq 0) 'the running copy was stopped'
+    Assert-NothingInstalled 'after uninstalling a running Pulso' -WithData
+    Remove-TempCopies
+}
+
 Invoke-Phase 'v0 running: mutex' {
     Reset-Install
     $mutex = [System.Threading.Mutex]::new($false, 'Local\pulso-tray')

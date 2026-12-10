@@ -16,3 +16,6 @@ crates/**/ui/** text eol=lf
 # Test fixtures and golden files are compared byte for byte: never converted.
 **/tests/fixtures/** -text
 **/golden/** -text
+
+# Fuzz seeds are raw request and protocol bytes (CRLF included): never converted.
+fuzz/corpus-seed/** -text

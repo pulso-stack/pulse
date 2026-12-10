@@ -26,6 +26,8 @@ from a version tag, on GitHub-hosted runners. Download the files from the
    It proves the file was built by this repository's release workflow from the tagged commit.
    Offline, use the bundle published with the release:
    `gh attestation verify <file> --repo pulso-stack/pulse --bundle Pulso-X.Y.Z.sigstore.json`.
+   The same provenance is also published as `Pulso-X.Y.Z.intoto.jsonl` (one Sigstore bundle per
+   line, the file name SLSA tools and OpenSSF Scorecard look for); `--bundle` accepts it as well.
 3. **SBOM.** `Pulso-X.Y.Z-Windows.spdx.json` (and the macOS one, when the macOS app ships) lists
    every Rust crate compiled into the program, read from the binary itself.
 4. **Signature** (from `0.1.0` on; `0.1.0-beta.N` are unsigned): in PowerShell,
@@ -48,9 +50,11 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
 - **Fixed response headers** on every answer: `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
   `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, `Connection: close`, and
-  never any `Access-Control-*` (CORS) header. A strict `Content-Security-Policy` for the page
-  (hashes of its inline script and style) is implemented but switched off until the page check in
-  current Chrome shows no violation (planned).
+  never any `Access-Control-*` (CORS) header. The page also carries a strict
+  `Content-Security-Policy`: `default-src 'none'`, its one inline script and one style block
+  allowed by SHA-256 hash, inline `style=` attributes, requests to its own origin only, no base,
+  form or frame. CI loads the page in headless Chrome (desktop and phone viewports) and fails on
+  any violation.
 - **Limits.** 8 KB of request headers, 2 s per socket read or write, 3 s from accept to the last
   byte, no request bodies, no keep-alive, 4 workers with a queue of 16.
 - **Android tools (adb).** An existing copy is reused only if it passes its OS's checks (on
@@ -82,7 +86,7 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   `/DEPENDENTLOADFLAG:0x800`, because it starts from Downloads (install) and from `%TEMP%`
   (uninstall). That flag does not reach the imports of the System32 DLLs themselves, so
   `powrprof.dll` and `advapi32.dll` are delay-loaded: bound at startup they pulled `umpdc.dll`
-  and `cryptbase.dll` from the exe's folder (found by the canary test before any release).
+  and `cryptbase.dll` from the exe's folder (found by the canary test; 0.1.0-beta.3 is affected).
 - **Support report.** "Copy report for support" hides the PC name, the user name and most of
   each phone serial.
 
@@ -115,7 +119,7 @@ requests. Test names are Rust test functions unless noted.
 | `GET`/`HEAD` only, `HEAD` never has a body | `http/policy.rs`, `http/response.rs` | `only_get_and_head_are_allowed`, `head_has_no_body_on_every_status`, `method_not_allowed_lists_the_methods` | implemented |
 | Exact routes, no file system | `http/policy.rs` | `routes_are_exact_and_case_sensitive`, `raw_parent_paths_reach_nothing`, `the_page_is_served_byte_for_byte_on_both_routes` | implemented |
 | Fixed headers, no CORS | `http/response.rs` | `every_response_has_exactly_the_fixed_header_set`, `no_cors_header_is_ever_sent`, `no_cors_header_is_ever_written` | implemented |
-| Page CSP | `http/csp.rs` | `the_page_csp_is_off_by_default_and_complete_when_switched_on` | implemented, switched off (planned: on after the page check) |
+| Page CSP | `http/csp.rs`, `http/response.rs` | `the_page_csp_is_on_by_default_and_complete`; `tests/ci/page-csp.sh` (`Page` workflow: zero violations in headless Chrome, desktop and phone viewports) | implemented |
 | Size and time limits | `http/mod.rs`, `http/request.rs` | `oversized_headers_get_431`, `a_silent_connection_is_closed_after_the_read_timeout`, `a_slow_header_drip_is_cut_at_the_deadline`, `a_request_body_is_never_read_as_a_request`, `concurrent_clients_are_all_answered` | implemented |
 | Download only from `dl.google.com`, pinned size and SHA-256, safe extraction | `pulso-adb/src/fetch.rs`, `pin.rs`, `extract.rs` | `a_redirect_is_never_followed`, `google_sources_are_https_only`, `a_wrong_hash_is_refused_and_removed`, `an_oversized_download_is_cut_off`, `an_incomplete_pin_makes_no_request`, `zip_slip_is_refused_even_with_a_matching_pin`, `only_the_allowlist_is_extracted` | implemented |
 | Network code only in `fetch.rs` | whole workspace | `tests/ci/policy.sh` section "ureq: only crates/pulso-adb/src/fetch.rs" | implemented |
@@ -126,6 +130,7 @@ requests. Test names are Rust test functions unless noted.
 | Window: four commands, `main` only, validated actions | `pulso-app/src/commands.rs`, `ipc.rs`, `capabilities/main.json` | `build_script_and_capability_list_the_same_commands`, `values_are_validated`; `--ui-selftest` results `probe_window_denied` and `navigation_to_dashboard_blocked` (`App` workflow) | implemented (macOS self-test not yet run in CI) |
 | One PE file, System32-only imports, `DependentLoadFlags 0x800` | `pulso-app/build.rs`, `src/main.rs` | `tests/ci/build-windows.ps1` PE inventory gate (`App` workflow) | implemented |
 | DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install`, `pulso-app/build.rs` (`DependentLoadFlags 0x800`), `src/main.rs` (search-order lock) | `tests/install-windows.ps1` phase "DLL canaries beside Setup and the uninstall copy" (`Install` workflow; canary source `tests/canary/canary.rs`) | implemented |
-| Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` | `tests/install-windows.ps1` | planned |
+| Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` (`fsutil.rs`, `windows/paths.rs`, `windows/uninstall.rs`) | `tests/install-windows.ps1` phases "uninstall", "uninstall while Pulso is running", "junction in place of the install directory", "symbolic link in place of the install directory", "links in place of the settings, data and WebView2 folders", "junction inside the data folder" (`Install` workflow) | implemented |
 | Support report redaction | `pulso-app/src/actions.rs` | `reports_hide_serials` | implemented |
 | No `unsafe` in the server and adb crates | `pulso-core`, `pulso-adb` | `#![forbid(unsafe_code)]` (compiler) | implemented |
+| Untrusted input never panics the parsers (HTTP request head and policy, adb wire and shell output, phone journal, platform-tools zip) | `pulso-core`, `pulso-adb` | fuzz targets in `fuzz/` (`http_request`, `adb_output`, `journal`, `extract_zip`), run by ClusterFuzzLite on pull requests and nightly (`cflite-pr.yml`, `cflite-batch.yml`); crashes go to code scanning | implemented |

@@ -1,0 +1,49 @@
+# ClusterFuzzLite batch fuzzing: every fuzz target of fuzz/ (.clusterfuzzlite/) runs for a
+# longer time each night with AddressSanitizer, growing the corpus that the PR runs reuse.
+# A crash fails the run and goes to code scanning (Security tab, maintainers only).
+
+name: ClusterFuzzLite (batch)
+
+on:
+  schedule:
+    - cron: '17 3 * * *'   # every night
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: cflite-batch
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    name: Batch fuzzing (address)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read            # corpus of earlier runs (stored as workflow artifacts)
+      security-events: write   # SARIF of a crash to code scanning
+    steps:
+      - name: Build the fuzz targets
+        id: build
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: rust
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          sanitizer: address
+      - name: Fuzz
+        id: run
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fuzz-seconds: 2400
+          mode: batch
+          sanitizer: address
+          output-sarif: true
+      - name: Crash report to code scanning
+        if: ${{ !cancelled() && hashFiles('cifuzz-sarif/results.sarif') != '' }}
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+        with:
+          sarif_file: cifuzz-sarif/results.sarif
+          category: clusterfuzzlite

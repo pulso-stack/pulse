@@ -1,8 +1,7 @@
-# The dashboard page in headless Chrome: console errors, CSP, screenshots (plan M5).
-#
-# Stub created in M0 so that every lane owns its own workflow file from the start
-# (plan 6.1). The lane that owns it (M5) replaces the placeholder job and adds the
-# real triggers; until then it only runs by hand and does nothing.
+# The dashboard page in headless Chrome (plan M5): its Content-Security-Policy, on a desktop and
+# on a phone viewport. tests/ci/page-csp.sh fails on any CSP violation, on a missing header, or
+# when the page script did not run; a control page first proves that Chrome's log shows
+# violations at all.
 #
 # Shared header, kept by every lane:
 #   - no permissions by default; each job asks for the minimum it needs;
@@ -21,6 +20,29 @@
 name: Page
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'index.html'
+      - 'crates/pulso-core/**'
+      - 'crates/pulso-cli/**'
+      - 'crates/pulso-metrics/**'
+      - 'crates/pulso-adb/**'
+      - 'Cargo.lock'
+      - 'tests/ci/page-csp.sh'
+      - '.github/workflows/page.yml'
+  pull_request:
+    paths:
+      - 'index.html'
+      - 'crates/pulso-core/**'
+      - 'crates/pulso-cli/**'
+      - 'crates/pulso-metrics/**'
+      - 'crates/pulso-adb/**'
+      - 'Cargo.lock'
+      - 'tests/ci/page-csp.sh'
+      - '.github/workflows/page.yml'
+  schedule:
+    - cron: '37 5 * * 1'   # every Monday: a newer Chrome on the runner
   workflow_dispatch:
 
 permissions: {}
@@ -33,17 +55,40 @@ defaults:
   run:
     shell: bash
 
+env:
+  CARGO_TERM_COLOR: always
+  MISE_AUTO_INSTALL: "false"
+
 jobs:
-  placeholder:
-    name: Placeholder (M5)
+  csp:
+    name: Page CSP in headless Chrome
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Nothing to do yet
-        run: |
-          echo "::notice title=Page::Stub workflow. Its content arrives with milestone M5."
+      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+        with:
+          version: "2026.12.5"
+          install_args: rust
+          cache: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build pulso-headless
+        run: cargo build --locked -p pulso-cli --bin pulso-headless
+      - name: Desktop and phone viewports, zero violations
+        run: bash tests/ci/page-csp.sh target/debug/pulso-headless "$RUNNER_TEMP/page-csp"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: page-csp
+          path: |
+            ${{ runner.temp }}/page-csp/*.log
+            ${{ runner.temp }}/page-csp/*.html
+            ${{ runner.temp }}/page-csp/server.out
+          if-no-files-found: ignore
+          retention-days: 7
