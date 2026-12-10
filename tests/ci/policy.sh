@@ -189,6 +189,23 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "Release: provenance is also published as Pulso-<version>.intoto.jsonl and verified"
+
+# OpenSSF Scorecard (Signed-Releases) gives full marks only to releases with a *.intoto.jsonl
+# asset; the attest job writes it and checks it with gh attestation verify --bundle.
+release_wf=.github/workflows/release-rust.yml
+if [ -f "$release_wf" ]; then
+  n="$(grep -n -E '^[[:space:]]+intoto="\$ASSETS/Pulso-\$VERSION\.intoto\.jsonl"' "$release_wf" | cut -d: -f1 | head -n 1)"
+  if [ -z "$n" ]; then
+    fail "$release_wf" 1 "the attest job must write the provenance bundle to \$ASSETS/Pulso-\$VERSION.intoto.jsonl"
+  elif ! grep -q -E 'for bundle in "\$provenance" "\$intoto"; do' "$release_wf"; then
+    fail "$release_wf" "$n" "Pulso-\$VERSION.intoto.jsonl must be checked with gh attestation verify --bundle"
+  fi
+else
+  fail "$release_wf" 1 "missing"
+fi
+
+# ---------------------------------------------------------------------------
 echo
 if [ "$failures" -gt 0 ]; then
   echo "Policy: $failures violation(s)."

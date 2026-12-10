@@ -26,6 +26,8 @@ from a version tag, on GitHub-hosted runners. Download the files from the
    It proves the file was built by this repository's release workflow from the tagged commit.
    Offline, use the bundle published with the release:
    `gh attestation verify <file> --repo pulso-stack/pulse --bundle Pulso-X.Y.Z.sigstore.json`.
+   The same provenance is also published as `Pulso-X.Y.Z.intoto.jsonl` (one Sigstore bundle per
+   line, the file name SLSA tools and OpenSSF Scorecard look for); `--bundle` accepts it as well.
 3. **SBOM.** `Pulso-X.Y.Z-Windows.spdx.json` (and the macOS one, when the macOS app ships) lists
    every Rust crate compiled into the program, read from the binary itself.
 4. **Signature** (from `0.1.0` on; `0.1.0-beta.N` are unsigned): in PowerShell,
