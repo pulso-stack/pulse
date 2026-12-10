@@ -19,6 +19,17 @@ use crate::status;
 /// Size of the window (plan 4.3: about 420 x 580).
 const SIZE: (f64, f64) = (420.0, 580.0);
 
+/// Arguments for the WebView2 browser process (Windows; ignored elsewhere). Setting them
+/// replaces wry's defaults, so the first switch repeats them (no mini menu, no PDF menu, no
+/// SmartScreen: the window loads only bundled pages). The rest stop the runtime's own
+/// background traffic to Microsoft (component updates, domain reliability reports, pings),
+/// which a network measurement on a clean PC showed (issue #8). Every webview of the app must
+/// use the same string: WebView2 refuses a second environment with other arguments on the
+/// same data folder.
+pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection \
+     --disable-background-networking --disable-component-update --disable-domain-reliability \
+     --no-pings";
+
 /// Serialises window creation: two quick launches must not build two windows.
 static WINDOW_LOCK: Mutex<()> = Mutex::new(());
 
@@ -72,6 +83,7 @@ pub fn show_now(app: &AppHandle) -> Result<(), String> {
         .maximizable(false)
         .center()
         .devtools(false)
+        .additional_browser_args(BROWSER_ARGS)
         .on_navigation(|url| {
             let allowed = is_bundled_origin(url);
             if !allowed {
@@ -147,6 +159,30 @@ pub fn close(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn browser_args_keep_wry_defaults_and_stop_background_traffic() {
+        let args: Vec<&str> = BROWSER_ARGS.split_whitespace().collect();
+        // wry's own default, which an explicit argument string replaces.
+        assert!(
+            args.contains(&"--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"),
+            "{args:?}"
+        );
+        for switch in [
+            "--disable-background-networking",
+            "--disable-component-update",
+            "--disable-domain-reliability",
+            "--no-pings",
+        ] {
+            assert!(args.contains(&switch), "{switch} missing from {args:?}");
+        }
+        // One --disable-features only: a second one would override the first.
+        let features = args
+            .iter()
+            .filter(|arg| arg.starts_with("--disable-features="))
+            .count();
+        assert_eq!(features, 1, "{args:?}");
+    }
 
     #[test]
     fn bundled_origins() {
