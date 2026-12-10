@@ -111,18 +111,23 @@ if ($dumpbin -and (Test-Path -LiteralPath $dumpbin)) {
 
     # T16: these System32 DLLs pull DLLs from the exe's folder when bound at startup
     # (umpdc.dll, cryptbase.dll), so build.rs delay-loads them (DELAY_LOADED).
+    # Each must be in the delay-load section and not also in the static one.
+    $static = [Collections.Generic.List[string]]::new()
     $delayed = [Collections.Generic.List[string]]::new()
-    $inDelay = $false
+    $section = $null
     foreach ($line in $dependents) {
         $text = "$line".Trim()
-        if ($text -match 'delay load dependencies') { $inDelay = $true; continue }
-        if ($inDelay -and ($text -match '^(Image has|Summary)')) { $inDelay = $false }
-        if ($inDelay -and ($text -match '^[\w.\-]+\.dll$')) { $delayed.Add($text) }
+        if ($text -match 'delay load dependencies') { $section = $delayed; continue }
+        if ($text -match 'has the following dependencies') { $section = $static; continue }
+        if ($text -match '^Summary') { $section = $null }
+        if (($null -ne $section) -and ($text -match '^[\w.\-]+\.dll$')) { $section.Add($text) }
     }
     $facts['delay_loaded'] = (@($delayed | Sort-Object -Unique) -join ',')
     foreach ($dll in 'powrprof.dll', 'advapi32.dll') {
         if (-not ($delayed | Where-Object { $_ -ieq $dll })) { $failures.Add("$dll is not delay-loaded (T16)") }
+        if ($static | Where-Object { $_ -ieq $dll }) { $failures.Add("$dll is still a static import (T16)") }
     }
+    if ($static.Count -eq 0) { $failures.Add('no static imports parsed from dumpbin /dependents') }
 
     $loadConfig = & $dumpbin /nologo /loadconfig $exe
     $loadConfig | Set-Content -LiteralPath (Join-Path $OutDir 'dumpbin-loadconfig.txt') -Encoding UTF8
