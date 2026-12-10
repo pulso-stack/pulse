@@ -1,6 +1,8 @@
 # Read by osv-scanner and by the OpenSSF Scorecard "Vulnerabilities" check.
 # Every entry needs a reason that is true for the shipped files and an end date.
 # At the end date the advisory counts again and must be looked at once more.
+# tests/ci/osv-ignores.sh (Rust core, job deny) checks both, and that no shipped target
+# compiles the crates an entry is about; a new entry must be added to its table too.
 
 # zbus and its helper crates come in through tauri-plugin-single-instance only for
 # cfg(target_os = "linux"). Pulso is built and shipped for Windows and macOS only, so none of
@@ -20,3 +22,13 @@ reason = "zvariant is unmaintained; Linux-only dependency of tauri-plugin-single
 id = "RUSTSEC-2026-0372"
 ignoreUntil = 2027-06-30
 reason = "zvariant_derive is unmaintained; Linux-only dependency of tauri-plugin-single-instance, not built for the Windows or macOS releases"
+
+# chrono is in Cargo.lock only as an optional dependency of serde_with (through tauri-utils)
+# whose "chrono" feature nothing turns on: `cargo tree -i chrono --target all -e all` prints
+# nothing, so no build compiles it. OSV reads the lockfile and lists it anyway. The advisory
+# says "unmaintained", not a vulnerability.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-06-30
+reason = "chrono is unmaintained; it is only an unused optional dependency of serde_with in Cargo.lock, compiled for no target (cargo tree -i chrono prints nothing)"
