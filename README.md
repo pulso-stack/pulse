@@ -11,6 +11,12 @@ Turn an old Android phone into a live monitor for your computer. Plug the phone 
 cable and it shows your PC's clock, CPU, memory, GPU, network and disks, updated every second.
 No Wi-Fi, no account, and your computer's data stays on your computer and the phone.
 
+<p align="center">
+  <img src="assets/screenshots/dashboard.png" alt="The Pulso dashboard on a phone: clock, CPU, memory, GPU, network and disks" width="720">
+</p>
+
+<p align="center"><sub>The dashboard as the phone shows it (example data).</sub></p>
+
 ## Download
 
 **[Download Pulso from the Releases page](https://github.com/pulso-stack/pulse/releases/latest)**
@@ -39,6 +45,10 @@ Needs Windows 10 (22H2) or Windows 11. No administrator rights.
 3. The Pulso window opens with a short checklist. Pulso lives next to the clock afterwards (the
    icon may be hidden behind the small `^` arrow). Right-click it for **Open Pulso**,
    **Show on phone**, **Preview on this PC**, **Start when I sign in** and **Quit Pulso**.
+
+<p align="center">
+  <img src="assets/screenshots/window.png" alt="The Pulso window with the setup checklist done and the dashboard showing on the phone" width="320">
+</p>
 
 There is one file: the same `Setup.exe` is the installer, the app and the uninstaller.
 
