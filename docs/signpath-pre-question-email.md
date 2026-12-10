@@ -35,12 +35,13 @@ cannot be accepted.
 Pulso turns an old Android phone into a live hardware monitor for a PC. A small program on the
 computer serves one read-only page on localhost (clock, CPU, memory, GPU, network, disks), and
 the phone, connected by USB, displays it through `adb reverse`. There is no account, no telemetry
-and no cloud service. The current version is written in PowerShell; it is being rewritten in Rust
-as a tray application for non-technical users, built only in GitHub Actions on GitHub-hosted
-runners, from tags, with SLSA provenance and an SBOM for each release.
+and no cloud service. Pulso is a Rust tray application for non-technical users, built only in
+GitHub Actions on GitHub-hosted runners, from tags, with SLSA provenance and an SBOM for each
+release. (An older PowerShell script version stays in the repository for developers; it is not
+what would be signed.)
 
-The code signing policy linked above describes the Rust version, and my questions are about that
-version.
+The code signing policy linked above describes the Rust application, and my questions are about
+it.
 
 **Questions**
 
