@@ -36,6 +36,10 @@ pub const TAIL_BYTES: u64 = 256 * 1024;
 /// Most bytes read from the end of one log file.
 pub const MAX_READ_BYTES: u64 = 4 * 1024 * 1024;
 
+/// Most bytes read from all log files in one refresh, so a refresh never costs the collector
+/// tick more than this.
+pub const MAX_TOTAL_BYTES: u64 = 8 * 1024 * 1024;
+
 /// Log files looked at, newest first.
 pub const MAX_FILES: usize = 4;
 
@@ -114,6 +118,15 @@ pub fn parse_utc(text: &str) -> Option<u64> {
 /// Windows up to this long are the short window; longer ones are the week.
 pub const SHORT_WINDOW_MAX_MINUTES: u64 = 24 * 60;
 
+/// A count of seconds as Codex writes it (whole or with a fraction), rounded; `None` unless it
+/// is a finite number that is not negative.
+fn whole_seconds(value: &Value) -> Option<u64> {
+    let seconds = value.as_f64()?;
+    (0.0..1e15)
+        .contains(&seconds)
+        .then(|| seconds.round() as u64)
+}
+
 /// One window of a `token_count` line with its length in minutes when Codex gave one, or
 /// `None` when it is not usable.
 fn window(limits: &Value, name: &str, time: u64) -> Option<(Option<u64>, f64, Option<u64>)> {
@@ -123,9 +136,11 @@ fn window(limits: &Value, name: &str, time: u64) -> Option<(Option<u64>, f64, Op
         .get("window_minutes")
         .and_then(Value::as_u64)
         .filter(|minutes| *minutes > 0 && *minutes <= 60 * 24 * 31);
-    let resets_in = entry.get("resets_in_seconds").and_then(Value::as_u64);
+    let resets_in = entry.get("resets_in_seconds").and_then(whole_seconds);
     let resets_at = match entry.get("resets_at") {
-        Some(Value::Number(number)) => number.as_u64().filter(|at| *at < 1_000_000_000_000),
+        Some(number @ Value::Number(_)) => {
+            whole_seconds(number).filter(|at| *at < 1_000_000_000_000)
+        }
         Some(Value::String(text)) => parse_utc(text),
         _ => None,
     };
@@ -192,14 +207,15 @@ fn modified_secs(path: &Path) -> Option<u64> {
 
 /// The newest usage line of one file, read backwards from the end in chunks of `TAIL_BYTES`,
 /// at most `MAX_READ_BYTES` in all (a long answer can make the last line very long).
-fn newest_in_file(path: &Path, fallback_time: u64) -> Option<Snapshot> {
+fn newest_in_file(path: &Path, fallback_time: u64, budget: &mut u64) -> Option<Snapshot> {
     let mut file = fs::File::open(path).ok()?;
     let length = file.metadata().ok()?.len();
     let mut end = length;
     // Bytes after the last line break seen so far, carried to the next (earlier) chunk.
     let mut carry: Vec<u8> = Vec::new();
-    while end > 0 && length - end < MAX_READ_BYTES {
-        let start = end.saturating_sub(TAIL_BYTES);
+    while end > 0 && length - end < MAX_READ_BYTES && *budget > 0 {
+        let start = end.saturating_sub(TAIL_BYTES.min(*budget));
+        *budget = budget.saturating_sub(end - start);
         file.seek(SeekFrom::Start(start)).ok()?;
         let mut chunk = Vec::new();
         (&mut file).take(end - start).read_to_end(&mut chunk).ok()?;
@@ -273,6 +289,7 @@ pub fn recent_logs(home: &Path, now: u64) -> Vec<(u64, PathBuf)> {
 pub fn read(home: &Path, now: u64) -> Option<Snapshot> {
     let logs = recent_logs(home, now);
     let mut newest: Option<Snapshot> = None;
+    let mut budget = MAX_TOTAL_BYTES;
     for (modified, path) in logs.into_iter().take(MAX_FILES) {
         if newest
             .as_ref()
@@ -280,7 +297,7 @@ pub fn read(home: &Path, now: u64) -> Option<Snapshot> {
         {
             break;
         }
-        if let Some(snapshot) = newest_in_file(&path, modified) {
+        if let Some(snapshot) = newest_in_file(&path, modified, &mut budget) {
             let newer = newest
                 .as_ref()
                 .is_none_or(|current| snapshot.time > current.time);
@@ -492,5 +509,28 @@ mod tests {
         let snapshot = read(&home, now).unwrap();
         assert_eq!(snapshot.five_hour.unwrap().used, 33.0);
         let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn fractional_resets_are_rounded() {
+        let fractional = line(
+            "2025-12-10T20:53:20Z",
+            r#"{"primary":{"used_percent":5,"window_minutes":300,"resets_in_seconds":599.6},"secondary":{"used_percent":9,"window_minutes":10080,"resets_at":1765900000.4}}"#,
+        );
+        let snapshot = parse_line(&fractional, 0).unwrap();
+        assert_eq!(snapshot.five_hour.unwrap().resets_at, Some(NOW + 600));
+        assert_eq!(snapshot.week.unwrap().resets_at, Some(1_765_900_000));
+        let negative = line(
+            "2025-12-10T20:53:20Z",
+            r#"{"primary":{"used_percent":5,"resets_in_seconds":-3}}"#,
+        );
+        assert_eq!(
+            parse_line(&negative, 0)
+                .unwrap()
+                .five_hour
+                .unwrap()
+                .resets_at,
+            None
+        );
     }
 }

@@ -100,6 +100,8 @@ pub enum SettingsError {
     Program(String),
     /// Windows without Git Bash: Claude Code would run Pulso's commands with PowerShell.
     NoGitBash,
+    /// The user's status line command would break inside Pulso's wrapper; the text says why.
+    CannotWrap(&'static str),
 }
 
 impl fmt::Display for SettingsError {
@@ -129,6 +131,10 @@ impl fmt::Display for SettingsError {
             Self::Program(what) => write!(
                 f,
                 "Pulso's location cannot be used in a Claude Code command ({what})"
+            ),
+            Self::CannotWrap(why) => write!(
+                f,
+                "{why}, so Pulso cannot run it after its own status line; change it or remove it, then try again"
             ),
             Self::NoGitBash => write!(
                 f,
@@ -203,9 +209,33 @@ fn first_word(command: &str) -> (&str, &str) {
     }
 }
 
-/// True when `command` runs a program named `pulso` or `pulso.exe` (any folder, any case)
-/// whose first argument is `flag`. A leading `{ ` (a bash group, as in the status line
-/// wrapper) is skipped.
+/// A path for comparison: no verbatim prefix, forward slashes, lower case.
+fn normalized_path(path: &str) -> String {
+    let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+    path.replace('\\', "/").to_lowercase()
+}
+
+/// This Pulso's own exe, normalized (`None` when it cannot be known).
+fn own_exe() -> Option<&'static str> {
+    static OWN: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
+    let own = OWN.get_or_init(|| {
+        let exe = std::env::current_exe().ok()?;
+        Some(normalized_path(&exe.to_string_lossy()))
+    });
+    own.as_deref()
+}
+
+/// True when `program` (a command's first word, quotes removed) is Pulso: a program named
+/// `pulso` or `pulso.exe` in any folder, or this very exe whatever its name (a renamed copy).
+fn is_pulso_program(program: &str) -> bool {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let name = name.to_ascii_lowercase();
+    let named = name == "pulso" || name == "pulso.exe";
+    named || own_exe().is_some_and(|own| own == normalized_path(program))
+}
+
+/// True when `command` runs Pulso (see [`is_pulso_program`]) with `flag` as its first argument.
+/// A leading `{ ` (a bash group, as in the status line wrapper) is skipped.
 pub fn is_pulso_command(command: &str, flag: &str) -> bool {
     let command = command.trim_start();
     let command = match command.strip_prefix("{ ") {
@@ -213,10 +243,7 @@ pub fn is_pulso_command(command: &str, flag: &str) -> bool {
         None => command,
     };
     let (program, rest) = first_word(command);
-    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
-    let name = name.to_ascii_lowercase();
-    let is_pulso = name == "pulso" || name == "pulso.exe";
-    is_pulso && rest.split_whitespace().next() == Some(flag)
+    is_pulso_program(program) && rest.split_whitespace().next() == Some(flag)
 }
 
 fn is_pulso_handler(handler: &Json, flag: &str) -> bool {
@@ -1529,11 +1556,34 @@ pub fn statusline_command(program: &str, previous: Option<&str>) -> String {
 
 /// The user's command inside a Pulso status line wrapper, if `command` is exactly one.
 pub fn wrapped_command(command: &str) -> Option<&str> {
-    if !command.starts_with("{ ") || !is_pulso_command(command, STATUSLINE_FLAG) {
+    // Exactly `{ `, one program word (quoted or not), the middle, the command, `\n)`.
+    let body = command.strip_prefix("{ ")?;
+    if body.starts_with(char::is_whitespace) {
         return None;
     }
-    let start = command.find(WRAP_MIDDLE)? + WRAP_MIDDLE.len();
-    command[start..].strip_suffix("\n)")
+    let (program, rest) = first_word(body);
+    if !is_pulso_program(program) {
+        return None;
+    }
+    rest.strip_prefix(WRAP_MIDDLE)?.strip_suffix("\n)")
+}
+
+/// Why the user's status line command cannot be wrapped, if it cannot. Pulso starts no process,
+/// so it does not ask bash to parse the command (`bash -n`); it refuses by text what would break
+/// inside the wrapper: a command that ends with `|`, `&&` or `||` (it would swallow the closing
+/// parenthesis) or holds a heredoc (`<<`, whose end marker the wrapper could not follow). A
+/// trailing `\` is fine: the closing parenthesis has a line of its own.
+pub fn wrap_problem(command: &str) -> Option<&'static str> {
+    let end = command.trim_end();
+    if end.ends_with('|') || end.ends_with("&&") {
+        return Some("your status line command ends with |, && or ||");
+    }
+    let heredoc = command.match_indices("<<").any(|(at, _)| {
+        let after = &command[at + 2..];
+        let before = &command[..at];
+        !after.starts_with('<') && !before.ends_with('<')
+    });
+    heredoc.then_some("your status line command holds a heredoc (<<)")
 }
 
 /// True for exactly `<pulso program> --statusline`, nothing more.
@@ -1629,6 +1679,9 @@ pub fn add_statusline(
         doc.set("statusLine", line);
         return Ok((true, None));
     }
+    if let Some(why) = wrap_problem(command) {
+        return Err(SettingsError::CannotWrap(why));
+    }
     let wrapped = statusline_command(program, Some(command));
     line.set("command", Json::string(&wrapped));
     doc.set("statusLine", line);
@@ -1720,6 +1773,15 @@ pub fn turn_on_usage(
 pub fn turn_off_usage(dir: &Path, data: &Path) -> Result<bool, SettingsError> {
     let saved = saved_statusline(data);
     let path = dir.join(SETTINGS_FILE);
+    // A file without Pulso's status line is not touched at all (and not checked further).
+    let unused = match read_text(&path)? {
+        None => true,
+        Some(text) if !text.contains(STATUSLINE_FLAG) => true,
+        Some(text) => !has_statusline(&parse(&text)?),
+    };
+    if unused {
+        return Ok(false);
+    }
     let mut outcome = Removed::NotPulso;
     let changed = edit(&path, Some(data), |doc| {
         outcome = remove_statusline(doc, saved.as_ref())?;
@@ -2020,5 +2082,66 @@ mod statusline_tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), WITH_STATUSLINE);
         assert!(!data.join(STATUSLINE_SAVED_FILE).exists());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn only_one_pulso_program_word_unwraps() {
+        let wrapped = statusline_command(PROGRAM, Some("x"));
+        assert_eq!(wrapped_command(&wrapped), Some("x"));
+        let quoted = statusline_command("\"C:/A B/pulso.exe\"", Some("x"));
+        assert_eq!(wrapped_command(&quoted), Some("x"));
+        let prefixed = wrapped.replacen("{ ", "{ nice ", 1);
+        assert_eq!(wrapped_command(&prefixed), None);
+        let spaced = wrapped.replacen("{ ", "{  ", 1);
+        assert_eq!(wrapped_command(&spaced), None);
+        let doubled = wrapped.replacen(" --statusline", "  --statusline", 1);
+        assert_eq!(wrapped_command(&doubled), None);
+    }
+
+    #[test]
+    fn commands_that_break_inside_the_wrapper_are_not_wrapped() {
+        for bad in ["ccstatusline |", "a &&", "a || ", "cat <<EOF\nhi\nEOF"] {
+            assert!(wrap_problem(bad).is_some(), "{bad:?}");
+            let text = format!(
+                r#"{{"statusLine":{{"type":"command","command":{}}}}}"#,
+                serde_json::to_string(bad).unwrap()
+            );
+            let mut settings = doc(&text);
+            let before = settings.clone();
+            let result = add_statusline(&mut settings, PROGRAM);
+            assert!(
+                matches!(result, Err(SettingsError::CannotWrap(_))),
+                "{bad:?}"
+            );
+            assert_eq!(settings, before);
+        }
+        for fine in ["echo x \\", "cat <<< \"$x\"", "a | b", "ccstatusline"] {
+            assert_eq!(wrap_problem(fine), None, "{fine:?}");
+        }
+    }
+
+    #[test]
+    fn this_exe_is_pulso_under_any_name() {
+        let exe = std::env::current_exe().unwrap();
+        let Ok(program) = program_text(&exe) else {
+            return;
+        };
+        let command = format!("{program} --statusline");
+        assert!(is_pulso_command(&command, STATUSLINE_FLAG));
+        assert!(is_pulso_command(&format!("{program} --ai-hook"), HOOK_FLAG));
+        assert!(!is_pulso_command("/opt/tools/other --ai-hook", HOOK_FLAG));
+        // A renamed copy recognises its own status line instead of wrapping it again.
+        let text = format!(
+            r#"{{"statusLine":{{"type":"command","command":{}}}}}"#,
+            serde_json::to_string(&command).unwrap()
+        );
+        let mut settings = doc(&text);
+        assert_eq!(
+            add_statusline(&mut settings, &program).unwrap(),
+            (false, None)
+        );
+        let mut hooks = doc("{}");
+        add_hooks(&mut hooks, &format!("{program} --ai-hook")).unwrap();
+        assert!(has_hooks(&hooks));
     }
 }

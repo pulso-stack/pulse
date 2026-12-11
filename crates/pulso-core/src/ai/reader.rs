@@ -138,21 +138,27 @@ impl AiReader {
     /// Codex's latest snapshot, read again when the last read is `codex::READ_EVERY` old.
     /// Nothing is read, and nothing is kept, while the Codex switch is off.
     fn codex_snapshot(&self, now: u64) -> Option<Snapshot> {
-        let mut cache = self.codex.lock().unwrap_or_else(PoisonError::into_inner);
+        let lock = || self.codex.lock().unwrap_or_else(PoisonError::into_inner);
         let home = match (self.switches.codex(), self.codex_home.as_ref()) {
             (true, Some(home)) => home,
             _ => {
-                *cache = None;
+                *lock() = None;
                 return None;
             }
         };
-        let fresh = cache
-            .as_ref()
-            .is_some_and(|(read_at, _)| read_at.elapsed() < codex::READ_EVERY);
-        if !fresh {
-            *cache = Some((Instant::now(), codex::read(home, now)));
+        {
+            let cache = lock();
+            let fresh = cache
+                .as_ref()
+                .is_some_and(|(read_at, _)| read_at.elapsed() < codex::READ_EVERY);
+            if fresh {
+                return cache.as_ref().and_then(|(_, snapshot)| snapshot.clone());
+            }
         }
-        cache.as_ref().and_then(|(_, snapshot)| snapshot.clone())
+        // The logs are read without holding the lock (at most `codex::MAX_TOTAL_BYTES`).
+        let snapshot = codex::read(home, now);
+        *lock() = Some((Instant::now(), snapshot.clone()));
+        snapshot
     }
 
     /// The `ai` section at time `now` (Unix seconds); `None` when nothing is to be shown.

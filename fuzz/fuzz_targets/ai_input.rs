@@ -8,7 +8,7 @@
 use libfuzzer_sys::fuzz_target;
 use pulso_core::ai::claude::{
     Removed, add_hooks, add_statusline, check_fidelity, has_hooks, has_statusline, remove_hooks,
-    remove_statusline,
+    remove_statusline, wrap_problem, wrapped_command,
 };
 use pulso_core::ai::json::{Style, parse_file};
 use pulso_core::ai::state::SessionFile;
@@ -41,6 +41,8 @@ fuzz_target!(|data: &[u8]| {
         assert!(snapshot.has_windows());
     }
     let _ = codex::parse_utc(text);
+    let _ = wrap_problem(text);
+    let _ = wrapped_command(text);
     let Ok(mut doc) = parse_file(text) else {
         return;
     };

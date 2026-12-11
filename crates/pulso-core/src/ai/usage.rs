@@ -42,6 +42,12 @@ pub const MAX_REPORTED_USE: f64 = 150.0;
 /// Two reset times this close are the same window.
 pub const SAME_RESET_SECS: u64 = 60;
 
+/// Stored numbers younger than this are not lowered by a report (see `merge`).
+pub const PROTECT_SECS: u64 = 5 * 60;
+
+/// Re-confirmed numbers get a fresh time at most this often.
+pub const REFRESH_SECS: u64 = 60;
+
 /// One window as reported, with an absolute reset time.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -67,7 +73,7 @@ impl StoredWindow {
         })
     }
 
-    /// Two reports of the same window: reset times within a minute of each other.
+    /// Two reports of the same window: reset times within a minute of each other, or none.
     fn same_window(&self, other: &Self) -> bool {
         match (self.resets_at, other.resets_at) {
             (Some(a), Some(b)) => a.abs_diff(b) <= SAME_RESET_SECS,
@@ -177,27 +183,61 @@ pub fn read(path: &Path) -> Option<Snapshot> {
     Snapshot::from_json(&bytes)
 }
 
-/// One window of a new report merged with what is stored. A window the new report lacks keeps
-/// its stored value (missing is no data, not zero). For the same window (same reset time, give
-/// or take a minute) the higher use wins: an idle session may report numbers from before
-/// another session's work. Of two different windows the one that resets later is the newer.
-fn merge_window(stored: Option<&StoredWindow>, new: Option<&StoredWindow>) -> Option<StoredWindow> {
-    match (stored, new) {
-        (None, new) => new.cloned(),
-        (Some(stored), None) => Some(stored.clone()),
-        (Some(stored), Some(new)) if stored.same_window(new) => Some(StoredWindow {
-            used: stored.used.max(new.used),
-            ..stored.clone()
-        }),
-        (Some(stored), Some(new)) => match new.resets_at > stored.resets_at {
-            true => Some(new.clone()),
-            false => Some(stored.clone()),
-        },
+/// One window of a new report merged with the stored one, `stored_age` seconds old.
+///
+/// - A window the new report lacks keeps its stored value (missing is no data, not zero).
+/// - Without reset times on either side, the new value wins.
+/// - Same window (reset times within a minute): a higher use always wins. A lower use wins only
+///   once the stored numbers are `PROTECT_SECS` old: just after one session reported, another,
+///   idle session may still report the numbers from before that work; a lower use that holds
+///   longer is real (a plan upgrade).
+/// - A window that resets later is newer and wins. One that resets earlier wins only once the
+///   stored numbers are `PROTECT_SECS` old (another account), for the same reason.
+fn merge_window(
+    stored: Option<&StoredWindow>,
+    new: Option<&StoredWindow>,
+    stored_age: u64,
+) -> Option<StoredWindow> {
+    let (stored, new) = match (stored, new) {
+        (None, new) => return new.cloned(),
+        (Some(stored), None) => return Some(stored.clone()),
+        (Some(stored), Some(new)) => (stored, new),
+    };
+    let protected = stored_age < PROTECT_SECS;
+    let take_new = match (stored.resets_at, new.resets_at) {
+        (None, None) => true,
+        (Some(_), Some(_)) if stored.same_window(new) => {
+            if new.used >= stored.used || !protected {
+                // Keep the stored reset time: the same window, give or take a few seconds.
+                return Some(StoredWindow {
+                    resets_at: stored.resets_at,
+                    ..new.clone()
+                });
+            }
+            false
+        }
+        (Some(old), Some(next)) => next > old || !protected,
+        // One report knows the reset time and the other does not: treat as another window.
+        _ => !protected,
+    };
+    match take_new {
+        true => Some(new.clone()),
+        false => Some(stored.clone()),
     }
 }
 
-/// `new` merged with the `stored` snapshot at `now`; `None` when that changes nothing, so the
-/// stored file (and its time) stays as it is.
+/// True when `new` reports exactly what `stored` holds (or does not report that window).
+fn confirms(stored: Option<&StoredWindow>, new: Option<&StoredWindow>) -> bool {
+    match (stored, new) {
+        (_, None) => true,
+        (Some(stored), Some(new)) => stored.used == new.used && stored.same_window(new),
+        (None, Some(_)) => false,
+    }
+}
+
+/// `new` merged with the `stored` snapshot at `now`; `None` when nothing needs to be written.
+/// When Claude Code re-confirms the stored numbers, only their time is refreshed, at most once
+/// every `REFRESH_SECS`, so steady numbers (a user at 100 %) do not age out of the card.
 pub fn merge(stored: Option<&Snapshot>, new: &Snapshot, now: u64) -> Option<Snapshot> {
     let Some(stored) = stored.filter(|stored| stored.tool == new.tool) else {
         return Some(Snapshot {
@@ -205,6 +245,7 @@ pub fn merge(stored: Option<&Snapshot>, new: &Snapshot, now: u64) -> Option<Snap
             ..new.clone()
         });
     };
+    let stored_age = now.saturating_sub(stored.time);
     // A stored window whose reset time has passed is over.
     let current = |window: &Option<StoredWindow>| {
         window
@@ -213,17 +254,24 @@ pub fn merge(stored: Option<&Snapshot>, new: &Snapshot, now: u64) -> Option<Snap
             .cloned()
     };
     let (old_five, old_week) = (current(&stored.five_hour), current(&stored.week));
-    let five_hour = merge_window(old_five.as_ref(), new.five_hour.as_ref());
-    let week = merge_window(old_week.as_ref(), new.week.as_ref());
+    let five_hour = merge_window(old_five.as_ref(), new.five_hour.as_ref(), stored_age);
+    let week = merge_window(old_week.as_ref(), new.week.as_ref(), stored_age);
     let model = new.model.clone().or_else(|| stored.model.clone());
     let unchanged = five_hour == stored.five_hour && week == stored.week && model == stored.model;
-    (!unchanged).then_some(Snapshot {
+    let merged = Snapshot {
         tool: new.tool,
         time: now,
         model,
         five_hour,
         week,
-    })
+    };
+    if !unchanged {
+        return Some(merged);
+    }
+    let reconfirmed = new.has_windows()
+        && confirms(stored.five_hour.as_ref(), new.five_hour.as_ref())
+        && confirms(stored.week.as_ref(), new.week.as_ref());
+    (reconfirmed && stored_age >= REFRESH_SECS).then_some(merged)
 }
 
 /// Stores `snapshot` as the Claude Code numbers in `dir` at `now`, merged with the stored ones
@@ -346,8 +394,8 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         assert!(write_claude(&dir, &snapshot(9), 9).unwrap());
         assert!(
-            !write_claude(&dir, &snapshot(9), 70).unwrap(),
-            "unchanged: not written"
+            !write_claude(&dir, &snapshot(9), 50).unwrap(),
+            "re-confirmed within a minute: not written"
         );
         assert_eq!(read(&dir.join(CLAUDE_USAGE_FILE)), Some(snapshot(9)));
         assert_eq!(read(&dir.join("missing.json")), None);
@@ -357,30 +405,84 @@ mod tests {
     #[test]
     fn an_idle_session_does_not_lower_fresh_numbers() {
         let stored = snapshot(1_000);
-        // Same windows (reset times within a minute), lower use: nothing changes.
-        let mut idle = snapshot(2_000);
+        let soon = 1_000 + PROTECT_SECS - 1;
+        // Same windows (reset times within a minute), lower use, shortly after: kept.
+        let mut idle = snapshot(soon);
         idle.five_hour = window(5.0, FIVE_HOURS_SECS, Some(1_000 + 3600 + 30));
         idle.week = window(41.0, WEEK_SECS, Some(1_000 + 86_400));
-        assert_eq!(merge(Some(&stored), &idle, 2_000), None);
-        // Higher use of the same window wins, with the new time.
+        assert_eq!(merge(Some(&stored), &idle, soon), None);
+        // Higher use of the same window wins at once, with the new time.
         let mut busy = idle.clone();
         busy.five_hour = window(30.0, FIVE_HOURS_SECS, Some(1_000 + 3600));
-        let merged = merge(Some(&stored), &busy, 2_000).unwrap();
-        assert_eq!(merged.time, 2_000);
+        let merged = merge(Some(&stored), &busy, soon).unwrap();
+        assert_eq!(merged.time, soon);
         assert_eq!(merged.five_hour.unwrap().used, 30.0);
         // A newer window (later reset) replaces the stored one even with a lower use.
         let mut next = snapshot(9_000);
         next.five_hour = window(2.0, FIVE_HOURS_SECS, Some(9_000 + 3600));
         next.week = None;
-        let merged = merge(Some(&stored), &next, 9_000).unwrap();
+        let merged = merge(Some(&stored), &next, 1_100).unwrap();
         assert_eq!(merged.five_hour.unwrap().used, 2.0);
         assert_eq!(
             merged.week, stored.week,
             "a window the report lacks is kept"
         );
-        // An older window from a stale session does not replace a newer one.
+        // An older window from a stale session does not replace a newer one shortly after.
         let mut stale = snapshot(500);
-        stale.five_hour = window(90.0, FIVE_HOURS_SECS, Some(100));
-        assert_eq!(merge(Some(&stored), &stale, 2_000), None);
+        stale.five_hour = window(90.0, FIVE_HOURS_SECS, Some(100 + 4_000));
+        assert_eq!(merge(Some(&stored), &stale, soon), None);
+    }
+
+    #[test]
+    fn a_plan_upgrade_lowers_the_use_once_it_holds() {
+        let stored = snapshot(1_000);
+        let mut upgraded = snapshot(0);
+        upgraded.five_hour = window(8.0, FIVE_HOURS_SECS, Some(1_000 + 3600));
+        upgraded.week = window(12.0, WEEK_SECS, Some(1_000 + 86_400));
+        let later = 1_000 + PROTECT_SECS;
+        let merged = merge(Some(&stored), &upgraded, later).unwrap();
+        assert_eq!(merged.five_hour.unwrap().used, 8.0);
+        assert_eq!(merged.week.unwrap().used, 12.0);
+    }
+
+    #[test]
+    fn another_account_with_an_earlier_reset_is_taken_once_it_holds() {
+        let stored = snapshot(1_000);
+        let mut other = snapshot(0);
+        other.five_hour = window(70.0, FIVE_HOURS_SECS, Some(1_000 + 600));
+        other.week = window(5.0, WEEK_SECS, Some(1_000 + 3_600));
+        assert_eq!(
+            merge(Some(&stored), &other, 1_000 + 60),
+            None,
+            "fresh: protected"
+        );
+        let merged = merge(Some(&stored), &other, 1_000 + PROTECT_SECS).unwrap();
+        assert_eq!(merged.five_hour.unwrap().resets_at, Some(1_600));
+        assert_eq!(merged.week.unwrap().used, 5.0);
+    }
+
+    #[test]
+    fn without_reset_times_the_new_value_wins() {
+        let mut stored = snapshot(1_000);
+        stored.five_hour = window(50.0, FIVE_HOURS_SECS, None);
+        stored.week = None;
+        let mut lower = stored.clone();
+        lower.five_hour = window(10.0, FIVE_HOURS_SECS, None);
+        let merged = merge(Some(&stored), &lower, 1_010).unwrap();
+        assert_eq!(merged.five_hour.unwrap().used, 10.0);
+    }
+
+    #[test]
+    fn steady_numbers_get_a_fresh_time_once_a_minute() {
+        let stored = snapshot(1_000);
+        let same = snapshot(1_000);
+        assert_eq!(merge(Some(&stored), &same, 1_000 + REFRESH_SECS - 1), None);
+        let refreshed = merge(Some(&stored), &same, 1_000 + REFRESH_SECS).unwrap();
+        assert_eq!(refreshed.time, 1_000 + REFRESH_SECS);
+        assert_eq!(refreshed.five_hour, stored.five_hour);
+        // A report that does not confirm the numbers (lower, protected) does not refresh them.
+        let mut lower = snapshot(1_000);
+        lower.five_hour = window(1.0, FIVE_HOURS_SECS, Some(1_000 + 3600));
+        assert_eq!(merge(Some(&stored), &lower, 1_000 + REFRESH_SECS), None);
     }
 }

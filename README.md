@@ -234,6 +234,12 @@ Both are off until you turn them on in the Pulso window.
   now; a copy of your previous status line (`claude-statusline.previous.json` in Pulso's data
   folder) is used only if the wrapper was edited by hand. A wrapper edited by hand is never
   rewritten: without the copy, Pulso refuses and says why.
+  Pulso does not wrap a command that would break inside the wrapper: one that ends with `|`,
+  `&&` or `||`, or holds a heredoc (`<<`). It checks this by reading the text, since it starts
+  no process (no `bash -n`). When several Claude Code sessions report, a lower use of the same
+  window replaces stored numbers only once those are 5 minutes old, so an idle session cannot
+  undo another session's numbers while a plan upgrade or another account still shows within
+  minutes; numbers that Claude Code keeps confirming stay fresh on the card.
 - **Codex CLI:** **AI coding tools > Show Codex's usage limits > Turn on** lets Pulso read the
   newest `token_count` event of the last 24 hours from Codex's own logs (`~/.codex/sessions`, or
   `CODEX_HOME`), at most every 15 seconds and only the end of the newest files. Nothing under
