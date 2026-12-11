@@ -76,6 +76,9 @@ pub fn show_now(app: &AppHandle) -> Result<(), String> {
         log::info!("lifecycle: window shown");
         return Ok(());
     }
+    log::info!("lifecycle: creating the window");
+    #[cfg(feature = "ci-hooks")]
+    ci_hold_event_loop(app);
     let built = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
         .title(status::WINDOW_TITLE)
         .inner_size(SIZE.0, SIZE.1)
@@ -112,6 +115,20 @@ pub fn show_now(app: &AppHandle) -> Result<(), String> {
             }
             Err(error.to_string())
         }
+    }
+}
+
+/// `ci-hooks` builds only: `PULSO_CI_HOLD_WINDOW_MS` keeps the event loop busy that long
+/// before the window is built, as a slow WebView2 start does (install test "quit while the
+/// window is being created").
+#[cfg(feature = "ci-hooks")]
+fn ci_hold_event_loop(app: &AppHandle) {
+    let held = std::env::var("PULSO_CI_HOLD_WINDOW_MS")
+        .ok()
+        .and_then(|value| value.parse::<u64>().ok());
+    if let Some(millis) = held {
+        log::info!("ci-hooks: the event loop is held for {millis} ms");
+        let _ = app.run_on_main_thread(move || thread::sleep(Duration::from_millis(millis)));
     }
 }
 

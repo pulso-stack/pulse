@@ -14,11 +14,9 @@ use super::uninstall::{start_detached, sweep_stale_temp_copies};
 use super::{dialog, migrate, paths, quit, registry, shortcuts};
 use crate::error::InstallError;
 use crate::fsutil::{self, Entry};
+use crate::quit_channel::QUIT_WAIT;
 use crate::trace;
 use crate::{InstallOptions, InstallOutcome};
-
-/// How long the installer waits for a running Pulso to quit before replacing it.
-const QUIT_WAIT: Duration = Duration::from_secs(15);
 
 /// Installs (or upgrades, or starts the installed copy).
 pub fn install(options: InstallOptions) -> Result<InstallOutcome, InstallError> {

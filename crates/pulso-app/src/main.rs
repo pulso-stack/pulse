@@ -101,6 +101,7 @@ mod desktop {
     use pulso_core::logging;
     use pulso_core::paths::{self, AppPaths};
     use pulso_core::status::status_channel;
+    use pulso_install::quit_channel::QUIT_WAIT;
     use pulso_install::{InstallError, InstallOptions, InstallOutcome, UninstallStage};
 
     use crate::app;
@@ -108,9 +109,6 @@ mod desktop {
     use crate::mode::{Overrides, Start};
     use crate::phone_loop::{AdbPhoneLoop, PhoneSettings, Places, PollSource};
     use crate::selftest;
-
-    /// How long `--quit` waits for the running Pulso (plan 3.2).
-    const QUIT_WAIT: Duration = Duration::from_secs(15);
 
     fn arguments() -> Option<Vec<String>> {
         std::env::args_os()
