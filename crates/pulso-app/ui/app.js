@@ -174,24 +174,33 @@
     return document.querySelector('#ai-tools button[data-action="' + action + '"]');
   }
 
-  // One Claude Code entry (the hook or the status line).
-  function renderClaudeEntry(ai, setup, stateId, prefix) {
+  // One Claude Code entry (the hook or the status line). `entries` is what Claude Code's
+  // settings hold ('off', 'on' or 'outdated'); `on` is Pulso's own switch. They differ after a
+  // failed "Turn off": the switch is off, the entries stay, and the window offers to remove them.
+  function renderClaudeEntry(ai, entries, on, stateId, prefix) {
     var key = 'ai.notFound';
     if (ai.found) {
-      key = { on: 'ai.on', outdated: 'ai.outdated' }[setup] || 'ai.off';
-      if (!ai.shellOk && setup === 'off') { key = 'ai.noGitBash'; }
+      if (entries === 'outdated') { key = 'ai.outdated'; }
+      else if (entries === 'on') { key = on ? 'ai.on' : 'ai.leftover'; }
+      else { key = 'ai.off'; }
     }
     setText(byId(stateId), t(key));
-    var on = aiButton(prefix + '_on');
-    var off = aiButton(prefix + '_off');
-    setText(on, t(setup === 'outdated' ? 'ai.update' : 'ai.turnOn'));
-    on.hidden = !ai.found || !ai.shellOk || setup === 'on';
-    off.hidden = setup === 'off';
+    var onButton = aiButton(prefix + '_on');
+    var offButton = aiButton(prefix + '_off');
+    setText(onButton, t(entries === 'outdated' ? 'ai.update' : 'ai.turnOn'));
+    // "Update" stays visible whenever the text asks for it (without Git Bash it explains why
+    // it cannot); "Allow and turn on" needs Git Bash.
+    var complete = entries === 'on' && on;
+    onButton.hidden = !ai.found || complete || (entries !== 'outdated' && !ai.shellOk);
+    var hasEntries = entries !== 'off';
+    setText(offButton, t(hasEntries && !on ? 'ai.remove' : 'ai.turnOff'));
+    offButton.hidden = !hasEntries && !on;
   }
 
   function renderAi(ai) {
-    renderClaudeEntry(ai, ai.waiting, 'ai-state', 'ai_waiting');
-    renderClaudeEntry(ai, ai.usage, 'ai-usage-state', 'ai_usage');
+    renderClaudeEntry(ai, ai.waiting, ai.waitingOn, 'ai-state', 'ai_waiting');
+    renderClaudeEntry(ai, ai.usage, ai.usageOn, 'ai-usage-state', 'ai_usage');
+    byId('ai-shell').hidden = !ai.found || ai.shellOk;
     setText(byId('ai-codex-state'), t(ai.codex ? 'ai.on' : 'ai.off'));
     aiButton('ai_codex_on').hidden = ai.codex;
     aiButton('ai_codex_off').hidden = !ai.codex;

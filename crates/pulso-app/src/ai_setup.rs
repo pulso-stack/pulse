@@ -34,10 +34,16 @@ pub struct AiView {
     pub found: bool,
     /// Claude Code would run Pulso's commands with bash (false: Windows without Git Bash).
     pub shell_ok: bool,
-    /// "Show when Claude Code is waiting for you": `off`, `on` or `outdated` (update needed).
+    /// Pulso's hook entries in Claude Code's settings: `off` (none), `on` or `outdated`
+    /// (older or for another copy of Pulso: update needed).
     pub waiting: Setup,
-    /// "Show Claude Code's usage limits": `off`, `on` or `outdated`.
+    /// Pulso's own switch for "Show when Claude Code is waiting for you". It can differ from the
+    /// entries: after a failed "Turn off" the switch is off and the entries are still there.
+    pub waiting_on: bool,
+    /// Pulso's status line entry in Claude Code's settings: `off`, `on` or `outdated`.
     pub usage: Setup,
+    /// Pulso's own switch for "Show Claude Code's usage limits".
+    pub usage_on: bool,
     /// "Show Codex's usage limits" is on.
     pub codex: bool,
     /// Why the settings could not be read or changed, in one sentence.
@@ -93,14 +99,6 @@ fn file_key(dir: &Path) -> Option<(SystemTime, u64)> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
-/// Entries in Claude Code's settings without Pulso's own switch do nothing: shown as off.
-fn shown(switched_on: bool, setup: Setup) -> Setup {
-    match switched_on {
-        true => setup,
-        false => Setup::Off,
-    }
-}
-
 /// The section's state: Claude Code's settings as they are now, Pulso's own switches, and the
 /// error of the last action.
 pub fn view(core: &AppCore) -> AiView {
@@ -136,8 +134,10 @@ pub fn view(core: &AppCore) -> AiView {
         Ok(status) => AiView {
             found: status.found,
             shell_ok: cached.shell.is_supported(),
-            waiting: shown(panel.switches.waiting(), status.waiting),
-            usage: shown(panel.switches.usage(), status.usage),
+            waiting: status.waiting,
+            waiting_on: panel.switches.waiting(),
+            usage: status.usage,
+            usage_on: panel.switches.usage(),
             codex,
             problem,
         },
@@ -145,7 +145,9 @@ pub fn view(core: &AppCore) -> AiView {
             found: dir.is_dir(),
             shell_ok: cached.shell.is_supported(),
             waiting: Setup::Off,
+            waiting_on: panel.switches.waiting(),
             usage: Setup::Off,
+            usage_on: panel.switches.usage(),
             codex,
             problem: problem.or_else(|| Some(error.clone())),
         },
@@ -183,6 +185,8 @@ fn remove_entry(
 /// "Allow and turn on" (or "Update") the waiting status: writes Pulso's hook, then turns
 /// Pulso's own switch on.
 pub fn waiting_on(core: &AppCore) {
+    // A state a running session wrote after the last "Turn off" must not come back.
+    state::remove_all(&core.paths.ai_dir());
     if write_entry(core, "the hook on", claude::turn_on_waiting) {
         core.update_config(|config| config.ai_waiting = true);
         core.ai.switches.set_waiting(true);

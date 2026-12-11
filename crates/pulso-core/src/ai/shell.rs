@@ -14,8 +14,9 @@
 //! with no flag, which opens the app.
 //!
 //! Claude Code finds Git Bash through `CLAUDE_CODE_GIT_BASH_PATH` (a file named `bash.exe`,
-//! `sh.exe`, `bash` or `sh`), or from the Git for Windows installation; [`find_git_bash`] looks
-//! in the same places.
+//! `sh.exe`, `bash` or `sh`), or in Git for Windows' install folders and beside the first
+//! `git.exe` on `PATH`; [`find_git_bash`] follows the same rules. Pulso sees only its own
+//! environment: a `CLAUDE_CODE_GIT_BASH_PATH` set in a terminal profile does not reach it.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -59,10 +60,11 @@ fn bash_of_root(root: &Path) -> Option<PathBuf> {
     is_file(&bash).then_some(bash)
 }
 
-/// Finds Git Bash with `var` as the environment: `CLAUDE_CODE_GIT_BASH_PATH`, then the Git for
-/// Windows installation of a `git.exe` on `PATH` (`<root>\cmd`, `<root>\bin` or
-/// `<root>\mingw64\bin`), then the usual install folders. A `bash.exe` found on `PATH` alone is
-/// not used: on Windows it is often WSL's, which Claude Code does not use.
+/// Finds Git Bash with `var` as the environment, by the same rules as Claude Code:
+/// `CLAUDE_CODE_GIT_BASH_PATH` (a file named `bash.exe`, `sh.exe`, `bash` or `sh`), then
+/// `Git\bin\bash.exe` under `%ProgramFiles%` and `%ProgramFiles(x86)%`, then, for the first
+/// `git.exe` on `PATH` only, `<git.exe>\..\..\bin\bash.exe`. A `bash.exe` found on `PATH` is
+/// not used: on Windows it is often WSL's.
 pub fn find_git_bash(var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
     if let Some(path) = var("CLAUDE_CODE_GIT_BASH_PATH").map(PathBuf::from) {
         let name = path
@@ -75,25 +77,15 @@ pub fn find_git_bash(var: &dyn Fn(&str) -> Option<OsString>) -> Option<PathBuf> 
             return Some(path);
         }
     }
-    if let Some(path) = var("PATH") {
-        for dir in std::env::split_paths(&path) {
-            if !is_file(&dir.join("git.exe")) {
-                continue;
-            }
-            let roots = [dir.parent(), dir.parent().and_then(Path::parent)];
-            if let Some(bash) = roots.into_iter().flatten().find_map(bash_of_root) {
-                return Some(bash);
-            }
+    for folder in ["ProgramFiles", "ProgramFiles(x86)"] {
+        let installed = var(folder).map(|dir| PathBuf::from(dir).join("Git"));
+        if let Some(bash) = installed.and_then(|root| bash_of_root(&root)) {
+            return Some(bash);
         }
     }
-    let program_folders = ["ProgramW6432", "ProgramFiles", "ProgramFiles(x86)"];
-    let installed = program_folders
-        .iter()
-        .filter_map(|name| var(name).map(|dir| PathBuf::from(dir).join("Git")));
-    let per_user = var("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Programs").join("Git"));
-    installed
-        .chain(per_user)
-        .find_map(|root| bash_of_root(&root))
+    let path = var("PATH")?;
+    let git_dir = std::env::split_paths(&path).find(|dir| is_file(&dir.join("git.exe")))?;
+    git_dir.parent().and_then(bash_of_root)
 }
 
 #[cfg(test)]
@@ -128,73 +120,70 @@ mod tests {
         let dir = scratch_dir("variable");
         let bash = dir.join("custom").join("bash.exe");
         touch(&bash);
-        let found = find(&[("CLAUDE_CODE_GIT_BASH_PATH", bash.clone().into_os_string())]);
+        touch(&dir.join("Git/bin/bash.exe"));
+        let found = find(&[
+            ("CLAUDE_CODE_GIT_BASH_PATH", bash.clone().into_os_string()),
+            ("ProgramFiles", dir.clone().into_os_string()),
+        ]);
         assert_eq!(found, Some(bash));
+        let other = dir.join("custom").join("zsh.exe");
+        touch(&other);
+        assert_eq!(
+            find(&[("CLAUDE_CODE_GIT_BASH_PATH", other.into_os_string())]),
+            None
+        );
         let missing = dir.join("nothing.exe").into_os_string();
         assert_eq!(find(&[("CLAUDE_CODE_GIT_BASH_PATH", missing)]), None);
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn git_on_the_path_leads_to_its_bash() {
-        let dir = scratch_dir("path");
-        let root = dir.join("Git");
-        let git = root.join("cmd/git.exe");
-        touch(&git);
-        touch(&root.join("bin").join("bash.exe"));
-        let wsl = dir.join("System32");
-        touch(&wsl.join("bash.exe"));
-        let path = std::env::join_paths([wsl.as_path(), git.parent().unwrap()]).unwrap();
-        assert_eq!(
-            find(&[("PATH", path)]),
-            Some(root.join("bin").join("bash.exe"))
-        );
-        let mingw = dir.join("Portable");
-        touch(&mingw.join("mingw64").join("bin").join("git.exe"));
-        touch(&mingw.join("bin").join("bash.exe"));
-        let path = std::env::join_paths([mingw.join("mingw64").join("bin")]).unwrap();
-        assert_eq!(
-            find(&[("PATH", path)]),
-            Some(mingw.join("bin").join("bash.exe"))
-        );
+    fn program_files_come_before_the_path() {
+        let dir = scratch_dir("folders");
+        let x86 = dir.join("x86");
+        touch(&x86.join("Git/bin/bash.exe"));
+        let portable = dir.join("Portable");
+        touch(&portable.join("cmd/git.exe"));
+        touch(&portable.join("bin/bash.exe"));
+        let path = portable.join("cmd/").into_os_string();
+        let found = find(&[
+            ("ProgramFiles", dir.join("none").into_os_string()),
+            ("ProgramFiles(x86)", x86.clone().into_os_string()),
+            ("PATH", path),
+        ]);
+        assert_eq!(found, Some(x86.join("Git").join("bin").join("bash.exe")));
         let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
-    fn the_usual_folders_are_tried_and_wsl_bash_is_not_git_bash() {
-        let dir = scratch_dir("folders");
-        assert_eq!(
-            find(&[("ProgramFiles", dir.clone().into_os_string())]),
-            None
-        );
+    fn only_the_first_git_on_the_path_counts() {
+        let dir = scratch_dir("path");
+        let root = dir.join("Git");
+        touch(&root.join("cmd/git.exe"));
+        touch(&root.join("bin/bash.exe"));
         let wsl = dir.join("System32");
         touch(&wsl.join("bash.exe"));
+        let path = std::env::join_paths([wsl.as_path(), &root.join("cmd/")]).unwrap();
+        assert_eq!(
+            find(&[("PATH", path)]),
+            Some(root.join("bin").join("bash.exe"))
+        );
+        // A first git without a bash beside it ends the search: later ones are not tried.
+        let lonely = dir.join("Lonely");
+        touch(&lonely.join("cmd/git.exe"));
+        let path = std::env::join_paths([&lonely.join("cmd/"), &root.join("cmd/")]).unwrap();
+        assert_eq!(find(&[("PATH", path)]), None);
+        // No grandparent root (a git.exe in mingw64\bin is not followed up two levels).
+        let mingw = dir.join("Mingw");
+        touch(&mingw.join("mingw64/bin/git.exe"));
+        touch(&mingw.join("bin/bash.exe"));
+        let path = mingw.join("mingw64").join("bin").into_os_string();
+        assert_eq!(find(&[("PATH", path)]), None);
+        // WSL's bash alone is not Git Bash, and a per-user guess is not made.
         assert_eq!(find(&[("PATH", wsl.into_os_string())]), None);
         let local = dir.join("Local");
-        touch(
-            &local
-                .join("Programs")
-                .join("Git")
-                .join("bin")
-                .join("bash.exe"),
-        );
-        let found = find(&[
-            ("ProgramFiles", dir.clone().into_os_string()),
-            ("LOCALAPPDATA", local.clone().into_os_string()),
-        ]);
-        assert_eq!(
-            found,
-            Some(
-                local
-                    .join("Programs")
-                    .join("Git")
-                    .join("bin")
-                    .join("bash.exe")
-            )
-        );
-        touch(&dir.join("Git").join("bin").join("bash.exe"));
-        let found = find(&[("ProgramFiles", dir.clone().into_os_string())]);
-        assert_eq!(found, Some(dir.join("Git").join("bin").join("bash.exe")));
+        touch(&local.join("Programs/Git/bin/bash.exe"));
+        assert_eq!(find(&[("LOCALAPPDATA", local.into_os_string())]), None);
         let _ = fs::remove_dir_all(&dir);
     }
 

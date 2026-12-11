@@ -623,9 +623,14 @@ pub const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "ai.noGitBash",
-        "Git for Windows is not installed on this PC, so Claude Code would not run Pulso's entries with Git Bash, the only shell they are written for. Install Git for Windows to use this.",
+        "Pulso did not find Git Bash on this PC, so Claude Code would not run Pulso's entries with Git Bash, the only shell they are written for. Install Git for Windows to use this. If Git Bash is elsewhere, set CLAUDE_CODE_GIT_BASH_PATH in your Windows user environment variables (a terminal profile is not enough) and restart Pulso.",
     ),
     ("ai.update", "Update"),
+    (
+        "ai.leftover",
+        "Off, but Pulso's entries are still in Claude Code's settings. Remove them, or turn this on again.",
+    ),
+    ("ai.remove", "Remove entries"),
     ("ai.notFound", "Claude Code was not found on this PC."),
     ("ai.turnOn", "Allow and turn on"),
     ("ai.turnOff", "Turn off"),

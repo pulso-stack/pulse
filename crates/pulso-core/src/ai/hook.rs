@@ -12,7 +12,7 @@
 //! | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure` | `working` |
 //! | `Notification` `permission_prompt`, `idle_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input` | `waiting` |
 //! | `Notification` `elicitation_complete`, `elicitation_response` | `working` |
-//! | `Stop`, `Interrupt` (Esc) | `done` |
+//! | `Stop`, `Interrupt` (Esc), `PostToolUseFailure` with `is_interrupt` | `done` |
 //! | `SessionEnd` | file removed |
 //!
 //! `PostToolUse` and `PostToolUseFailure` bring a session back from `waiting` once the tool the
@@ -61,6 +61,7 @@ struct Input {
     notification_type: Option<String>,
     source: Option<String>,
     agent_id: Option<serde::de::IgnoredAny>,
+    is_interrupt: Option<serde_json::Value>,
 }
 
 /// What an event does to the session's state file.
@@ -115,6 +116,17 @@ fn event_of(input: Input) -> Option<Event> {
         input.notification_type.as_deref(),
         input.source.as_deref(),
     );
+    // A tool cut short by Esc: the turn is over, as with `Interrupt`. Treating it as "a tool
+    // finished" could leave the session shown as working, whichever hook process writes last.
+    let interrupted = input
+        .is_interrupt
+        .as_ref()
+        .and_then(serde_json::Value::as_bool)
+        == Some(true);
+    let effect = match (event.as_str(), interrupted) {
+        ("PostToolUseFailure", true) => Effect::Enter(AiState::Done),
+        _ => effect,
+    };
     Some(Event {
         session,
         effect,
@@ -419,6 +431,24 @@ mod tests {
         record(input("Notification", waiting).as_bytes(), &dir, 16);
         record(input("Notification", answered).as_bytes(), &dir, 17);
         assert_eq!(current(&dir).unwrap().state, AiState::Working);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn an_interrupted_tool_ends_the_turn() {
+        let interrupted = r#","tool_name":"Bash","error":"cancelled","is_interrupt":true"#;
+        assert_eq!(
+            effect("PostToolUseFailure", interrupted),
+            Effect::Enter(AiState::Done)
+        );
+        let failed = r#","tool_name":"Bash","error":"exit 1","is_interrupt":false"#;
+        assert_eq!(effect("PostToolUseFailure", failed), Effect::ToolDone);
+        let odd = r#","is_interrupt":"yes""#;
+        assert_eq!(effect("PostToolUseFailure", odd), Effect::ToolDone);
+        let dir = scratch_dir("interrupt");
+        record(input("UserPromptSubmit", "").as_bytes(), &dir, 1);
+        record(input("PostToolUseFailure", interrupted).as_bytes(), &dir, 2);
+        assert_eq!(current(&dir).unwrap().state, AiState::Done);
         let _ = fs::remove_dir_all(&dir);
     }
 }
