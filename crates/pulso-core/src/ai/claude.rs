@@ -132,7 +132,7 @@ impl fmt::Display for SettingsError {
             ),
             Self::NoGitBash => write!(
                 f,
-                "Git for Windows is not installed, so Claude Code would not run Pulso's commands with Git Bash, the only shell they are written for. Install Git for Windows, then try again"
+                "Pulso did not find Git Bash, so Claude Code would not run Pulso's commands with Git Bash, the only shell they are written for. Install Git for Windows, then try again. If Git Bash is in an unusual place, set CLAUDE_CODE_GIT_BASH_PATH in your Windows user environment variables and restart Pulso: a value set only in a terminal profile is not visible to Pulso"
             ),
         }
     }
@@ -530,23 +530,53 @@ fn write_target(path: &Path) -> Result<PathBuf, SettingsError> {
     }
 }
 
-/// Keeps `previous` in `folder`: as the latest backup, and as the first original if there is
-/// none yet.
-fn keep_backups(folder: &Path, previous: &str) -> io::Result<()> {
-    fs::create_dir_all(folder)?;
-    let original = fs::File::options()
-        .write(true)
-        .create_new(true)
-        .open(folder.join(ORIGINAL_FILE));
-    match original {
-        Ok(mut file) => {
-            file.write_all(previous.as_bytes())?;
-            file.sync_all()?;
-        }
-        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-        Err(error) => return Err(error),
+/// Marker in Pulso's data folder: the settings file did not exist before Pulso's first change
+/// (so there is no `claude-settings.orig.json` to keep).
+pub const ORIGINAL_ABSENT_FILE: &str = "claude-settings.orig.absent";
+
+/// Writes `bytes` to `path` only if `path` does not exist yet, without ever leaving half a
+/// file: a temporary file is written and flushed, then linked to `path`, which fails if
+/// `path` appeared meanwhile. Where hard links are not available the temporary file is renamed.
+fn write_once(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if path.exists() {
+        return Ok(());
     }
-    atomic::write_atomically(&folder.join(BACKUP_FILE), previous.as_bytes(), None)
+    let temporary = atomic::temporary_path(path);
+    let written = fs::File::create(&temporary).and_then(|mut file| {
+        file.write_all(bytes)?;
+        file.sync_all()
+    });
+    let placed = written.and_then(|()| match fs::hard_link(&temporary, path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
+        Err(_) if !path.exists() => fs::rename(&temporary, path),
+        Err(_) => Ok(()),
+    });
+    let _ = fs::remove_file(&temporary);
+    placed
+}
+
+/// Keeps the text of the settings file before Pulso's change in `folder`: as the latest backup,
+/// and as the first original if there is none yet. When the file did not exist (`None`), that
+/// is recorded instead, so a later copy that already holds Pulso's entries is never taken for
+/// the original.
+fn keep_backups(folder: &Path, previous: Option<&str>) -> io::Result<()> {
+    fs::create_dir_all(folder)?;
+    let first_known =
+        folder.join(ORIGINAL_FILE).exists() || folder.join(ORIGINAL_ABSENT_FILE).exists();
+    match previous {
+        Some(text) => {
+            if !first_known {
+                write_once(&folder.join(ORIGINAL_FILE), text.as_bytes())?;
+            }
+            atomic::write_atomically(&folder.join(BACKUP_FILE), text.as_bytes(), None)
+        }
+        None if first_known => Ok(()),
+        None => write_once(
+            &folder.join(ORIGINAL_ABSENT_FILE),
+            b"settings.json did not exist before Pulso's first change\n",
+        ),
+    }
 }
 
 /// Applies `change` to the settings file at `path` and saves it when `change` reports a
@@ -574,8 +604,8 @@ pub fn edit(
         let text = style
             .write(&doc)
             .map_err(|error| SettingsError::Parse(error.to_string()))?;
-        if let (Some(folder), Some(previous)) = (backup, &original) {
-            keep_backups(folder, previous).map_err(SettingsError::Write)?;
+        if let Some(folder) = backup {
+            keep_backups(folder, original.as_deref()).map_err(SettingsError::Write)?;
         }
         if read_text(&target)? != original {
             continue;
@@ -616,26 +646,47 @@ pub fn status(dir: &Path, exe: Option<&Path>) -> Result<Status, SettingsError> {
     })
 }
 
-fn read_created(data: &Path) -> Option<Vec<String>> {
-    let text = fs::read_to_string(data.join(CREATED_FILE)).ok()?;
-    serde_json::from_str(&text).ok()
+/// The record of the containers Pulso created, for one settings file.
+#[derive(Debug, Serialize, serde::Deserialize)]
+struct CreatedRecord {
+    settings: String,
+    created: Vec<String>,
 }
 
-fn save_created(data: &Path, created: &[String]) -> Result<(), SettingsError> {
-    let mut all = read_created(data).unwrap_or_default();
-    for path in created {
-        if !all.contains(path) {
-            all.push(path.clone());
+/// The containers Pulso created in the settings file at `settings`; `None` without a record,
+/// or when the record is about another file (`CLAUDE_CONFIG_DIR` changed).
+fn read_created(data: &Path, settings: &Path) -> Option<Vec<String>> {
+    let text = fs::read_to_string(data.join(CREATED_FILE)).ok()?;
+    let record: CreatedRecord = serde_json::from_str(&text).ok()?;
+    (record.settings == settings.to_string_lossy()).then_some(record.created)
+}
+
+fn save_created(data: &Path, settings: &Path, created: &[String]) -> io::Result<()> {
+    let record = CreatedRecord {
+        settings: settings.to_string_lossy().into_owned(),
+        created: created.to_vec(),
+    };
+    let text = serde_json::to_vec(&record).map_err(io::Error::other)?;
+    fs::create_dir_all(data)?;
+    atomic::write_atomically(&data.join(CREATED_FILE), &text, None)
+}
+
+/// True when the container `path` (`hooks` or `hooks.<Event>`) holds a Pulso hook handler.
+fn holds_pulso(doc: &Json, path: &str) -> bool {
+    match path.strip_prefix("hooks.") {
+        None => path == "hooks" && has_hooks(doc),
+        Some(event) => {
+            let groups = doc.get("hooks").and_then(|hooks| hooks.get(event));
+            let groups = groups.and_then(Json::as_array);
+            groups.is_some_and(|groups| groups.iter().any(group_has_pulso))
         }
     }
-    let text = serde_json::to_vec(&all).map_err(|error| SettingsError::Parse(error.to_string()))?;
-    let saved = fs::create_dir_all(data)
-        .and_then(|()| atomic::write_atomically(&data.join(CREATED_FILE), &text, None));
-    saved.map_err(SettingsError::Write)
 }
 
 /// "Turn on": adds the hook that runs `exe --ai-hook`, or updates Pulso's entries. `data` is
 /// Pulso's data folder (backups, the record of what Pulso created). True when the file changed.
+/// Once the settings are written, a failure to save the record only costs the user's empty
+/// containers at "Turn off" (they are removed as if Pulso had made them), so it is not an error.
 pub fn turn_on_waiting(
     dir: &Path,
     exe: &Path,
@@ -647,22 +698,45 @@ pub fn turn_on_waiting(
     }
     let command = hook_command(exe)?;
     let path = dir.join(SETTINGS_FILE);
+    let earlier = read_created(data, &path).unwrap_or_default();
     let mut created = Vec::new();
     let changed = edit(&path, Some(data), |doc| {
         let added = add_hooks(doc, &command)?;
-        created = added.created;
+        // Recorded containers that no longer hold a Pulso entry are the user's now.
+        let mut all: Vec<String> = earlier
+            .iter()
+            .filter(|container| holds_pulso(doc, container))
+            .cloned()
+            .collect();
+        for container in added.created {
+            if !all.contains(&container) {
+                all.push(container);
+            }
+        }
+        created = all;
         Ok(added.changed)
     })?;
-    if changed {
-        save_created(data, &created)?;
+    if changed && let Err(error) = save_created(data, &path, &created) {
+        log::warn!("the record of Pulso's containers could not be saved: {error}");
     }
     Ok(changed)
 }
 
-/// "Turn off": removes Pulso's hook entries only. True when the file changed.
+/// "Turn off": removes Pulso's hook entries only. True when the file changed. A file without
+/// any Pulso entry is not touched at all (and not checked further), so the uninstaller never
+/// reports a settings file of someone who did not use this.
 pub fn turn_off_waiting(dir: &Path, data: &Path) -> Result<bool, SettingsError> {
     let path = dir.join(SETTINGS_FILE);
-    let created = read_created(data);
+    let unused = match read_text(&path)? {
+        None => true,
+        Some(text) if !text.contains(HOOK_FLAG) => true,
+        Some(text) => !has_hooks(&parse(&text)?),
+    };
+    if unused {
+        let _ = fs::remove_file(data.join(CREATED_FILE));
+        return Ok(false);
+    }
+    let created = read_created(data, &path);
     let changed = edit(&path, Some(data), |doc| {
         Ok(remove_hooks(doc, created.as_deref()))
     })?;
@@ -1340,6 +1414,72 @@ mod setup_tests {
                 .file_type()
                 .is_symlink()
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn turn_off_leaves_files_without_pulso_entries_alone() {
+        let dir = scratch_dir("unused");
+        let path = dir.join(SETTINGS_FILE);
+        for text in [
+            "{\"cleanupPeriodDays\": 1e3}",
+            "{\"a\": 1, \"a\": 2}",
+            "{\"hooks\": {\"Stop\": []}}",
+        ] {
+            fs::write(&path, text).unwrap();
+            assert!(
+                !turn_off_waiting(&dir, &dir.join("data")).unwrap(),
+                "{text}"
+            );
+            assert!(!turn_off_all(&dir, &dir.join("data")).unwrap(), "{text}");
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        // Not JSON at all, but no Pulso flag in it either.
+        fs::write(&path, "{ broken").unwrap();
+        assert!(!turn_off_all(&dir, &dir.join("data")).unwrap());
+        // With Pulso's flag in a broken file, Pulso cannot tell: it says so.
+        fs::write(&path, "{ \"x\": \"pulso --ai-hook\", }").unwrap();
+        assert!(turn_off_all(&dir, &dir.join("data")).is_err());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_missing_original_is_recorded_as_absent() {
+        let dir = scratch_dir("absent");
+        let data = dir.join("data");
+        let exe = Path::new("/opt/pulso/pulso");
+        assert!(turn_on_waiting(&dir, exe, &data, &Shell::Posix).unwrap());
+        assert!(data.join(ORIGINAL_ABSENT_FILE).is_file());
+        assert!(turn_off_waiting(&dir, &data).unwrap());
+        assert!(turn_on_waiting(&dir, exe, &data, &Shell::Posix).unwrap());
+        assert!(
+            !data.join(ORIGINAL_FILE).exists(),
+            "a later file that held Pulso's entries is not the original"
+        );
+        let names: Vec<String> = fs::read_dir(&data)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            names.iter().all(|name| !name.contains(".tmp-")),
+            "{names:?}"
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_record_belongs_to_one_settings_file() {
+        let dir = scratch_dir("record");
+        let data = dir.join("data");
+        let exe = Path::new("/opt/pulso/pulso");
+        let other = dir.join("other");
+        fs::create_dir_all(&other).unwrap();
+        fs::write(other.join(SETTINGS_FILE), "{\n  \"hooks\": {}\n}\n").unwrap();
+        turn_on_waiting(&dir, exe, &data, &Shell::Posix).unwrap();
+        // The record names the file it is about: for another file (CLAUDE_CONFIG_DIR changed)
+        // it is ignored.
+        assert!(read_created(&data, &other.join(SETTINGS_FILE)).is_none());
+        assert!(read_created(&data, &dir.join(SETTINGS_FILE)).is_some());
         let _ = fs::remove_dir_all(&dir);
     }
 }

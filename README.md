@@ -176,11 +176,16 @@ Pulso then adds its own hook entries to Claude Code's user settings (`.claude/se
 your user folder, or in `CLAUDE_CONFIG_DIR`), next to yours: `pulso.exe --ai-hook` for
 `SessionStart`, `UserPromptSubmit`, `Notification` (permission prompts, questions, idle at the
 prompt), `PostToolUse`, `PostToolUseFailure`, `Stop`, `Interrupt` and `SessionEnd`. Claude Code
-versions that do not know an event skip that entry and keep the rest.
+versions that do not know an event skip that entry and keep the rest: `Interrupt` needs Claude
+Code 2.1.335 or later, and older versions show a warning such as `Unknown hook event
+"Interrupt" was ignored`, which is harmless (an interrupted tool still ends the turn).
 
 - **Windows needs Git for Windows.** Claude Code runs hooks with Git Bash when Git for Windows
   is installed, and with PowerShell otherwise. Pulso's entries are written for bash, so without
-  Git Bash Pulso does not turn them on and the window says why.
+  Git Bash Pulso does not turn them on and the window says why. Pulso looks for Git Bash where
+  Claude Code does: `CLAUDE_CODE_GIT_BASH_PATH`, then `Gitinash.exe` under Program Files,
+  then beside the first `git.exe` on `PATH`. Set `CLAUDE_CODE_GIT_BASH_PATH` in the Windows user
+  environment variables, not only in a terminal profile, or Pulso does not see it.
 - **What is kept:** for each session, one small file in `%LOCALAPPDATA%\Pulso\ai` with the state
   and when it began. The hook reads only the event name, the session id, the notification type
   and whether the event comes from a subagent; your prompts, Claude's answers, tool input and
@@ -198,7 +203,8 @@ versions that do not know an event skip that entry and keep the rest.
   sessions that are already running may keep calling it), removes the recorded sessions, then
   removes only Pulso's entries; lists that you had before, even empty ones, stay. Uninstalling
   Pulso removes the entries too. If the entries come from an older Pulso or point to another
-  copy of it, the window offers **Update**.
+  copy of it, the window offers **Update**. If removing them fails (a read-only file, for
+  example), the window says why and offers **Remove entries** until they are gone.
 - **Limits:** Claude Code reports a permission prompt after it has waited about 6 seconds, and
   the session shows "working" again once the allowed tool has finished (a subagent's tool does
   not count). A session that ends without Claude Code saying so (a closed terminal) leaves the

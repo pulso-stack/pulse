@@ -29,8 +29,12 @@ pub struct AiView {
     pub found: bool,
     /// Claude Code would run Pulso's commands with bash (false: Windows without Git Bash).
     pub shell_ok: bool,
-    /// "Show when Claude Code is waiting for you": `off`, `on` or `outdated` (update needed).
+    /// Pulso's hook entries in Claude Code's settings: `off` (none), `on` or `outdated`
+    /// (older or for another copy of Pulso: update needed).
     pub waiting: Setup,
+    /// Pulso's own switch for "Show when Claude Code is waiting for you". It can differ from the
+    /// entries: after a failed "Turn off" the switch is off and the entries are still there.
+    pub waiting_on: bool,
     /// Why the settings could not be read or changed, in one sentence.
     pub problem: Option<String>,
 }
@@ -118,17 +122,15 @@ pub fn view(core: &AppCore) -> AiView {
         Ok(Status { found, waiting }) => AiView {
             found: *found,
             shell_ok: cached.shell.is_supported(),
-            // Entries in Claude Code's settings without Pulso's own switch record nothing.
-            waiting: match (switched_on, *waiting) {
-                (false, _) => Setup::Off,
-                (true, setup) => setup,
-            },
+            waiting: *waiting,
+            waiting_on: switched_on,
             problem,
         },
         Err(error) => AiView {
             found: dir.is_dir(),
             shell_ok: cached.shell.is_supported(),
             waiting: Setup::Off,
+            waiting_on: switched_on,
             problem: problem.or_else(|| Some(error.clone())),
         },
     }
@@ -137,6 +139,8 @@ pub fn view(core: &AppCore) -> AiView {
 /// "Allow and turn on" (or "Update"): writes Pulso's hook to Claude Code's settings, then turns
 /// Pulso's own switch on.
 pub fn turn_on(core: &AppCore) {
+    // A state a running session wrote after the last "Turn off" must not come back.
+    state::remove_all(&core.paths.ai_dir());
     let result = match (claude::config_dir(), this_exe()) {
         (None, _) => Err("Claude Code's folder was not found".to_string()),
         (_, None) => Err("Pulso could not find its own file".to_string()),

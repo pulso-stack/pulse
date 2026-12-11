@@ -170,21 +170,33 @@
   // problem (a sentence from Rust, written with textContent).
   // `waiting` is 'off', 'on' or 'outdated' (entries of an older Pulso or of another copy of it:
   // the same button then says "Update"). Without Git Bash only "Turn off" is offered.
+  // `entries` is what Claude Code's settings hold ('off', 'on' or 'outdated'); `on` is Pulso's
+  // own switch. They differ after a failed "Turn off": the switch is off, the entries stay,
+  // and the window offers to remove them.
   function renderAi(ai) {
+    var entries = ai.waiting;
+    var on = ai.waitingOn;
     var key = 'ai.notFound';
     if (ai.found) {
-      key = { on: 'ai.on', outdated: 'ai.outdated' }[ai.waiting] || 'ai.off';
-      if (!ai.shellOk && ai.waiting === 'off') { key = 'ai.noGitBash'; }
+      if (entries === 'outdated') { key = 'ai.outdated'; }
+      else if (entries === 'on') { key = on ? 'ai.on' : 'ai.leftover'; }
+      else { key = 'ai.off'; }
     }
     setText(byId('ai-state'), t(key));
+    byId('ai-shell').hidden = !ai.found || ai.shellOk;
     var problem = byId('ai-problem');
     setText(problem, ai.problem);
     problem.hidden = typeof ai.problem !== 'string';
-    var on = document.querySelector('#ai-tools button[data-action="ai_waiting_on"]');
-    var off = document.querySelector('#ai-tools button[data-action="ai_waiting_off"]');
-    setText(on, t(ai.waiting === 'outdated' ? 'ai.update' : 'ai.turnOn'));
-    on.hidden = !ai.found || !ai.shellOk || ai.waiting === 'on';
-    off.hidden = ai.waiting === 'off';
+    var onButton = document.querySelector('#ai-tools button[data-action="ai_waiting_on"]');
+    var offButton = document.querySelector('#ai-tools button[data-action="ai_waiting_off"]');
+    setText(onButton, t(entries === 'outdated' ? 'ai.update' : 'ai.turnOn'));
+    // "Update" stays visible whenever the text asks for it (without Git Bash it explains why
+    // it cannot); "Allow and turn on" needs Git Bash.
+    var complete = entries === 'on' && on;
+    onButton.hidden = !ai.found || complete || (entries !== 'outdated' && !ai.shellOk);
+    var hasEntries = entries !== 'off';
+    setText(offButton, t(hasEntries && !on ? 'ai.remove' : 'ai.turnOff'));
+    offButton.hidden = !hasEntries && !on;
   }
 
   function render(next) {
