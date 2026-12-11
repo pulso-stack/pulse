@@ -242,3 +242,32 @@ fn a_hook_event_reaches_the_page_within_two_seconds() {
     drop(server);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn claude_usage_from_the_status_line_reaches_the_page() {
+    let dir = std::env::temp_dir().join(format!("pulso-cli-ai-usage-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dir_text = dir.to_string_lossy().into_owned();
+    let server = Server::start_with(&["--ai-dir", dir_text.as_str()]);
+    let ready = run(&["--check-contract", server.url().as_str()]);
+    assert!(ready.status.success(), "{}", text(&ready.stderr));
+
+    let now = ai::unix_now();
+    let input = format!(
+        r#"{{"cwd":"/work/secret","model":{{"display_name":"Opus"}},"cost":{{"total_cost_usd":3.21}},"rate_limits":{{"five_hour":{{"used_percentage":62,"resets_at":{}}},"seven_day":{{"used_percentage":41.5,"resets_at":{}}}}}}}"#,
+        now + 3600,
+        now + 86_400
+    );
+    let mut line = Vec::new();
+    ai::statusline::run(input.as_bytes(), &mut line, &dir, now, false, true);
+    assert_eq!(text(&line), "Opus · 5h 62% · week 42%\n");
+    let shown = "\"usage\":[{\"tool\":\"claude\",\"model\":\"Opus\",\"fiveHour\":{\"used\":62.0";
+    let took = time_until(&server, Duration::from_secs(5), |body| body.contains(shown));
+    assert!(took.expect("the usage reached /api/stats") < Duration::from_secs(2));
+    let body = stats_of(&server);
+    assert!(!body.contains("secret") && !body.contains("3.21"), "{body}");
+    let strict = run(&["--check-contract", server.url().as_str(), "--strict"]);
+    assert!(strict.status.success(), "{}", text(&strict.stderr));
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
+}

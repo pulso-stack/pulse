@@ -75,10 +75,18 @@ pub enum ActionId {
     AiWaitingOn,
     /// "Turn off" in AI coding tools: remove Pulso's hook entries.
     AiWaitingOff,
+    /// "Turn on" usage limits: make Pulso's bridge Claude Code's status line.
+    AiUsageOn,
+    /// "Turn off" usage limits: put the user's status line back.
+    AiUsageOff,
+    /// "Turn on" Codex usage limits: Pulso starts reading Codex's session logs.
+    AiCodexOn,
+    /// "Turn off" Codex usage limits: Pulso stops reading them.
+    AiCodexOff,
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 26] = [
+pub const ACTIONS: [(ActionId, &str); 30] = [
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
     (ActionId::TryAgain, "try_again"),
@@ -105,6 +113,10 @@ pub const ACTIONS: [(ActionId, &str); 26] = [
     (ActionId::Uninstall, "uninstall"),
     (ActionId::AiWaitingOn, "ai_waiting_on"),
     (ActionId::AiWaitingOff, "ai_waiting_off"),
+    (ActionId::AiUsageOn, "ai_usage_on"),
+    (ActionId::AiUsageOff, "ai_usage_off"),
+    (ActionId::AiCodexOn, "ai_codex_on"),
+    (ActionId::AiCodexOff, "ai_codex_off"),
 ];
 
 impl ActionId {

@@ -1,4 +1,5 @@
-//! AI coding agents on this PC (issue #20): is a session working, waiting for the user, or done?
+//! AI coding agents on this PC: is a session working, waiting for the user, or done (issue
+//! #20), and how much of each plan's 5-hour and weekly limits is used (issue #19)?
 //!
 //! The data path has three parts, each a separate module:
 //!
@@ -12,16 +13,23 @@
 //!   agrees in the Pulso window. Pulso adds its own entries next to the user's and removes only
 //!   its own; the file is written atomically and everything else in it is kept as it was
 //!   ([`json`] keeps the key order).
+//! - [`statusline`]: `pulso --statusline`, Claude Code's status line command. It keeps only the
+//!   plan limits and the model name ([`usage`]); wrapping the user's own status line, it hands
+//!   its input on. [`codex`] reads the same numbers from Codex's logs, only while its switch
+//!   is on.
 //!
 //! No network and no new endpoint: the hook is a command, not Claude Code's `http` hook type,
 //! because a localhost endpoint that accepts POSTs could be reached by any web page.
 
 pub mod claude;
+pub mod codex;
 pub mod hook;
 pub mod json;
 pub mod reader;
 pub mod shell;
 pub mod state;
+pub mod statusline;
+pub mod usage;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

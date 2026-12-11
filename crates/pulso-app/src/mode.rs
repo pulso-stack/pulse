@@ -106,6 +106,11 @@ pub enum Mode {
     UiSelftest(SelftestOptions),
     /// One Claude Code hook event on standard input (`pulso_core::ai::hook`).
     AiHook,
+    /// Claude Code's status line bridge (`pulso_core::ai::statusline`).
+    StatusLine {
+        /// `--pass-through`: print the input for the user's own status line command.
+        pass_through: bool,
+    },
 }
 
 /// The one flag that picks the mode.
@@ -118,6 +123,7 @@ enum ModeFlag {
     Quit,
     UiSelftest,
     AiHook,
+    StatusLine,
 }
 
 fn take_value<'a>(args: &'a [String], index: &mut usize, flag: &str) -> Result<&'a str, String> {
@@ -131,7 +137,7 @@ fn take_value<'a>(args: &'a [String], index: &mut usize, flag: &str) -> Result<&
 fn set_mode(slot: &mut Option<ModeFlag>, flag: ModeFlag) -> Result<(), String> {
     match slot {
         Some(_) => Err(
-            "only one of --headless, --install, --uninstall, --quit, --ui-selftest and --ai-hook may be given"
+            "only one of --headless, --install, --uninstall, --quit, --ui-selftest, --ai-hook and --statusline may be given"
                 .to_string(),
         ),
         None => {
@@ -162,6 +168,7 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
     let mut out: Option<PathBuf> = None;
     let mut state: Option<String> = None;
     let mut hold_secs = 0;
+    let mut pass_through = false;
     let mut index = 0;
     while index < args.len() {
         let arg = args[index].as_str();
@@ -172,6 +179,8 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
             "--uninstall-stage2" => set_mode(&mut mode, ModeFlag::UninstallStage2)?,
             "--quit" => set_mode(&mut mode, ModeFlag::Quit)?,
             "--ai-hook" => set_mode(&mut mode, ModeFlag::AiHook)?,
+            "--statusline" => set_mode(&mut mode, ModeFlag::StatusLine)?,
+            "--pass-through" => pass_through = true,
             "--ui-selftest" => {
                 set_mode(&mut mode, ModeFlag::UiSelftest)?;
                 out = Some(PathBuf::from(take_value(args, &mut index, arg)?));
@@ -218,6 +227,9 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
     if quiet && !cfg!(feature = "ci-hooks") {
         return Err("--quiet exists only in CI builds".to_string());
     }
+    if pass_through && mode != Some(ModeFlag::StatusLine) {
+        return Err("--pass-through is only valid with --statusline".to_string());
+    }
     let selftest = mode == Some(ModeFlag::UiSelftest);
     if (state.is_some() || hold_secs > 0) && !selftest {
         return Err("--ui-state and --ui-hold are only valid with --ui-selftest".to_string());
@@ -246,6 +258,7 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
         },
         Some(ModeFlag::Quit) => Mode::Quit,
         Some(ModeFlag::AiHook) => Mode::AiHook,
+        Some(ModeFlag::StatusLine) => Mode::StatusLine { pass_through },
         Some(ModeFlag::UiSelftest) => Mode::UiSelftest(SelftestOptions {
             out: out.unwrap_or_default(),
             state,
@@ -301,6 +314,15 @@ mod tests {
         assert_eq!(parse(&args(&["--show-window"])), Ok(app(Start::ShowWindow)));
         assert_eq!(parse(&args(&["--quit"])), Ok(Mode::Quit));
         assert_eq!(parse(&args(&["--ai-hook"])), Ok(Mode::AiHook));
+        let bridge = Mode::StatusLine {
+            pass_through: false,
+        };
+        assert_eq!(parse(&args(&["--statusline"])), Ok(bridge));
+        let wrapping = Mode::StatusLine { pass_through: true };
+        assert_eq!(
+            parse(&args(&["--statusline", "--pass-through"])),
+            Ok(wrapping)
+        );
         assert_eq!(
             parse(&args(&["--install"])),
             Ok(Mode::Install { quiet: false })
@@ -357,6 +379,10 @@ mod tests {
         assert!(parse(&args(&["--ai-hook", "--port", "8080"])).is_err());
         assert!(parse(&args(&["--ai-hook", "--autostart"])).is_err());
         assert!(parse(&args(&["--ai-hook", "extra"])).is_err());
+        assert!(parse(&args(&["--pass-through"])).is_err());
+        assert!(parse(&args(&["--ai-hook", "--pass-through"])).is_err());
+        assert!(parse(&args(&["--statusline", "--ai-hook"])).is_err());
+        assert!(parse(&args(&["--statusline", "--show-window"])).is_err());
     }
 
     #[test]

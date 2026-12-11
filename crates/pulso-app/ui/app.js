@@ -170,21 +170,34 @@
   // problem (a sentence from Rust, written with textContent).
   // `waiting` is 'off', 'on' or 'outdated' (entries of an older Pulso or of another copy of it:
   // the same button then says "Update"). Without Git Bash only "Turn off" is offered.
-  function renderAi(ai) {
+  function aiButton(action) {
+    return document.querySelector('#ai-tools button[data-action="' + action + '"]');
+  }
+
+  // One Claude Code entry (the hook or the status line).
+  function renderClaudeEntry(ai, setup, stateId, prefix) {
     var key = 'ai.notFound';
     if (ai.found) {
-      key = { on: 'ai.on', outdated: 'ai.outdated' }[ai.waiting] || 'ai.off';
-      if (!ai.shellOk && ai.waiting === 'off') { key = 'ai.noGitBash'; }
+      key = { on: 'ai.on', outdated: 'ai.outdated' }[setup] || 'ai.off';
+      if (!ai.shellOk && setup === 'off') { key = 'ai.noGitBash'; }
     }
-    setText(byId('ai-state'), t(key));
+    setText(byId(stateId), t(key));
+    var on = aiButton(prefix + '_on');
+    var off = aiButton(prefix + '_off');
+    setText(on, t(setup === 'outdated' ? 'ai.update' : 'ai.turnOn'));
+    on.hidden = !ai.found || !ai.shellOk || setup === 'on';
+    off.hidden = setup === 'off';
+  }
+
+  function renderAi(ai) {
+    renderClaudeEntry(ai, ai.waiting, 'ai-state', 'ai_waiting');
+    renderClaudeEntry(ai, ai.usage, 'ai-usage-state', 'ai_usage');
+    setText(byId('ai-codex-state'), t(ai.codex ? 'ai.on' : 'ai.off'));
+    aiButton('ai_codex_on').hidden = ai.codex;
+    aiButton('ai_codex_off').hidden = !ai.codex;
     var problem = byId('ai-problem');
     setText(problem, ai.problem);
     problem.hidden = typeof ai.problem !== 'string';
-    var on = document.querySelector('#ai-tools button[data-action="ai_waiting_on"]');
-    var off = document.querySelector('#ai-tools button[data-action="ai_waiting_off"]');
-    setText(on, t(ai.waiting === 'outdated' ? 'ai.update' : 'ai.turnOn'));
-    on.hidden = !ai.found || !ai.shellOk || ai.waiting === 'on';
-    off.hidden = ai.waiting === 'off';
   }
 
   function render(next) {

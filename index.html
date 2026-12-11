@@ -123,6 +123,12 @@
   .ai-row .state { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
   .ai-row.waiting .state { color: var(--wait); font-weight: 700; }
   .ai-row.working .state { color: var(--text); }
+  /* Plan usage: two bars per tool (5 hours, week) */
+  .ai-usage { margin-top: 4px; }
+  .ai-window { font-size: 14px; margin-top: 2px; }
+  .ai-window .label { display: flex; justify-content: space-between; gap: 8px; color: var(--muted); white-space: nowrap; overflow: hidden; }
+  .ai-window .label .ahead { color: var(--wait); }
+  .bar div.ahead { background: var(--wait); }
 
   .hot { color: var(--alert); }
   .disconnected .card:not(#top) { opacity: .35; }
@@ -335,20 +341,65 @@ function render(s) {
 }
 
 /* ================= AI coding agents ================= */
-// s.ai is optional: absent while no agent has reported anything (and on older servers).
-const AI_TOOLS = { claude: 'Claude Code' };
+// s.ai is optional: absent while no agent has reported anything (and on older servers);
+// s.ai.usage is optional too (left out while no agent reported its plan limits).
+const AI_TOOLS = { claude: 'Claude Code', codex: 'Codex' };
 const AI_STATES = { waiting: 'waiting for you', working: 'working', done: 'done', idle: 'ready' };
 // Own keys only: a state named like an Object method ("constructor") is not a label.
 const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null);
+// Usage numbers older than this are labelled with their age.
+const USAGE_OLD_AFTER = 3600;
 function formatAge(sec) {
   if (sec < 60) return sec + ' s';
   if (sec < 3600) return Math.floor(sec / 60) + ' min';
   return Math.floor(sec / 3600) + ' h ' + String(Math.floor(sec % 3600 / 60)).padStart(2, '0');
 }
+// Rounded up to whole minutes first, so 59 min 30 s reads "1 h 00", never "60 min".
+function formatReset(sec) {
+  const minutes = Math.max(1, Math.ceil(sec / 60));
+  if (minutes < 60) return minutes + ' min';
+  if (minutes < 1440) return Math.floor(minutes / 60) + ' h ' + String(minutes % 60).padStart(2, '0');
+  return Math.floor(minutes / 1440) + ' d ' + Math.floor(minutes % 1440 / 60) + ' h';
+}
+// Used share against the elapsed share of the window: ahead of pace means the limit will be
+// reached before the window resets if the use goes on like this.
+function pace(w) {
+  if (typeof w.resetsIn !== 'number' || !w.length || w.resetsIn > w.length) return null;
+  const elapsed = 100 * (w.length - w.resetsIn) / w.length;
+  if (w.used > elapsed + 10) return 'ahead';
+  if (w.used < elapsed - 10) return 'under';
+  return 'on';
+}
+const PACE_TEXT = { ahead: 'ahead of pace', under: 'under pace', on: 'on pace' };
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function usageWindow(label, w) {
+  const row = el('div', 'ai-window');
+  const head = el('div', 'label');
+  const used = Math.round(w.used);
+  let detail = used + '%';
+  if (typeof w.resetsIn === 'number') detail += ' · resets in ' + formatReset(w.resetsIn);
+  const p = pace(w);
+  const right = el('span', p === 'ahead' ? 'ahead' : null, detail + (p ? ' · ' + PACE_TEXT[p] : ''));
+  head.append(el('span', null, label), right);
+  const bar = el('div', 'bar');
+  const fill = el('div', used >= 90 ? 'full' : (p === 'ahead' ? 'ahead' : null));
+  fill.style.width = Math.min(100, Math.max(0, used)) + '%';
+  bar.appendChild(fill);
+  row.append(head, bar);
+  return row;
+}
+// A window whose numbers are not numbers is skipped, never shown as 0 %.
+const usable = (w) => w && typeof w.used === 'number' && isFinite(w.used);
 function renderAi(ai) {
   const sessions = (ai && Array.isArray(ai.sessions)) ? ai.sessions : [];
+  const usage = ((ai && Array.isArray(ai.usage)) ? ai.usage : []).filter(u => usable(u.fiveHour) || usable(u.week));
   const card = $('ai');
-  const show = sessions.length > 0;
+  const show = sessions.length > 0 || usage.length > 0;
   if (card.hidden === show) {
     card.hidden = !show;
     $('app').classList.toggle('has-ai', show);
@@ -361,19 +412,24 @@ function renderAi(ai) {
   const list = $('aiList');
   list.textContent = '';
   sessions.forEach(x => {
-    const row = document.createElement('div');
-    row.className = 'ai-row ' + (own(AI_STATES, x.state) ? x.state : '');
-    const name = document.createElement('span');
-    name.textContent = own(AI_TOOLS, x.tool) || String(x.tool);
-    if (sessions.length > 1) {
-      const tag = document.createElement('span'); tag.className = 'tag';
-      tag.textContent = String(x.id);
-      name.appendChild(tag);
-    }
-    const state = document.createElement('span'); state.className = 'state';
-    state.textContent = (own(AI_STATES, x.state) || String(x.state)) + ' · ' + formatAge(Number(x.age) || 0);
+    const row = el('div', 'ai-row ' + (own(AI_STATES, x.state) ? x.state : ''));
+    const name = el('span', null, own(AI_TOOLS, x.tool) || String(x.tool));
+    if (sessions.length > 1) name.appendChild(el('span', 'tag', String(x.id)));
+    const state = el('span', 'state', (own(AI_STATES, x.state) || String(x.state)) + ' · ' + formatAge(Number(x.age) || 0));
     row.append(name, state);
     list.appendChild(row);
+  });
+  usage.forEach(u => {
+    const box = el('div', 'ai-usage');
+    const name = el('div', 'ai-row');
+    name.appendChild(el('span', null, own(AI_TOOLS, u.tool) || String(u.tool)));
+    let note = u.model ? String(u.model) : '';
+    if (typeof u.age === 'number' && u.age > USAGE_OLD_AFTER) note += (note ? ' · ' : '') + 'as of ' + formatAge(u.age) + ' ago';
+    if (note) name.appendChild(el('span', 'state', note));
+    box.appendChild(name);
+    if (usable(u.fiveHour)) box.appendChild(usageWindow('5 h', u.fiveHour));
+    if (usable(u.week)) box.appendChild(usageWindow('week', u.week));
+    list.appendChild(box);
   });
 }
 

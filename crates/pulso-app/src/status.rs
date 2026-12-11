@@ -598,6 +598,23 @@ pub const TEXTS: &[(&str, &str)] = &[
         "ai.waiting.about",
         "Pulso adds its own hook entries to Claude Code's settings (.claude/settings.json in your user folder), next to yours. The hook keeps only the state (working, waiting for you, done) and when it began, on this PC: nothing from your conversations. Turn off removes only Pulso's entries.",
     ),
+    (
+        "ai.usage.label",
+        "Show Claude Code's usage limits (5 hours and week)",
+    ),
+    (
+        "ai.usage.about",
+        "Claude Code tells its limits only to its status line. Turning this on makes Pulso its status line: Pulso keeps only the percentages, the reset times and the model name. If you already have a status line, it keeps working: Claude Code runs it after Pulso with the same input. Turn off puts your status line back.",
+    ),
+    (
+        "ai.codex.label",
+        "Show Codex's usage limits (5 hours and week)",
+    ),
+    (
+        "ai.codex.about",
+        "Codex CLI writes its limits into its own session logs on this PC (.codex in your user folder). Turning this on lets Pulso read the end of the newest logs every 15 seconds; it keeps only the percentages and the reset times. Nothing is read while this is off.",
+    ),
+    ("ai.codex.turnOn", "Turn on"),
     ("ai.on", "On."),
     ("ai.off", "Off."),
     (

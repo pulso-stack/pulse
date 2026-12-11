@@ -86,7 +86,41 @@
               "age": { "type": "number", "minimum": 0 }
             }
           }
+        },
+        "usage": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tool", "model", "fiveHour", "week", "age"],
+            "additionalProperties": false,
+            "properties": {
+              "tool": { "type": "string", "minLength": 1 },
+              "model": { "type": ["string", "null"], "maxLength": 40 },
+              "fiveHour": {
+                "type": ["object", "null"],
+                "required": ["used", "length", "resetsIn"],
+                "additionalProperties": false,
+                "properties": {
+                  "used": { "type": "number", "minimum": 0, "maximum": 100 },
+                  "length": { "type": "number", "minimum": 1 },
+                  "resetsIn": { "type": ["number", "null"], "minimum": 0 }
+                }
+              },
+              "week": {
+                "type": ["object", "null"],
+                "required": ["used", "length", "resetsIn"],
+                "additionalProperties": false,
+                "properties": {
+                  "used": { "type": "number", "minimum": 0, "maximum": 100 },
+                  "length": { "type": "number", "minimum": 1 },
+                  "resetsIn": { "type": ["number", "null"], "minimum": 0 }
+                }
+              },
+              "age": { "type": "number", "minimum": 0 }
+            }
+          }
         }
+
       }
     }
   }

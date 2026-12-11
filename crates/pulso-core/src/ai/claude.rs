@@ -595,6 +595,8 @@ pub struct Status {
     pub found: bool,
     /// Pulso's hook ("Show when Claude Code is waiting").
     pub waiting: Setup,
+    /// Pulso's status line bridge ("Show Claude Code's usage limits").
+    pub usage: Setup,
 }
 
 /// Reads the status from Claude Code's folder `dir`, comparing Pulso's entries with what `exe`
@@ -610,9 +612,11 @@ pub fn status(dir: &Path, exe: Option<&Path>) -> Result<Status, SettingsError> {
         None if has_hooks(&doc) => Setup::On,
         None => Setup::Off,
     };
+    let program = exe.and_then(|exe| program_text(exe).ok());
     Ok(Status {
         found: true,
         waiting,
+        usage: statusline_setup(&doc, program.as_deref()),
     })
 }
 
@@ -676,7 +680,9 @@ pub fn turn_off_all(dir: &Path, data: &Path) -> Result<bool, SettingsError> {
     if !dir.is_dir() {
         return Ok(false);
     }
-    turn_off_waiting(dir, data)
+    let waiting = turn_off_waiting(dir, data)?;
+    let usage = turn_off_usage(dir, data)?;
+    Ok(waiting || usage)
 }
 
 #[cfg(test)]
@@ -1019,7 +1025,8 @@ mod tests {
             status(&claude, None).unwrap(),
             Status {
                 found: true,
-                waiting: Setup::Off
+                waiting: Setup::Off,
+                usage: Setup::Off
             }
         );
         assert!(turn_on_waiting(&claude, exe, &data, &Shell::Posix).unwrap());
@@ -1027,7 +1034,8 @@ mod tests {
             status(&claude, None).unwrap(),
             Status {
                 found: true,
-                waiting: Setup::On
+                waiting: Setup::On,
+                usage: Setup::Off
             }
         );
         assert_eq!(
@@ -1340,6 +1348,537 @@ mod setup_tests {
                 .file_type()
                 .is_symlink()
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+// -------------------------------------------------------------------------------------------
+// The status line bridge (issue #19)
+// -------------------------------------------------------------------------------------------
+
+/// The flag of the status line bridge (`pulso --statusline`).
+pub const STATUSLINE_FLAG: &str = "--statusline";
+
+/// The bridge prints its input instead of its own line (it wraps the user's command).
+pub const PASS_THROUGH_FLAG: &str = "--pass-through";
+
+/// The user's own `statusLine`, kept in Pulso's data folder while Pulso's bridge wraps it.
+pub const STATUSLINE_SAVED_FILE: &str = "claude-statusline.previous.json";
+
+/// What comes between Pulso's program and the user's command in the wrapper.
+const WRAP_MIDDLE: &str = " --statusline --pass-through || cat; } | (\n";
+
+/// The `statusLine` command for Pulso's `program` (see [`program_text`]): `<program>
+/// --statusline` alone, or, wrapping the user's `previous` command,
+///
+/// ```text
+/// { <program> --statusline --pass-through || cat; } | (
+/// <previous>
+/// )
+/// ```
+///
+/// The bridge hands its input on through the pipe, and if `pulso` is missing `cat` does, so
+/// the user's line never goes blank. The closing parenthesis has a line of its own, so a
+/// trailing `#` comment, `\` or heredoc in the user's command cannot swallow it.
+pub fn statusline_command(program: &str, previous: Option<&str>) -> String {
+    match previous {
+        None => format!("{program} {STATUSLINE_FLAG}"),
+        Some(previous) => format!("{{ {program}{WRAP_MIDDLE}{previous}\n)"),
+    }
+}
+
+/// The user's command inside a Pulso status line wrapper, if `command` is exactly one.
+pub fn wrapped_command(command: &str) -> Option<&str> {
+    if !command.starts_with("{ ") || !is_pulso_command(command, STATUSLINE_FLAG) {
+        return None;
+    }
+    let start = command.find(WRAP_MIDDLE)? + WRAP_MIDDLE.len();
+    command[start..].strip_suffix("\n)")
+}
+
+/// True for exactly `<pulso program> --statusline`, nothing more.
+fn is_plain_statusline(command: &str) -> bool {
+    let (_, rest) = first_word(command);
+    !command.trim_start().starts_with('{')
+        && is_pulso_command(command, STATUSLINE_FLAG)
+        && rest.trim() == STATUSLINE_FLAG
+}
+
+fn statusline_text(value: &Json) -> Option<&str> {
+    value.get("command").and_then(Json::as_str)
+}
+
+fn is_pulso_statusline(value: &Json) -> bool {
+    statusline_text(value).is_some_and(|command| is_pulso_command(command, STATUSLINE_FLAG))
+}
+
+/// True when `doc`'s `statusLine` runs Pulso's bridge.
+pub fn has_statusline(doc: &Json) -> bool {
+    doc.get("statusLine").is_some_and(is_pulso_statusline)
+}
+
+/// Pulso's status line compared with what `program` would write (without `program`, any Pulso
+/// status line counts as on). A wrapper edited by hand counts as outdated.
+pub fn statusline_setup(doc: &Json, program: Option<&str>) -> Setup {
+    let Some(command) = doc
+        .get("statusLine")
+        .filter(|line| is_pulso_statusline(line))
+        .and_then(statusline_text)
+    else {
+        return Setup::Off;
+    };
+    let Some(program) = program else {
+        return Setup::On;
+    };
+    let wanted = match (wrapped_command(command), is_plain_statusline(command)) {
+        (Some(inner), _) => statusline_command(program, Some(inner)),
+        (None, true) => statusline_command(program, None),
+        (None, false) => return Setup::Outdated,
+    };
+    match wanted == command {
+        true => Setup::On,
+        false => Setup::Outdated,
+    }
+}
+
+fn edited_by_hand() -> SettingsError {
+    shape("Pulso's status line command was changed by hand; put it back or remove it first")
+}
+
+/// Makes `doc`'s `statusLine` Pulso's bridge for `program`. A status line the user already
+/// has is wrapped, not replaced: its command runs after Pulso's in the same pipe and its other
+/// settings (`padding`, ...) stay. Returns whether `doc` changed and, when Pulso takes over a
+/// status line, the user's previous value (`Json::Null` when there was none) to keep. A Pulso
+/// command that is neither Pulso's wrapper nor exactly `<program> --statusline` (edited by
+/// hand) is refused: Pulso never rewrites what it cannot read back.
+pub fn add_statusline(
+    doc: &mut Json,
+    program: &str,
+) -> Result<(bool, Option<Json>), SettingsError> {
+    if doc.as_object().is_none() {
+        return Err(shape("the file does not hold one JSON object"));
+    }
+    let Some(current) = doc.get("statusLine").cloned() else {
+        let line = Json::Object(vec![
+            ("type".to_string(), Json::string("command")),
+            (
+                "command".to_string(),
+                Json::string(&statusline_command(program, None)),
+            ),
+        ]);
+        doc.set("statusLine", line);
+        return Ok((true, Some(Json::Null)));
+    };
+    let Some(command) = statusline_text(&current) else {
+        return Err(shape("\"statusLine\" has no command"));
+    };
+    if current.get("type").and_then(Json::as_str) != Some("command") {
+        return Err(shape("\"statusLine\" is not of type command"));
+    }
+    let mut line = current.clone();
+    if is_pulso_statusline(&current) {
+        let wanted = match (wrapped_command(command), is_plain_statusline(command)) {
+            (Some(inner), _) => statusline_command(program, Some(inner)),
+            (None, true) => statusline_command(program, None),
+            (None, false) => return Err(edited_by_hand()),
+        };
+        if wanted == command {
+            return Ok((false, None));
+        }
+        line.set("command", Json::string(&wanted));
+        doc.set("statusLine", line);
+        return Ok((true, None));
+    }
+    let wrapped = statusline_command(program, Some(command));
+    line.set("command", Json::string(&wrapped));
+    doc.set("statusLine", line);
+    Ok((true, Some(current)))
+}
+
+/// What [`remove_statusline`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Removed {
+    /// The status line is not Pulso's: nothing changed.
+    NotPulso,
+    /// The user's command was taken out of Pulso's wrapper; the rest of the current
+    /// `statusLine` (padding, ... the user changed meanwhile) stays.
+    Unwrapped,
+    /// Pulso's own status line was removed (there was none before).
+    RemovedPlain,
+    /// The saved copy of the user's status line was put back.
+    RestoredSaved,
+}
+
+/// Puts the user's status line back. Pulso's wrapper is unwrapped in place. Pulso's plain
+/// command is removed, or replaced by `saved` (what [`add_statusline`] returned) when that is an
+/// object. A Pulso command edited by hand is replaced by `saved` when that is an object, and
+/// refused otherwise. A status line that is not Pulso's is left alone.
+pub fn remove_statusline(doc: &mut Json, saved: Option<&Json>) -> Result<Removed, SettingsError> {
+    let Some(current) = doc
+        .get("statusLine")
+        .filter(|line| is_pulso_statusline(line))
+    else {
+        return Ok(Removed::NotPulso);
+    };
+    let command = statusline_text(current).unwrap_or_default().to_string();
+    let saved_object = saved.filter(|saved| saved.as_object().is_some()).cloned();
+    if let Some(inner) = wrapped_command(&command) {
+        let mut line = current.clone();
+        line.set("command", Json::string(inner));
+        doc.set("statusLine", line);
+        return Ok(Removed::Unwrapped);
+    }
+    match (is_plain_statusline(&command), saved_object) {
+        (_, Some(saved)) => {
+            doc.set("statusLine", saved);
+            Ok(Removed::RestoredSaved)
+        }
+        (true, None) => {
+            doc.remove("statusLine");
+            Ok(Removed::RemovedPlain)
+        }
+        (false, None) => Err(edited_by_hand()),
+    }
+}
+
+fn saved_statusline(data: &Path) -> Option<Json> {
+    let text = fs::read_to_string(data.join(STATUSLINE_SAVED_FILE)).ok()?;
+    json::parse_file(&text).ok()
+}
+
+/// "Turn on" usage limits: makes `exe --statusline` Claude Code's status line, wrapping the
+/// user's own. The user's previous status line is kept in `data` before the settings change.
+pub fn turn_on_usage(
+    dir: &Path,
+    exe: &Path,
+    data: &Path,
+    shell: &Shell,
+) -> Result<bool, SettingsError> {
+    if !shell.is_supported() {
+        return Err(SettingsError::NoGitBash);
+    }
+    let program = program_text(exe)?;
+    let path = dir.join(SETTINGS_FILE);
+    edit(&path, Some(data), |doc| {
+        let (changed, previous) = add_statusline(doc, &program)?;
+        if let Some(previous) = previous {
+            let text = Style::default()
+                .write(&previous)
+                .map_err(|error| SettingsError::Parse(error.to_string()))?;
+            let saved = fs::create_dir_all(data).and_then(|()| {
+                let file = data.join(STATUSLINE_SAVED_FILE);
+                atomic::write_atomically(&file, text.as_bytes(), None)
+            });
+            saved.map_err(SettingsError::Write)?;
+        }
+        Ok(changed)
+    })
+}
+
+/// "Turn off" usage limits: puts the user's status line back (or removes Pulso's). The saved
+/// copy is deleted only once it was used, or when it said there was no status line before.
+pub fn turn_off_usage(dir: &Path, data: &Path) -> Result<bool, SettingsError> {
+    let saved = saved_statusline(data);
+    let path = dir.join(SETTINGS_FILE);
+    let mut outcome = Removed::NotPulso;
+    let changed = edit(&path, Some(data), |doc| {
+        outcome = remove_statusline(doc, saved.as_ref())?;
+        Ok(outcome != Removed::NotPulso)
+    })?;
+    let used = outcome == Removed::RestoredSaved;
+    let was_none = outcome == Removed::RemovedPlain && saved == Some(Json::Null);
+    if used || was_none {
+        let _ = fs::remove_file(data.join(STATUSLINE_SAVED_FILE));
+    }
+    Ok(changed)
+}
+
+#[cfg(test)]
+mod statusline_tests {
+    use super::*;
+
+    const PROGRAM: &str = "C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe";
+
+    const WITH_STATUSLINE: &str = r#"{
+  "model": "opus",
+  "statusLine": {
+    "type": "command",
+    "command": "bash ~/.claude/statusline.sh",
+    "padding": 0
+  },
+  "hooks": {
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "say done"
+          }
+        ]
+      }
+    ]
+  },
+  "futureSetting": true
+}
+"#;
+
+    fn doc(text: &str) -> Json {
+        json::parse_file(text).unwrap()
+    }
+
+    fn written(doc: &Json, like: &str) -> String {
+        Style::of(like).write(doc).unwrap()
+    }
+
+    fn command_of(doc: &Json) -> String {
+        statusline_text(doc.get("statusLine").unwrap())
+            .unwrap()
+            .to_string()
+    }
+
+    fn set_command(doc: &mut Json, command: &str) {
+        let mut line = doc.get("statusLine").unwrap().clone();
+        line.set("command", Json::string(command));
+        doc.set("statusLine", line);
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let unique = format!(
+            "pulso-core-ai-statusline-settings-{}-{name}",
+            std::process::id()
+        );
+        let dir = std::env::temp_dir().join(unique);
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn commands_wrap_and_unwrap() {
+        assert_eq!(
+            statusline_command(PROGRAM, None),
+            format!("{PROGRAM} --statusline")
+        );
+        let wrapped = statusline_command(PROGRAM, Some("bash ~/.claude/statusline.sh"));
+        assert_eq!(
+            wrapped,
+            format!(
+                "{{ {PROGRAM} --statusline --pass-through || cat; }} | (\nbash ~/.claude/statusline.sh\n)"
+            )
+        );
+        assert!(is_pulso_command(&wrapped, STATUSLINE_FLAG));
+        assert_eq!(
+            wrapped_command(&wrapped),
+            Some("bash ~/.claude/statusline.sh")
+        );
+        for previous in [
+            "npx ccstatusline # mine",
+            "a | b && (c)",
+            "echo x \\",
+            "cat <<EOF\nhi\nEOF",
+            "x\n",
+        ] {
+            let command = statusline_command(PROGRAM, Some(previous));
+            assert_eq!(wrapped_command(&command), Some(previous), "{previous:?}");
+        }
+        assert_eq!(wrapped_command(&statusline_command(PROGRAM, None)), None);
+        assert_eq!(
+            wrapped_command("{ bash x.sh --statusline --pass-through || cat; } | (\ny\n)"),
+            None
+        );
+        assert!(is_plain_statusline(&statusline_command(
+            "\"C:/A B/pulso.exe\"",
+            None
+        )));
+        assert!(!is_plain_statusline(&format!(
+            "{PROGRAM} --statusline | tail -1"
+        )));
+    }
+
+    #[test]
+    fn a_missing_status_line_is_added_and_removed() {
+        let original = "{\n  \"model\": \"opus\"\n}\n";
+        let mut settings = doc(original);
+        let (changed, previous) = add_statusline(&mut settings, PROGRAM).unwrap();
+        assert!(changed);
+        assert_eq!(previous, Some(Json::Null));
+        assert_eq!(command_of(&settings), format!("{PROGRAM} --statusline"));
+        assert_eq!(statusline_setup(&settings, Some(PROGRAM)), Setup::On);
+        assert_eq!(
+            add_statusline(&mut settings, PROGRAM).unwrap(),
+            (false, None)
+        );
+        let removed = remove_statusline(&mut settings, Some(&Json::Null)).unwrap();
+        assert_eq!(removed, Removed::RemovedPlain);
+        assert_eq!(written(&settings, original), original);
+        assert_eq!(
+            remove_statusline(&mut settings, None).unwrap(),
+            Removed::NotPulso
+        );
+    }
+
+    #[test]
+    fn the_users_status_line_is_wrapped_and_unwrapped_in_place() {
+        let mut settings = doc(WITH_STATUSLINE);
+        let (changed, previous) = add_statusline(&mut settings, PROGRAM).unwrap();
+        assert!(changed);
+        let previous = previous.unwrap();
+        assert_eq!(
+            statusline_text(&previous),
+            Some("bash ~/.claude/statusline.sh")
+        );
+        assert_eq!(
+            add_statusline(&mut settings, PROGRAM).unwrap(),
+            (false, None),
+            "idempotent"
+        );
+        assert_eq!(statusline_setup(&settings, Some(PROGRAM)), Setup::On);
+        assert_eq!(
+            statusline_setup(&settings, Some("D:/Moved/pulso.exe")),
+            Setup::Outdated
+        );
+        // Hooks and status line are independent.
+        add_hooks(&mut settings, &format!("{PROGRAM} --ai-hook")).unwrap();
+        assert!(remove_hooks(&mut settings, None));
+        assert!(has_statusline(&settings));
+        // Turned off: the user's command comes back, in the current object.
+        let mut off = settings.clone();
+        assert_eq!(
+            remove_statusline(&mut off, Some(&previous)).unwrap(),
+            Removed::Unwrapped
+        );
+        assert_eq!(written(&off, WITH_STATUSLINE), WITH_STATUSLINE);
+        // Settings the user changed while wrapped stay.
+        let mut changed_padding = settings.clone();
+        if let Some(line) = changed_padding.get_mut("statusLine") {
+            line.set("padding", Json::Number(2.into()));
+            line.set("refreshInterval", Json::Number(5.into()));
+        }
+        remove_statusline(&mut changed_padding, Some(&previous)).unwrap();
+        let line = changed_padding.get("statusLine").unwrap();
+        assert_eq!(line.get("padding"), Some(&Json::Number(2.into())));
+        assert_eq!(line.get("refreshInterval"), Some(&Json::Number(5.into())));
+        assert_eq!(statusline_text(line), Some("bash ~/.claude/statusline.sh"));
+    }
+
+    #[test]
+    fn a_wrapper_edited_by_hand_is_never_rewritten() {
+        let mut settings = doc(WITH_STATUSLINE);
+        let (_, previous) = add_statusline(&mut settings, PROGRAM).unwrap();
+        let previous = previous.unwrap();
+        for edited in [
+            format!("{} | tail -1", command_of(&settings)),
+            format!("{} 2>/dev/null", command_of(&settings)),
+            format!("{PROGRAM} --statusline | (bash ~/.claude/statusline.sh)"),
+        ] {
+            let mut hand = settings.clone();
+            set_command(&mut hand, &edited);
+            let before = hand.clone();
+            assert!(matches!(
+                add_statusline(&mut hand, PROGRAM),
+                Err(SettingsError::Shape(_))
+            ));
+            assert_eq!(hand, before, "turn on leaves it alone");
+            assert_eq!(statusline_setup(&hand, Some(PROGRAM)), Setup::Outdated);
+            // Turn off without the saved copy: refused, nothing deleted.
+            let result = remove_statusline(&mut hand, None);
+            assert!(matches!(result, Err(SettingsError::Shape(_))));
+            assert_eq!(hand, before);
+            let result = remove_statusline(&mut hand, Some(&Json::Null));
+            assert!(matches!(result, Err(SettingsError::Shape(_))));
+            // With the saved copy: put back.
+            assert_eq!(
+                remove_statusline(&mut hand, Some(&previous)).unwrap(),
+                Removed::RestoredSaved
+            );
+            assert_eq!(written(&hand, WITH_STATUSLINE), WITH_STATUSLINE);
+        }
+    }
+
+    #[test]
+    fn a_moved_pulso_keeps_the_wrapped_command() {
+        let mut settings = doc(WITH_STATUSLINE);
+        add_statusline(&mut settings, "D:/Old/pulso.exe").unwrap();
+        let (changed, previous) = add_statusline(&mut settings, PROGRAM).unwrap();
+        assert!(changed);
+        assert_eq!(previous, None, "the user's original stays the saved one");
+        let command = command_of(&settings);
+        assert!(command.starts_with(&format!("{{ {PROGRAM}")));
+        assert_eq!(
+            wrapped_command(&command),
+            Some("bash ~/.claude/statusline.sh")
+        );
+    }
+
+    #[test]
+    fn a_status_line_that_is_not_pulsos_is_never_touched() {
+        let mut settings = doc(WITH_STATUSLINE);
+        assert_eq!(
+            remove_statusline(&mut settings, None).unwrap(),
+            Removed::NotPulso
+        );
+        assert_eq!(written(&settings, WITH_STATUSLINE), WITH_STATUSLINE);
+        for odd in [
+            r#"{"statusLine":"bash x.sh"}"#,
+            r#"{"statusLine":{"type":"command"}}"#,
+            r#"{"statusLine":{"type":"static","command":"x"}}"#,
+        ] {
+            let mut settings = doc(odd);
+            let before = settings.clone();
+            let result = add_statusline(&mut settings, PROGRAM);
+            assert!(matches!(result, Err(SettingsError::Shape(_))), "{odd}");
+            assert_eq!(settings, before);
+        }
+    }
+
+    #[test]
+    fn turning_usage_on_and_off_restores_the_file() {
+        let dir = scratch_dir("file");
+        let data = dir.join("data");
+        let path = dir.join(SETTINGS_FILE);
+        fs::write(&path, WITH_STATUSLINE).unwrap();
+        let exe = Path::new(PROGRAM);
+        assert!(turn_on_usage(&dir, exe, &data, &Shell::Posix).unwrap());
+        assert!(data.join(STATUSLINE_SAVED_FILE).is_file());
+        assert_eq!(status(&dir, Some(exe)).unwrap().usage, Setup::On);
+        assert!(!turn_on_usage(&dir, exe, &data, &Shell::Posix).unwrap());
+        assert!(turn_on_waiting(&dir, exe, &data, &Shell::Posix).unwrap());
+        assert!(turn_off_all(&dir, &data).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), WITH_STATUSLINE);
+        assert!(
+            data.join(STATUSLINE_SAVED_FILE).is_file(),
+            "unwrapped in place: copy not used"
+        );
+        let off = status(&dir, Some(exe)).unwrap();
+        assert_eq!((off.waiting, off.usage), (Setup::Off, Setup::Off));
+        let refused = turn_on_usage(&dir, exe, &data, &Shell::NoGitBash);
+        assert!(matches!(refused, Err(SettingsError::NoGitBash)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), WITH_STATUSLINE);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_saved_copy_is_deleted_only_once_used_or_empty() {
+        let dir = scratch_dir("saved");
+        let data = dir.join("data");
+        let path = dir.join(SETTINGS_FILE);
+        let exe = Path::new(PROGRAM);
+        // No status line before: the saved copy says so and goes with the turn-off.
+        fs::write(&path, "{}\n").unwrap();
+        turn_on_usage(&dir, exe, &data, &Shell::Posix).unwrap();
+        assert!(turn_off_usage(&dir, &data).unwrap());
+        assert!(!data.join(STATUSLINE_SAVED_FILE).exists());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{}\n");
+        // A wrapper edited by hand is restored from the copy, which is then deleted.
+        fs::write(&path, WITH_STATUSLINE).unwrap();
+        turn_on_usage(&dir, exe, &data, &Shell::Posix).unwrap();
+        let mut settings = load(&path).unwrap();
+        let edited = format!("{} | tail -1", command_of(&settings));
+        set_command(&mut settings, &edited);
+        fs::write(&path, Style::of(WITH_STATUSLINE).write(&settings).unwrap()).unwrap();
+        assert!(turn_off_usage(&dir, &data).unwrap());
+        assert_eq!(fs::read_to_string(&path).unwrap(), WITH_STATUSLINE);
+        assert!(!data.join(STATUSLINE_SAVED_FILE).exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

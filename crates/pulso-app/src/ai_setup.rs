@@ -1,19 +1,24 @@
-//! The window's "AI coding tools" section (issue #20): shows whether Pulso's Claude Code hook
-//! is on and turns it on, updates it or turns it off through `pulso_core::ai::claude`, which
-//! owns the rules for editing `~/.claude/settings.json`. Pressing "Allow and turn on" is the
-//! user's agreement; nothing is written before it.
+//! The window's "AI coding tools" section (issues #20 and #19):
 //!
-//! The switch itself lives in Pulso's settings (`Config::ai_waiting`, mirrored in
-//! [`AiSwitches`] for the collector): the hook and the collector do nothing while it is off,
-//! whatever Claude Code's settings still say.
+//! - "Show when Claude Code is waiting for you": Pulso's Claude Code hook.
+//! - "Show Claude Code's usage limits": Pulso's status line bridge.
+//! - "Show Codex's usage limits": reading Codex's session logs (nothing to write anywhere).
+//!
+//! The first two edit `~/.claude/settings.json` through `pulso_core::ai::claude`, which owns
+//! the rules for that file; pressing "Allow and turn on" is the user's agreement and nothing is
+//! written before it. Each switch itself lives in Pulso's settings (`Config::ai_waiting`,
+//! `ai_usage`, `ai_codex`, mirrored in [`AiSwitches`] for the collector): while a switch is off
+//! the hook, the bridge and the collector do nothing for it, whatever Claude Code's settings
+//! still say, and Codex's folder is not read at all.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
 use pulso_core::ai::claude::{self, SettingsError, Setup, Status};
 use pulso_core::ai::shell::{self, Shell};
-use pulso_core::ai::{AiSwitches, state};
+use pulso_core::ai::{AiSwitches, state, usage};
+use pulso_core::config::Config;
 use serde::Serialize;
 
 use crate::app::AppCore;
@@ -31,6 +36,10 @@ pub struct AiView {
     pub shell_ok: bool,
     /// "Show when Claude Code is waiting for you": `off`, `on` or `outdated` (update needed).
     pub waiting: Setup,
+    /// "Show Claude Code's usage limits": `off`, `on` or `outdated`.
+    pub usage: Setup,
+    /// "Show Codex's usage limits" is on.
+    pub codex: bool,
     /// Why the settings could not be read or changed, in one sentence.
     pub problem: Option<String>,
 }
@@ -60,10 +69,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl AiPanel {
-    /// The panel for settings where "Show when Claude Code is waiting" is `waiting`.
-    pub fn new(waiting: bool) -> Self {
+    /// The panel for these settings.
+    pub fn new(config: &Config) -> Self {
         Self {
-            switches: AiSwitches::new(waiting),
+            switches: AiSwitches::new(config.ai_waiting, config.ai_usage, config.ai_codex),
             problem: Mutex::new(None),
             cache: Mutex::new(None),
         }
@@ -79,18 +88,28 @@ fn this_exe() -> Option<PathBuf> {
 }
 
 /// Modification time and size of the settings file, the cache key.
-fn file_key(dir: &std::path::Path) -> Option<(SystemTime, u64)> {
+fn file_key(dir: &Path) -> Option<(SystemTime, u64)> {
     let meta = std::fs::metadata(dir.join(claude::SETTINGS_FILE)).ok()?;
     Some((meta.modified().ok()?, meta.len()))
 }
 
-/// The section's state: Claude Code's settings as they are now, Pulso's own switch, and the
+/// Entries in Claude Code's settings without Pulso's own switch do nothing: shown as off.
+fn shown(switched_on: bool, setup: Setup) -> Setup {
+    match switched_on {
+        true => setup,
+        false => Setup::Off,
+    }
+}
+
+/// The section's state: Claude Code's settings as they are now, Pulso's own switches, and the
 /// error of the last action.
 pub fn view(core: &AppCore) -> AiView {
     let panel = &core.ai;
     let problem = lock(&panel.problem).clone();
+    let codex = panel.switches.codex();
     let Some(dir) = claude::config_dir() else {
         return AiView {
+            codex,
             problem,
             ..AiView::default()
         };
@@ -113,71 +132,114 @@ pub fn view(core: &AppCore) -> AiView {
     let Some(cached) = cache.as_ref() else {
         return AiView::default();
     };
-    let switched_on = panel.switches.waiting();
     match &cached.status {
-        Ok(Status { found, waiting }) => AiView {
-            found: *found,
+        Ok(status) => AiView {
+            found: status.found,
             shell_ok: cached.shell.is_supported(),
-            // Entries in Claude Code's settings without Pulso's own switch record nothing.
-            waiting: match (switched_on, *waiting) {
-                (false, _) => Setup::Off,
-                (true, setup) => setup,
-            },
+            waiting: shown(panel.switches.waiting(), status.waiting),
+            usage: shown(panel.switches.usage(), status.usage),
+            codex,
             problem,
         },
         Err(error) => AiView {
             found: dir.is_dir(),
             shell_ok: cached.shell.is_supported(),
             waiting: Setup::Off,
+            usage: Setup::Off,
+            codex,
             problem: problem.or_else(|| Some(error.clone())),
         },
     }
 }
 
-/// "Allow and turn on" (or "Update"): writes Pulso's hook to Claude Code's settings, then turns
-/// Pulso's own switch on.
-pub fn turn_on(core: &AppCore) {
+type TurnOn = fn(&Path, &Path, &Path, &Shell) -> Result<bool, SettingsError>;
+
+/// Writes Pulso's entry with `change`; true when it worked.
+fn write_entry(core: &AppCore, what: &str, change: TurnOn) -> bool {
     let result = match (claude::config_dir(), this_exe()) {
         (None, _) => Err("Claude Code's folder was not found".to_string()),
         (_, None) => Err("Pulso could not find its own file".to_string()),
-        (Some(dir), Some(exe)) => {
-            let shell = shell::detect();
-            claude::turn_on_waiting(&dir, &exe, &core.paths.data_dir, &shell)
-                .map_err(|error: SettingsError| error.to_string())
-        }
+        (Some(dir), Some(exe)) => change(&dir, &exe, &core.paths.data_dir, &shell::detect())
+            .map_err(|error| error.to_string()),
     };
-    if result.is_ok() {
+    let worked = result.is_ok();
+    finish(core, what, result);
+    worked
+}
+
+/// Removes Pulso's entry with `change`.
+fn remove_entry(
+    core: &AppCore,
+    what: &str,
+    change: fn(&Path, &Path) -> Result<bool, SettingsError>,
+) {
+    let result = match claude::config_dir() {
+        None => Ok(false),
+        Some(dir) => change(&dir, &core.paths.data_dir).map_err(|error| error.to_string()),
+    };
+    finish(core, what, result);
+}
+
+/// "Allow and turn on" (or "Update") the waiting status: writes Pulso's hook, then turns
+/// Pulso's own switch on.
+pub fn waiting_on(core: &AppCore) {
+    if write_entry(core, "the hook on", claude::turn_on_waiting) {
         core.update_config(|config| config.ai_waiting = true);
         core.ai.switches.set_waiting(true);
     }
-    finish(core, "on", result);
 }
 
-/// "Turn off": turns Pulso's switch off first (running sessions may keep calling the hook),
-/// removes the sessions already recorded, then removes Pulso's hook entries, and nothing else.
-pub fn turn_off(core: &AppCore) {
+/// "Turn off" the waiting status: Pulso's switch first (running sessions may keep calling the
+/// hook), then the recorded sessions, then Pulso's hook entries, and nothing else.
+pub fn waiting_off(core: &AppCore) {
     core.update_config(|config| config.ai_waiting = false);
     core.ai.switches.set_waiting(false);
     let removed = state::remove_all(&core.paths.ai_dir());
     log::info!("AI sessions removed: {removed}");
-    let result = match claude::config_dir() {
-        None => Ok(false),
-        Some(dir) => {
-            claude::turn_off_waiting(&dir, &core.paths.data_dir).map_err(|error| error.to_string())
-        }
-    };
-    finish(core, "off", result);
+    remove_entry(core, "the hook off", claude::turn_off_waiting);
+}
+
+/// "Allow and turn on" (or "Update") usage limits: Pulso's status line bridge, wrapping the
+/// user's own status line, then Pulso's own switch.
+pub fn usage_on(core: &AppCore) {
+    if write_entry(core, "the status line on", claude::turn_on_usage) {
+        core.update_config(|config| config.ai_usage = true);
+        core.ai.switches.set_usage(true);
+    }
+}
+
+/// "Turn off" usage limits: Pulso's switch, the stored numbers, then the user's status line
+/// is put back.
+pub fn usage_off(core: &AppCore) {
+    core.update_config(|config| config.ai_usage = false);
+    core.ai.switches.set_usage(false);
+    usage::remove_claude(&core.paths.ai_dir());
+    remove_entry(core, "the status line off", claude::turn_off_usage);
+}
+
+/// "Turn on" Codex usage limits: from now on Pulso reads Codex's session logs.
+pub fn codex_on(core: &AppCore) {
+    core.update_config(|config| config.ai_codex = true);
+    core.ai.switches.set_codex(true);
+    log::info!("Codex usage: turned on");
+}
+
+/// "Turn off" Codex usage limits: Pulso stops reading Codex's logs and drops what it read.
+pub fn codex_off(core: &AppCore) {
+    core.update_config(|config| config.ai_codex = false);
+    core.ai.switches.set_codex(false);
+    log::info!("Codex usage: turned off");
 }
 
 fn finish(core: &AppCore, what: &str, result: Result<bool, String>) {
     core.ai.forget();
     match result {
         Ok(changed) => {
-            log::info!("Claude Code hook turned {what} (settings changed: {changed})");
+            log::info!("Claude Code: turned {what} (settings changed: {changed})");
             *lock(&core.ai.problem) = None;
         }
         Err(problem) => {
-            log::warn!("Claude Code hook could not be turned {what}: {problem}");
+            log::warn!("Claude Code: could not turn {what}: {problem}");
             *lock(&core.ai.problem) = Some(problem);
         }
     }

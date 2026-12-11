@@ -129,8 +129,8 @@ sees what any download shows (IP address and time), as described in the
 [Google Privacy Policy](https://policies.google.com/privacy). You can avoid the download by
 choosing **Use Android tools from a folder...** instead. Links in the app (Google's terms, the
 Releases page, this page) open in your browser only when you click them. The optional
-[AI coding agents](#ai-coding-agents-optional) card keeps only each session's state and time, on
-this computer, and sends nothing anywhere. Details:
+[AI coding agents](#ai-coding-agents-optional) card keeps only each session's state and time and the
+plan usage percentages, on this computer, and sends nothing anywhere. Details:
 [CODE_SIGNING.md, Privacy](CODE_SIGNING.md#privacy).
 
 ## Is this download legit?
@@ -157,7 +157,8 @@ Step-by-step verification: [SECURITY.md](SECURITY.md#verifying-a-download).
 - Network (download/upload)
 - Disks (usage and free space)
 - Computer name and uptime
-- Optional: whether Claude Code is working, waiting for you or done (see
+- Optional: whether Claude Code is working, waiting for you or done, and how much of the
+  5-hour and weekly limits of Claude Code and Codex is used (see
   [AI coding agents](#ai-coding-agents-optional))
 
 Each card has a small chart of the last 60 seconds. On Windows, the GPU temperature, name and
@@ -203,6 +204,37 @@ versions that do not know an event skip that entry and keep the rest.
   the session shows "working" again once the allowed tool has finished (a subagent's tool does
   not count). A session that ends without Claude Code saying so (a closed terminal) leaves the
   card after a few hours.
+
+### Usage limits of Claude Code and Codex
+
+The same card can show, for each tool, two bars: how much of the **5-hour** and of the **weekly**
+limit of your plan is used, when each one resets, and whether you are ahead of pace (used share
+above the elapsed share of the window). The card appears only when a tool reported numbers in the
+last 24 hours, and says "as of ..." when the numbers are more than an hour old. No account, no
+sign-in, no network: Pulso only reads what the tools write on this PC. No cost estimate is shown.
+Both are off until you turn them on in the Pulso window.
+
+- **Claude Code** tells its limits (Pro and Max plans, after the first answer of a session) only
+  to its status line command. **AI coding tools > Show Claude Code's usage limits > Allow and turn
+  on** makes `pulso.exe --statusline` the status line; it keeps only the two percentages, the
+  reset times and the model name in `%LOCALAPPDATA%\Pulso\ai\usage-claude.json`, and prints a
+  short line (`Opus · 5h 23% · week 41%`). If you already have a status line command, Pulso
+  wraps it instead of replacing it:
+  `{ pulso.exe --statusline --pass-through || cat; } | (your command)`. Your command gets the
+  same input and its output is what Claude Code shows; if Pulso is missing, `cat` hands the
+  input on, so your line does not go blank. Like the hook, this needs Git Bash on Windows (the
+  status line runs with PowerShell without it, where the wrapper does not work). **Turn off**
+  takes your command out of the wrapper and keeps the other status line settings as they are
+  now; a copy of your previous status line (`claude-statusline.previous.json` in Pulso's data
+  folder) is used only if the wrapper was edited by hand. A wrapper edited by hand is never
+  rewritten: without the copy, Pulso refuses and says why.
+- **Codex CLI:** **AI coding tools > Show Codex's usage limits > Turn on** lets Pulso read the
+  newest `token_count` event of the last 24 hours from Codex's own logs (`~/.codex/sessions`, or
+  `CODEX_HOME`), at most every 15 seconds and only the end of the newest files. Nothing under
+  that folder is read while this is off, and turning it off drops Codex from the card. This is not
+  an official interface, so anything Pulso cannot read is shown as no data, never as zero, and a
+  window whose reset time has passed disappears. A session resumed more than 30 days after it
+  started is not found.
 
 ## How it works
 

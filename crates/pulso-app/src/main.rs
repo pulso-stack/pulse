@@ -3,8 +3,8 @@
 //! The mode is decided from the command line before Tauri starts (plan 3.2, `mode.rs`):
 //! the tray app (`--autostart`, `--show-window`), `--headless`, `--quit`,
 //! `--ui-selftest <out.json>`, and `--install` / `--uninstall`, which call `pulso-install`.
-//! `--ai-hook` (a Claude Code hook event) runs before the log and Tauri, prints nothing and
-//! always exits with 0.
+//! `--ai-hook` (a Claude Code hook event) and `--statusline` (Claude Code's status line) run
+//! before the log and Tauri and always exit with 0; the hook prints nothing.
 //! On Windows a plain launch of an exe that is not the installed copy is the installer
 //! (plan 3.2), unless a running Pulso was started from that very file (then it is a second
 //! launch). On Windows the DLL search order is locked to System32 before anything else runs
@@ -100,7 +100,7 @@ mod desktop {
     use std::thread;
     use std::time::Duration;
 
-    use pulso_core::ai::{AiReader, AiSwitches};
+    use pulso_core::ai::{AiReader, AiSwitches, codex};
     use pulso_core::config::Config;
     use pulso_core::headless::{self, HeadlessParts, Running, StopFlag};
     use pulso_core::logging;
@@ -135,8 +135,10 @@ mod desktop {
                 return EXIT_USAGE;
             }
         };
-        if mode == Mode::AiHook {
-            return ai_hook();
+        match mode {
+            Mode::AiHook => return ai_hook(),
+            Mode::StatusLine { pass_through } => return status_line(pass_through),
+            _ => {}
         }
         let paths = match paths::app_paths() {
             Ok(paths) => paths,
@@ -193,6 +195,7 @@ mod desktop {
             Mode::Install { quiet } => install(quiet),
             Mode::Uninstall { stage2, quiet } => uninstall(stage2, quiet),
             Mode::AiHook => ai_hook(),
+            Mode::StatusLine { pass_through } => status_line(pass_through),
         };
         log::info!("Pulso: exit code {code}");
         if let Some(log) = &log {
@@ -217,6 +220,30 @@ mod desktop {
                 let mut input = input;
                 let _ = std::io::copy(&mut input, &mut std::io::sink());
             }
+        }
+        EXIT_OK
+    }
+
+    /// `--statusline [--pass-through]`: Claude Code's status line bridge
+    /// (`pulso_core::ai::statusline`). Prints the status line (or, wrapping the user's own
+    /// command, the unchanged input), then keeps the plan usage numbers while "Show Claude
+    /// Code's usage limits" is on. No log, always exit code 0.
+    fn status_line(pass_through: bool) -> u8 {
+        let input = std::io::stdin().lock();
+        let output = std::io::stdout().lock();
+        let now = pulso_core::ai::unix_now();
+        match paths::app_paths() {
+            Ok(paths) => {
+                let config = Config::load(&paths.config_file());
+                let enabled = config.is_ok_and(|config| config.ai_usage);
+                let dir = paths.ai_dir();
+                pulso_core::ai::statusline::run(input, output, &dir, now, pass_through, enabled);
+            }
+            Err(_) if pass_through => {
+                let (mut input, mut output) = (input, output);
+                let _ = std::io::copy(&mut input, &mut output);
+            }
+            Err(_) => {}
         }
         EXIT_OK
     }
@@ -341,12 +368,14 @@ mod desktop {
                 None
             }
         };
-        let ai_switches = AiSwitches::new(config.ai_waiting);
+        let ai_switches = AiSwitches::new(config.ai_waiting, config.ai_usage, config.ai_codex);
         let parts = HeadlessParts {
             config,
             sampler: pulso_core::ai::with_reader(
                 pulso_metrics::system_sampler(),
-                AiReader::new(paths.ai_dir()).with_switches(ai_switches),
+                AiReader::new(paths.ai_dir())
+                    .with_switches(ai_switches)
+                    .with_codex(codex::home()),
             ),
             phone: Some(Box::new(phone)),
             status,
