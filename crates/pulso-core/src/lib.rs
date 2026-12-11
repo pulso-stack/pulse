@@ -7,6 +7,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod ai;
+pub mod atomic;
 pub mod config;
 pub mod contract;
 pub mod error;

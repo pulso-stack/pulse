@@ -3,6 +3,8 @@
 //! The mode is decided from the command line before Tauri starts (plan 3.2, `mode.rs`):
 //! the tray app (`--autostart`, `--show-window`), `--headless`, `--quit`,
 //! `--ui-selftest <out.json>`, and `--install` / `--uninstall`, which call `pulso-install`.
+//! `--ai-hook` (a Claude Code hook event) runs before the log and Tauri, prints nothing and
+//! always exits with 0.
 //! On Windows a plain launch of an exe that is not the installed copy is the installer
 //! (plan 3.2), unless a running Pulso was started from that very file (then it is a second
 //! launch). On Windows the DLL search order is locked to System32 before anything else runs
@@ -12,6 +14,8 @@
 
 #[cfg(any(windows, target_os = "macos"))]
 mod actions;
+#[cfg(any(windows, target_os = "macos"))]
+mod ai_setup;
 #[cfg(any(windows, target_os = "macos"))]
 mod app;
 #[cfg(any(windows, target_os = "macos"))]
@@ -96,6 +100,7 @@ mod desktop {
     use std::thread;
     use std::time::Duration;
 
+    use pulso_core::ai::{AiReader, AiSwitches};
     use pulso_core::config::Config;
     use pulso_core::headless::{self, HeadlessParts, Running, StopFlag};
     use pulso_core::logging;
@@ -130,6 +135,9 @@ mod desktop {
                 return EXIT_USAGE;
             }
         };
+        if mode == Mode::AiHook {
+            return ai_hook();
+        }
         let paths = match paths::app_paths() {
             Ok(paths) => paths,
             Err(error) => {
@@ -184,12 +192,33 @@ mod desktop {
             Mode::Quit => quit_running(paths),
             Mode::Install { quiet } => install(quiet),
             Mode::Uninstall { stage2, quiet } => uninstall(stage2, quiet),
+            Mode::AiHook => ai_hook(),
         };
         log::info!("Pulso: exit code {code}");
         if let Some(log) = &log {
             log.flush();
         }
         code
+    }
+
+    /// `--ai-hook`: records one Claude Code hook event (`pulso_core::ai::hook`). No log, no
+    /// window, no output and always exit code 0, so a hook can never disturb Claude Code.
+    fn ai_hook() -> u8 {
+        let input = std::io::stdin().lock();
+        let now = pulso_core::ai::unix_now();
+        match paths::app_paths() {
+            Ok(paths) => {
+                // Off in Pulso's settings (or unreadable settings): record nothing.
+                let config = Config::load(&paths.config_file());
+                let enabled = config.is_ok_and(|config| config.ai_waiting);
+                pulso_core::ai::hook::run(input, &paths.ai_dir(), now, enabled);
+            }
+            Err(_) => {
+                let mut input = input;
+                let _ = std::io::copy(&mut input, &mut std::io::sink());
+            }
+        }
+        EXIT_OK
     }
 
     /// `--quit`: the quit channel of `pulso-install`; where it is unavailable, the
@@ -312,9 +341,13 @@ mod desktop {
                 None
             }
         };
+        let ai_switches = AiSwitches::new(config.ai_waiting);
         let parts = HeadlessParts {
             config,
-            sampler: pulso_metrics::system_sampler(),
+            sampler: pulso_core::ai::with_reader(
+                pulso_metrics::system_sampler(),
+                AiReader::new(paths.ai_dir()).with_switches(ai_switches),
+            ),
             phone: Some(Box::new(phone)),
             status,
             stop: Arc::clone(&stop),

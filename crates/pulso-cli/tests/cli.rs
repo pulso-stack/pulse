@@ -6,6 +6,8 @@ use std::process::{Child, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use pulso_core::ai;
+use pulso_core::http::client::{self, LoopbackUrl};
 use pulso_core::http::listen;
 
 const BIN: &str = env!("CARGO_BIN_EXE_pulso-headless");
@@ -27,11 +29,17 @@ impl Server {
     /// connections. Another test may take the port before the server binds it; the server
     /// then exits, and a new port is tried.
     fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    /// `start` with more arguments.
+    fn start_with(extra: &[&str]) -> Self {
         for _ in 0..START_ATTEMPTS {
             let port = listen::bind_ephemeral().expect("free port").port();
             let port_text = port.to_string();
             let mut command = Command::new(BIN);
             command.args(["--fake-metrics", "--port", port_text.as_str()]);
+            command.args(extra);
             command.stdout(Stdio::null());
             let child = command.spawn().expect("start pulso-headless");
             let mut server = Self { child, port };
@@ -165,4 +173,72 @@ fn a_contract_check_outside_this_machine_is_refused() {
     let says_why = message.contains("only localhost addresses are allowed");
     assert!(says_why, "{message}");
     assert!(output.stdout.is_empty());
+}
+
+/// The `/api/stats` body of `server`.
+fn stats_of(server: &Server) -> String {
+    let url = LoopbackUrl::parse(&format!("{}/api/stats", server.url())).expect("url");
+    let response = client::get(&url, Duration::from_secs(3)).expect("GET /api/stats");
+    text(&response.body)
+}
+
+/// Polls `/api/stats` until `wanted` holds; returns how long that took (or `None`).
+fn time_until(server: &Server, limit: Duration, wanted: impl Fn(&str) -> bool) -> Option<Duration> {
+    let started = Instant::now();
+    while started.elapsed() < limit {
+        if wanted(&stats_of(server)) {
+            return Some(started.elapsed());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    None
+}
+
+#[test]
+fn a_hook_event_reaches_the_page_within_two_seconds() {
+    let dir = std::env::temp_dir().join(format!("pulso-cli-ai-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dir_text = dir.to_string_lossy().into_owned();
+    let server = Server::start_with(&["--ai-dir", dir_text.as_str()]);
+    let ready = run(&["--check-contract", server.url().as_str()]);
+    assert!(ready.status.success(), "{}", text(&ready.stderr));
+    assert!(
+        !stats_of(&server).contains("\"ai\""),
+        "no agent, no section"
+    );
+
+    // Exactly what Claude Code hands `pulso --ai-hook` when it shows a permission prompt.
+    let event = r#"{"session_id":"2f3c1a9e-7b4d-4c3e-9a1f-0d2b6c8e4a10","transcript_path":"/tmp/t.jsonl","cwd":"/work/secret","hook_event_name":"Notification","message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}"#;
+    ai::hook::run(event.as_bytes(), &dir, ai::unix_now(), true);
+    let waiting = "\"id\":\"2f3c1a9e\",\"state\":\"waiting\"";
+    let took = time_until(&server, Duration::from_secs(5), |body| {
+        body.contains(waiting)
+    });
+    let took = took.expect("the waiting state reached /api/stats");
+    // The phone polls once a second, so the server must show it within about one tick.
+    assert!(took < Duration::from_secs(2), "took {took:?}");
+    let body = stats_of(&server);
+    assert!(
+        !body.contains("secret") && !body.contains("permission to use"),
+        "{body}"
+    );
+    let strict = run(&["--check-contract", server.url().as_str(), "--strict"]);
+    assert!(strict.status.success(), "{}", text(&strict.stderr));
+
+    let answered = r#"{"session_id":"2f3c1a9e-7b4d-4c3e-9a1f-0d2b6c8e4a10","hook_event_name":"PostToolUse","tool_name":"Bash"}"#;
+    ai::hook::run(answered.as_bytes(), &dir, ai::unix_now(), true);
+    let working = "\"state\":\"working\"";
+    let took = time_until(&server, Duration::from_secs(5), |body| {
+        body.contains(working)
+    });
+    assert!(took.expect("working again") < Duration::from_secs(2));
+
+    let end = r#"{"session_id":"2f3c1a9e-7b4d-4c3e-9a1f-0d2b6c8e4a10","hook_event_name":"SessionEnd","reason":"other"}"#;
+    ai::hook::run(end.as_bytes(), &dir, ai::unix_now(), true);
+    let gone = time_until(&server, Duration::from_secs(5), |body| {
+        !body.contains("\"ai\"")
+    });
+    assert!(gone.expect("the section is gone") < Duration::from_secs(2));
+    drop(server);
+    let _ = std::fs::remove_dir_all(&dir);
 }

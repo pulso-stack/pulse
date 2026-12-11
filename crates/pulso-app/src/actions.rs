@@ -18,7 +18,7 @@ use crate::commands::{Action, ActionId};
 use crate::opener::{self, Target};
 use crate::phone_loop::{PhoneCommand, tail};
 use crate::status;
-use crate::{lifecycle, tray, window};
+use crate::{ai_setup, lifecycle, tray, window};
 
 /// Log lines in the support report (plan 4.3).
 const REPORT_LOG_LINES: usize = 50;
@@ -129,6 +129,8 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
             core.phone(PhoneCommand::RemoveTools);
         }
         ActionId::CodeSigningPolicy => opener::open(Target::SigningPolicy),
+        ActionId::AiWaitingOn => ai_setup::turn_on(core),
+        ActionId::AiWaitingOff => ai_setup::turn_off(core),
         ActionId::CloseWindow => {
             core.close_hint_done();
             window::close(app);

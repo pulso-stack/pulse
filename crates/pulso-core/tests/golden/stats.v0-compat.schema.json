@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Pulso /api/stats, complete sample, as loose as the v0 servers",
-  "description": "A sample with ready = true from the v0 Windows server, the v0 macOS server or the Rust server. Every number is a JSON number (v0 writes some integers as floats), cores may be empty, a disk label may be null or an empty string. Checked by pulso-headless --check-contract <url>.",
+  "description": "A sample with ready = true from the v0 Windows server, the v0 macOS server or the Rust server. Every number is a JSON number (v0 writes some integers as floats), cores may be empty, a disk label may be null or an empty string. The ai section is optional (the v0 servers never send it). Checked by pulso-headless --check-contract <url>.",
   "type": "object",
   "required": ["ready", "time", "host", "uptime", "cpu", "ram", "disks", "net", "gpu", "error"],
   "additionalProperties": false,
@@ -67,6 +67,27 @@
         "memTotal": { "type": ["number", "null"], "minimum": 0 }
       }
     },
-    "error": { "type": ["string", "null"] }
+    "error": { "type": ["string", "null"] },
+    "ai": {
+      "type": "object",
+      "required": ["sessions"],
+      "additionalProperties": false,
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tool", "id", "state", "age"],
+            "additionalProperties": false,
+            "properties": {
+              "tool": { "type": "string", "minLength": 1 },
+              "id": { "type": "string", "minLength": 1, "maxLength": 8 },
+              "state": { "type": "string", "minLength": 1 },
+              "age": { "type": "number", "minimum": 0 }
+            }
+          }
+        }
+      }
+    }
   }
 }

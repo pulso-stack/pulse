@@ -128,7 +128,9 @@ source code. Pulso sends nothing about you, your computer or your phone with tha
 sees what any download shows (IP address and time), as described in the
 [Google Privacy Policy](https://policies.google.com/privacy). You can avoid the download by
 choosing **Use Android tools from a folder...** instead. Links in the app (Google's terms, the
-Releases page, this page) open in your browser only when you click them. Details:
+Releases page, this page) open in your browser only when you click them. The optional
+[AI coding agents](#ai-coding-agents-optional) card keeps only each session's state and time, on
+this computer, and sends nothing anywhere. Details:
 [CODE_SIGNING.md, Privacy](CODE_SIGNING.md#privacy).
 
 ## Is this download legit?
@@ -155,11 +157,58 @@ Step-by-step verification: [SECURITY.md](SECURITY.md#verifying-a-download).
 - Network (download/upload)
 - Disks (usage and free space)
 - Computer name and uptime
+- Optional: whether Claude Code is working, waiting for you or done (see
+  [AI coding agents](#ai-coding-agents-optional))
 
 Each card has a small chart of the last 60 seconds. On Windows, the GPU temperature, name and
 total memory come from NVIDIA's `nvidia-smi` when an NVIDIA driver is installed. Without it, the
 GPU card shows usage and memory in use only; the GPU name and total memory for other GPUs are
 planned.
+
+## AI coding agents (optional)
+
+The phone sits next to the keyboard, so it can tell you when Claude Code needs your answer while
+its terminal is behind other windows. The card shows each recent session as **working**,
+**waiting for you** or **done**, with how long, and turns amber while a session waits.
+
+It is off until you turn it on in the Pulso window (**AI coding tools > Allow and turn on**).
+Pulso then adds its own hook entries to Claude Code's user settings (`.claude/settings.json` in
+your user folder, or in `CLAUDE_CONFIG_DIR`), next to yours: `pulso.exe --ai-hook` for
+`SessionStart`, `UserPromptSubmit`, `Notification` (permission prompts, questions, idle at the
+prompt), `PostToolUse`, `PostToolUseFailure`, `Stop`, `Interrupt` and `SessionEnd`. Claude Code
+versions that do not know an event skip that entry and keep the rest: `Interrupt` needs Claude
+Code 2.1.335 or later, and older versions show a warning such as `Unknown hook event
+"Interrupt" was ignored`, which is harmless (an interrupted tool still ends the turn).
+
+- **Windows needs Git for Windows.** Claude Code runs hooks with Git Bash when Git for Windows
+  is installed, and with PowerShell otherwise. Pulso's entries are written for bash, so without
+  Git Bash Pulso does not turn them on and the window says why. Pulso looks for Git Bash where
+  Claude Code does: `CLAUDE_CODE_GIT_BASH_PATH`, then `Gitinash.exe` under Program Files,
+  then beside the first `git.exe` on `PATH`. Set `CLAUDE_CODE_GIT_BASH_PATH` in the Windows user
+  environment variables, not only in a terminal profile, or Pulso does not see it.
+- **What is kept:** for each session, one small file in `%LOCALAPPDATA%\Pulso\ai` with the state
+  and when it began. The hook reads only the event name, the session id, the notification type
+  and whether the event comes from a subagent; your prompts, Claude's answers, tool input and
+  folder names are never stored or shown. The page shows the first 8 characters of the session
+  id to tell sessions apart.
+- **How your settings file is changed:** your own entries, every other setting and the order of
+  the keys stay as they are; indentation, line ends and a byte order mark are kept, and only the
+  line layout of short lists may change. The file is replaced in one step. If Pulso cannot write
+  the file back exactly apart from its own entries (duplicate keys, or values written as `1e3`
+  or `\u00e9`), or the file is not valid JSON, Pulso leaves it alone and the window says why.
+  Pulso keeps two copies in its data folder: the file as it was before Pulso's first change
+  (`claude-settings.orig.json`, never overwritten) and before its latest change
+  (`claude-settings.backup.json`).
+- **How it is undone:** **Turn off** first stops the hook from recording anything (Claude Code
+  sessions that are already running may keep calling it), removes the recorded sessions, then
+  removes only Pulso's entries; lists that you had before, even empty ones, stay. Uninstalling
+  Pulso removes the entries too. If the entries come from an older Pulso or point to another
+  copy of it, the window offers **Update**. If removing them fails (a read-only file, for
+  example), the window says why and offers **Remove entries** until they are gone.
+- **Limits:** Claude Code reports a permission prompt after it has waited about 6 seconds, and
+  the session shows "working" again once the allowed tool has finished (a subagent's tool does
+  not count). A session that ends without Claude Code saying so (a closed terminal) leaves the
+  card after a few hours.
 
 ## How it works
 

@@ -13,6 +13,8 @@
 #     the window, the next close destroys it and leaves no webview process, and `--quit`
 #     puts the phone back (reverse removed, stay awake restored) and ends within 10 s.
 #  5. Quit with a hung adb server (accepts, never answers) also ends within 10 s.
+#  6. The Claude Code hook under Git Bash, from a path with a space: the GUI-subsystem exe gets
+#     its standard input and bash waits for it (the state file exists when bash returns).
 #
 # Output: screenshots, reports, the fake adb logs and Pulso's log under -OutDir, one
 # ::notice with the facts and one ::error per failed gate.
@@ -443,7 +445,58 @@ Stop-Job -Job $hung -ErrorAction SilentlyContinue
 Remove-Job -Job $hung -Force -ErrorAction SilentlyContinue
 
 # ---------------------------------------------------------------------------------------------
-# 6. Report
+# 6. Claude Code hook under Git Bash
+# ---------------------------------------------------------------------------------------------
+# Claude Code runs `"<path with a space>/pulso.exe" --ai-hook` with Git Bash and the event on
+# standard input. The GUI-subsystem exe must get that input, print nothing, and bash must wait
+# for it: the state file exists as soon as bash returns.
+$gitBash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
+$configFile = Join-Path $env:APPDATA 'Pulso\config.json'
+$configBefore = $null
+if (Test-Path -LiteralPath $configFile) { $configBefore = [IO.File]::ReadAllText($configFile) }
+$utf8 = New-Object Text.UTF8Encoding($false)
+if (-not (Test-Path -LiteralPath $gitBash)) {
+    Add-Failure "Git Bash not found at $gitBash"
+} else {
+    $hookDir = Join-Path $OutDir 'Pulso Hook'
+    New-Item -ItemType Directory -Force -Path $hookDir | Out-Null
+    Copy-Item -LiteralPath $Exe -Destination (Join-Path $hookDir 'pulso.exe') -Force
+    $config = New-Object PSObject
+    if ($configBefore) { $config = $configBefore | ConvertFrom-Json }
+    $config | Add-Member -NotePropertyName 'ai_waiting' -NotePropertyValue $true -Force
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $configFile) | Out-Null
+    [IO.File]::WriteAllText($configFile, ($config | ConvertTo-Json -Depth 4), $utf8)
+    $program = (Join-Path $hookDir 'pulso.exe').Replace('\', '/')
+    $script = Join-Path $OutDir 'hook-command.sh'
+    [IO.File]::WriteAllText($script, "`"$program`" --ai-hook`n", $utf8)
+    $session = 'ui-windows-hook-check'
+    $hookEvent = '{"session_id":"' + $session + '","hook_event_name":"Notification","notification_type":"permission_prompt","message":"x"}'
+    $stateFile = Join-Path $dataDir "ai\session-claude-$session.json"
+    Remove-Item -LiteralPath $stateFile -ErrorAction SilentlyContinue
+    $hookOutput = $hookEvent | & $gitBash $script.Replace('\', '/') 2>&1
+    $facts['hook_bash_exit'] = $LASTEXITCODE
+    $facts['hook_output'] = "$hookOutput"
+    $facts['hook_state_written'] = Test-Path -LiteralPath $stateFile
+    $facts['hook_state'] = ''
+    if ($facts['hook_state_written']) {
+        $facts['hook_state'] = "$(([IO.File]::ReadAllText($stateFile) | ConvertFrom-Json).state)"
+    }
+    if ($facts['hook_bash_exit'] -ne 0) { Add-Failure "the hook under Git Bash exited with $($facts['hook_bash_exit'])" }
+    if ($facts['hook_output']) { Add-Failure "the hook printed something: $($facts['hook_output'])" }
+    if ($facts['hook_state'] -ne 'waiting') {
+        Add-Failure 'the hook under Git Bash did not write the waiting state before bash returned'
+    }
+    Remove-Item -LiteralPath $stateFile -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $hookDir -Recurse -Force -ErrorAction SilentlyContinue
+}
+if ($null -eq $configBefore) {
+    Remove-Item -LiteralPath $configFile -ErrorAction SilentlyContinue
+} else {
+    [IO.File]::WriteAllText($configFile, $configBefore, $utf8)
+}
+
+# ---------------------------------------------------------------------------------------------
+# 7. Report
 # ---------------------------------------------------------------------------------------------
 if (Test-Path -LiteralPath $logDir) {
     Copy-Item -LiteralPath $logDir -Destination (Join-Path $OutDir 'pulso-logs') -Recurse -Force

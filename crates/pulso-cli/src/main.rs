@@ -108,10 +108,13 @@ fn serve(options: ServeOptions) -> ExitCode {
         }
     };
     let phone = phone_service(&options);
-    let sampler: Box<dyn Sampler> = match options.fake_metrics {
+    let mut sampler: Box<dyn Sampler> = match options.fake_metrics {
         true => Box::new(FakeSampler),
         false => pulso_metrics::system_sampler(),
     };
+    if let Some(dir) = options.ai_dir {
+        sampler = pulso_core::ai::with_ai(sampler, dir);
+    }
     let config = Config {
         port: options.port,
         serial: options.serial,

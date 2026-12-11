@@ -6,12 +6,13 @@
 //! crash never leaves half a file.
 
 use std::fs;
-use std::io::{ErrorKind, Read, Write};
-use std::path::{Path, PathBuf};
+use std::io::{ErrorKind, Read};
+use std::path::Path;
 
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::atomic;
 use crate::error::CoreError;
 use crate::validate::{is_valid_package, is_valid_port, is_valid_serial, is_valid_version};
 
@@ -98,6 +99,10 @@ pub struct Config {
     pub autostart: bool,
     /// Platform-tools version whose download terms the user accepted.
     pub adb_consent_version: Option<String>,
+    /// "Show when Claude Code is waiting for you" is on: the hook records events and the
+    /// collector shows them (`crate::ai`). Claude Code sessions that are already running may
+    /// keep calling the hook after "Turn off"; while this is false the hook records nothing.
+    pub ai_waiting: bool,
 }
 
 impl Default for Config {
@@ -111,6 +116,7 @@ impl Default for Config {
             keep_phone: false,
             autostart: true,
             adb_consent_version: None,
+            ai_waiting: false,
         }
     }
 }
@@ -186,15 +192,7 @@ impl Config {
         if let Some(folder) = folder {
             fs::create_dir_all(folder)?;
         }
-        let temporary = temporary_path(path);
-        let mut written = write_new_file(&temporary, text.as_bytes());
-        if written.is_ok() {
-            written = fs::rename(&temporary, path);
-        }
-        if written.is_err() {
-            let _ = fs::remove_file(&temporary);
-        }
-        written.map_err(CoreError::Io)
+        atomic::write_atomically(path, text.as_bytes(), None).map_err(CoreError::Io)
     }
 }
 
@@ -202,22 +200,10 @@ fn invalid<T>(what: &str) -> Result<T, CoreError> {
     Err(CoreError::InvalidConfig(what.to_string()))
 }
 
-/// `config.json` becomes `config.json.tmp-<pid>`, in the same folder.
-fn temporary_path(path: &Path) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".tmp-{}", std::process::id()));
-    path.with_file_name(name)
-}
-
-fn write_new_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let mut file = fs::File::create(path)?;
-    file.write_all(bytes)?;
-    file.sync_all()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     fn scratch_dir(name: &str) -> PathBuf {
         let unique = format!("pulso-core-config-{}-{name}", std::process::id());
@@ -235,7 +221,7 @@ mod tests {
         let text = Config::default().to_json().unwrap();
         let expected = "{\n  \"port\": \"auto\",\n  \"last_port\": null,\n  \"serial\": null,\n  \
             \"browser\": null,\n  \"keep_awake\": true,\n  \"keep_phone\": false,\n  \
-            \"autostart\": true,\n  \"adb_consent_version\": null\n}\n";
+            \"autostart\": true,\n  \"adb_consent_version\": null,\n  \"ai_waiting\": false\n}\n";
         assert_eq!(text, expected);
         assert_eq!(Config::from_json(&text).unwrap(), Config::default());
     }
@@ -251,6 +237,7 @@ mod tests {
             keep_phone: true,
             autostart: false,
             adb_consent_version: Some("37.0.3".to_string()),
+            ai_waiting: true,
         };
         let text = config.to_json().unwrap();
         assert!(text.contains("\"port\": 9090"));

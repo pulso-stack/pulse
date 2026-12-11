@@ -71,10 +71,14 @@ pub enum ActionId {
     Quit,
     /// Remove Pulso from this Mac (M7/M8).
     Uninstall,
+    /// "Turn on" in AI coding tools: add Pulso's hook to Claude Code's settings.
+    AiWaitingOn,
+    /// "Turn off" in AI coding tools: remove Pulso's hook entries.
+    AiWaitingOff,
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 24] = [
+pub const ACTIONS: [(ActionId, &str); 26] = [
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
     (ActionId::TryAgain, "try_again"),
@@ -99,6 +103,8 @@ pub const ACTIONS: [(ActionId, &str); 24] = [
     (ActionId::CloseWindow, "close_window"),
     (ActionId::Quit, "quit"),
     (ActionId::Uninstall, "uninstall"),
+    (ActionId::AiWaitingOn, "ai_waiting_on"),
+    (ActionId::AiWaitingOff, "ai_waiting_off"),
 ];
 
 impl ActionId {
@@ -206,6 +212,10 @@ mod tests {
             Action::parse("quit", Some("now")),
             Err(ActionError::BadValue)
         );
+        let on = Action::parse("ai_waiting_on", None);
+        assert_eq!(on, Ok(Action::Plain(ActionId::AiWaitingOn)));
+        let off = Action::parse("ai_waiting_off", Some("now"));
+        assert_eq!(off, Err(ActionError::BadValue));
         assert_eq!(Action::parse("rm -rf", None), Err(ActionError::Unknown));
         assert_eq!(Action::parse("Quit", None), Err(ActionError::Unknown));
         assert_eq!(Action::parse("", None), Err(ActionError::Unknown));

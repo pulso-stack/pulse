@@ -62,3 +62,11 @@ path = "fuzz_targets/extract_zip.rs"
 test = false
 doc = false
 bench = false
+
+# The AI agent feature: hook input, AI folder state files, Claude Code's settings file.
+[[bin]]
+name = "ai_input"
+path = "fuzz_targets/ai_input.rs"
+test = false
+doc = false
+bench = false

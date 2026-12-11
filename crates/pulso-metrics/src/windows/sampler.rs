@@ -121,6 +121,7 @@ impl Sampler for WindowsSampler {
             net: self.net.get().cloned().unwrap_or(Net { down: 0, up: 0 }),
             gpu: self.gpu.latest(),
             error: (!errors.is_empty()).then(|| errors.join("; ")),
+            ai: None,
         }
     }
 }

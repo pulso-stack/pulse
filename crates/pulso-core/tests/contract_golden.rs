@@ -1,15 +1,20 @@
 //! Golden tests of the `/api/stats` contract (plan section 3.5).
 //!
 //! `golden/stats.rust.json` is the exact text the Rust model serializes for a fixed sample.
+//! `golden/stats.rust-ai.json` is the same sample with the optional `ai` section.
 //! `golden/stats.v0-windows.json` and `golden/stats.v0-macos.json` show the shapes the v0
 //! servers produce (written from `windows/server.ps1` and `macos/server.pl`: floats where the
 //! Rust server sends integers, empty `cores`, an empty label). The live comparison against
 //! running v0 servers is the `contract` job of `rust-core.yml`.
 
 use pulso_core::contract::{Level, check_document};
-use pulso_core::model::{COLLECTOR_RESTARTING_JSON, Cpu, Disk, Gpu, INITIAL_JSON, Net, Ram, Stats};
+use pulso_core::model::{
+    Ai, AiSession, AiState, AiTool, COLLECTOR_RESTARTING_JSON, Cpu, Disk, Gpu, INITIAL_JSON, Net,
+    Ram, Stats,
+};
 
 const RUST_SAMPLE: &str = include_str!("golden/stats.rust.json");
+const RUST_AI_SAMPLE: &str = include_str!("golden/stats.rust-ai.json");
 const V0_WINDOWS_SAMPLE: &str = include_str!("golden/stats.v0-windows.json");
 const V0_MACOS_SAMPLE: &str = include_str!("golden/stats.v0-macos.json");
 
@@ -55,6 +60,7 @@ fn sample() -> Stats {
         },
         gpu: Some(gpu),
         error: None,
+        ai: None,
     }
 }
 
@@ -191,4 +197,68 @@ fn the_documents_served_before_the_first_sample_are_not_samples() {
         assert_eq!(value["ready"], false);
         assert!(!check_document(json, Level::V0Compat).is_empty());
     }
+}
+
+fn ai_sample() -> Stats {
+    let session = |id: &str, state, age| AiSession {
+        tool: AiTool::Claude,
+        id: id.to_string(),
+        state,
+        age,
+    };
+    Stats {
+        ai: Some(Ai {
+            sessions: vec![
+                session("2f3c1a9e", AiState::Waiting, 42),
+                session("7b4d4c3e", AiState::Working, 610),
+            ],
+        }),
+        ..sample()
+    }
+}
+
+#[test]
+fn the_ai_sample_serializes_to_its_golden_text_and_back() {
+    assert_eq!(json_of(&ai_sample()), RUST_AI_SAMPLE.trim_end());
+    let parsed: Stats = serde_json::from_str(RUST_AI_SAMPLE).expect("parse the golden text");
+    assert_eq!(parsed, ai_sample());
+}
+
+#[test]
+fn the_ai_section_keeps_both_schemas_and_is_optional() {
+    assert_clean(RUST_AI_SAMPLE, Level::V0Compat);
+    assert_clean(RUST_AI_SAMPLE, Level::Strict);
+    // Without agents the section is left out, so the sample is the v0 shape exactly.
+    assert!(!json_of(&sample()).contains("\"ai\""));
+    let mut empty = ai_sample();
+    empty.ai = Some(Ai {
+        sessions: Vec::new(),
+    });
+    assert_clean(&json_of(&empty), Level::Strict);
+}
+
+#[test]
+fn ai_sessions_are_checked() {
+    let unknown_state = RUST_AI_SAMPLE.replace("\"waiting\"", "\"asleep\"");
+    assert_clean(&unknown_state, Level::V0Compat);
+    let problems = check_document(&unknown_state, Level::Strict);
+    assert!(
+        problems.iter().any(|p| p.contains("Rust model")),
+        "{problems:#?}"
+    );
+    let unknown_tool = RUST_AI_SAMPLE.replace("\"claude\"", "\"cursor\"");
+    assert!(!check_document(&unknown_tool, Level::Strict).is_empty());
+    let long_id = RUST_AI_SAMPLE.replace("2f3c1a9e", "2f3c1a9e-7b4d");
+    let problems = check_document(&long_id, Level::V0Compat);
+    assert_eq!(problems, ["$.ai.sessions[0].id: length 13 is above 8"]);
+    let negative = RUST_AI_SAMPLE.replace("\"age\":42", "\"age\":-1");
+    let problems = check_document(&negative, Level::V0Compat);
+    assert_eq!(problems, ["$.ai.sessions[0].age: -1 is below 0"]);
+    let extra = RUST_AI_SAMPLE.replace("\"age\":42", "\"age\":42,\"cwd\":\"C:/work\"");
+    let problems = check_document(&extra, Level::V0Compat);
+    let named = "$.ai.sessions[0]: key \"cwd\" is not part of the contract".to_string();
+    assert!(problems.contains(&named), "{problems:#?}");
+    let null = RUST_SAMPLE.replace("\"error\":null}", "\"error\":null,\"ai\":null}");
+    let problems = check_document(&null, Level::V0Compat);
+    assert_eq!(problems, ["$.ai: expected object, found null"]);
 }

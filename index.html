@@ -19,6 +19,7 @@
     --down: #4dd0e1;
     --up: #ffb74d;
     --alert: #ff6b6b;
+    --wait: #ffb300;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body { height: 100%; }
@@ -108,6 +109,21 @@
   .bar div { height: 100%; background: var(--gpu); border-radius: 5px; }
   .bar div.full { background: var(--alert); }
 
+  /* AI coding agents: a full-width row, shown only while some session is recent */
+  #ai { grid-area: ai; gap: 4px; }
+  #ai[hidden] { display: none; }
+  #app.has-ai { grid-template-rows: auto auto repeat(3, 1fr); grid-template-areas: "top top" "ai ai" "cpu ram" "gpu net" "disks disks"; }
+  @media (orientation: landscape) {
+    #app.has-ai { grid-template-rows: 1fr 1fr auto; grid-template-areas: "top cpu ram gpu" "top net disks disks" "ai ai ai ai"; }
+  }
+  #ai.waiting { border-color: var(--wait); background: #2a2110; }
+  #ai.waiting .title { color: var(--wait); }
+  .ai-row { display: flex; justify-content: space-between; gap: 10px; font-size: 17px; white-space: nowrap; }
+  .ai-row .tag { color: var(--muted); font-size: 13px; margin-left: 6px; }
+  .ai-row .state { color: var(--muted); overflow: hidden; text-overflow: ellipsis; }
+  .ai-row.waiting .state { color: var(--wait); font-weight: 700; }
+  .ai-row.working .state { color: var(--text); }
+
   .hot { color: var(--alert); }
   .disconnected .card:not(#top) { opacity: .35; }
 </style>
@@ -150,6 +166,11 @@
       <div class="value" style="color:var(--up)" id="upValue">--</div>
     </div>
     <canvas class="chart" id="netChart"></canvas>
+  </section>
+
+  <section class="card" id="ai" hidden>
+    <div class="title" id="aiTitle">AI agents</div>
+    <div id="aiList"></div>
   </section>
 
   <section class="card" id="disks">
@@ -293,6 +314,8 @@ function render(s) {
   $('upValue').textContent = '↑ ' + formatSpeed(s.net.up);
   netChart.add([s.net.down, s.net.up]);
 
+  renderAi(s.ai);
+
   // Disks (text is set with textContent: volume names never become HTML)
   const list = $('diskList');
   list.textContent = '';
@@ -307,6 +330,49 @@ function render(s) {
     if (d.usage >= 90) fill.className = 'full';
     bar.appendChild(fill);
     row.append(label, bar);
+    list.appendChild(row);
+  });
+}
+
+/* ================= AI coding agents ================= */
+// s.ai is optional: absent while no agent has reported anything (and on older servers).
+const AI_TOOLS = { claude: 'Claude Code' };
+const AI_STATES = { waiting: 'waiting for you', working: 'working', done: 'done', idle: 'ready' };
+// Own keys only: a state named like an Object method ("constructor") is not a label.
+const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null);
+function formatAge(sec) {
+  if (sec < 60) return sec + ' s';
+  if (sec < 3600) return Math.floor(sec / 60) + ' min';
+  return Math.floor(sec / 3600) + ' h ' + String(Math.floor(sec % 3600 / 60)).padStart(2, '0');
+}
+function renderAi(ai) {
+  const sessions = (ai && Array.isArray(ai.sessions)) ? ai.sessions : [];
+  const card = $('ai');
+  const show = sessions.length > 0;
+  if (card.hidden === show) {
+    card.hidden = !show;
+    $('app').classList.toggle('has-ai', show);
+    charts.forEach(c => c.draw());
+  }
+  if (!show) return;
+  const waiting = sessions.some(x => x.state === 'waiting');
+  card.classList.toggle('waiting', waiting);
+  $('aiTitle').textContent = waiting ? 'Needs you' : 'AI agents';
+  const list = $('aiList');
+  list.textContent = '';
+  sessions.forEach(x => {
+    const row = document.createElement('div');
+    row.className = 'ai-row ' + (own(AI_STATES, x.state) ? x.state : '');
+    const name = document.createElement('span');
+    name.textContent = own(AI_TOOLS, x.tool) || String(x.tool);
+    if (sessions.length > 1) {
+      const tag = document.createElement('span'); tag.className = 'tag';
+      tag.textContent = String(x.id);
+      name.appendChild(tag);
+    }
+    const state = document.createElement('span'); state.className = 'state';
+    state.textContent = (own(AI_STATES, x.state) || String(x.state)) + ' · ' + formatAge(Number(x.age) || 0);
+    row.append(name, state);
     list.appendChild(row);
   });
 }

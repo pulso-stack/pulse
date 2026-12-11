@@ -59,6 +59,7 @@ impl Sampler for FakeSampler {
             net,
             gpu: Some(gpu),
             error: None,
+            ai: None,
         }
     }
 }

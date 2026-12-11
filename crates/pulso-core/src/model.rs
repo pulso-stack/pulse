@@ -34,6 +34,10 @@ pub struct Stats {
     pub gpu: Option<Gpu>,
     /// Error of the current tick, or null.
     pub error: Option<String>,
+    /// AI coding agents on this PC. Optional and added after v0: absent (not null) while no
+    /// agent has reported anything, so a document without it keeps the contract.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai: Option<Ai>,
 }
 
 /// Processor usage in percent.
@@ -100,6 +104,60 @@ pub struct Gpu {
     pub mem_total: Option<u64>,
 }
 
+/// What the AI coding agents on this PC are doing (`pulso_core::ai`). Only states, ages and
+/// short session tags: nothing from a conversation, no folder names.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Ai {
+    /// One entry per recent session, those waiting for the user first.
+    pub sessions: Vec<AiSession>,
+}
+
+/// One session of an AI coding agent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiSession {
+    /// Which agent.
+    pub tool: AiTool,
+    /// The first characters of the session id, to tell sessions apart.
+    pub id: String,
+    /// What the session is doing.
+    pub state: AiState,
+    /// Seconds since the session entered this state.
+    pub age: u64,
+}
+
+/// An AI coding agent Pulso knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiTool {
+    /// Claude Code.
+    Claude,
+}
+
+impl AiTool {
+    /// The name used in the contract and in file names.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Claude => "claude",
+        }
+    }
+}
+
+/// The state of an AI coding agent session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AiState {
+    /// Waiting for the user: a permission prompt, a question, or idle at the prompt.
+    Waiting,
+    /// Working on the user's request.
+    Working,
+    /// The turn is finished.
+    Done,
+    /// Started, no request yet.
+    Idle,
+}
+
 /// Rounds a percentage to the one decimal the contract promises.
 pub fn round1(value: f64) -> f64 {
     (value * 10.0).round() / 10.0
@@ -145,6 +203,7 @@ mod tests {
             },
             gpu: Some(gpu),
             error: None,
+            ai: None,
         }
     }
 

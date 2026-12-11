@@ -58,6 +58,11 @@ impl AppPaths {
         }
     }
 
+    /// The AI folder: one state file per AI coding agent session (`crate::ai`).
+    pub fn ai_dir(&self) -> PathBuf {
+        self.data_dir.join(crate::ai::AI_FOLDER)
+    }
+
     /// Full path of the settings file.
     pub fn config_file(&self) -> PathBuf {
         self.config_dir.join(CONFIG_FILE_NAME)
@@ -111,6 +116,7 @@ mod tests {
         let paths = AppPaths::windows(roaming, local);
         assert_eq!(paths.config_dir, roaming.join("Pulso"));
         assert_eq!(paths.data_dir, local.join("Pulso"));
+        assert_eq!(paths.ai_dir(), local.join("Pulso").join("ai"));
         assert_eq!(paths.log_dir, local.join("Pulso").join("logs"));
         let file = roaming.join("Pulso").join("config.json");
         assert_eq!(paths.config_file(), file);
