@@ -6,6 +6,10 @@ use std::time::Duration;
 use crate::error::InstallError;
 use crate::os;
 
+/// How long `--quit`, the installer and the uninstaller wait for the running Pulso to end
+/// (plan 3.2). Quit in the running Pulso ends the process within this time.
+pub const QUIT_WAIT: Duration = Duration::from_secs(15);
+
 /// Called once, on a background thread, when another process asks this one to quit.
 pub type QuitHandler = Box<dyn FnOnce() + Send + 'static>;
 

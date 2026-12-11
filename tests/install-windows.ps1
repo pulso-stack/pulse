@@ -232,7 +232,21 @@ function Invoke-Quit {
     $deadline = (Get-Date).AddSeconds(15)
     while (@(Get-InstalledProcess).Count -gt 0 -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 200 }
     Assert-That ($code -eq 0) "--quit exit code $code (expected 0)"
-    Assert-That (@(Get-InstalledProcess).Count -eq 0) "the running Pulso ended ($($watch.ElapsedMilliseconds) ms)"
+    $ended = @(Get-InstalledProcess).Count -eq 0
+    Assert-That ($ended) "the running Pulso ended ($($watch.ElapsedMilliseconds) ms)"
+    if (($code -ne 0) -or -not $ended) { Save-AppLog "quit-$($script:Phase)" }
+}
+
+# Copies Pulso's log folder into the artifact (the uninstall phases delete it later).
+function Save-AppLog([string]$Label) {
+    $logs = Join-Path $P.DataDir 'logs'
+    if (-not (Test-Path -LiteralPath $logs)) { return }
+    $target = Join-Path $OutDir ('app-log-' + ($Label -replace '[^A-Za-z0-9-]+', '-'))
+    New-Item -ItemType Directory -Force -Path $target | Out-Null
+    foreach ($file in @(Get-ChildItem -LiteralPath $logs -File -Filter '*.log')) {
+        Set-Content -LiteralPath (Join-Path $target $file.Name) -Value (Read-SharedText $file.FullName) -Encoding utf8 -NoNewline
+    }
+    Add-Fact "Pulso's log saved to the artifact: $(Split-Path -Leaf $target)"
 }
 
 function Get-State {
@@ -460,6 +474,40 @@ Invoke-Phase 'same version opened again' {
     Start-Sleep -Seconds 2
     Assert-That (@(Get-InstalledProcess).Count -eq 1) "one installed Pulso runs ($(@(Get-InstalledProcess).Count))"
     Invoke-Quit
+}
+
+# Building the window keeps the event loop inside one event until WebView2 is ready, and the
+# loop takes the exit request only after it: on a cold runner the first window took more than
+# 15 s, so `--quit` timed out while the window was still being created. The ci-hooks build
+# holds the loop on purpose (PULSO_CI_HOLD_WINDOW_MS); Quit must end the process anyway.
+Invoke-Phase 'quit while the window is being created' {
+    Stop-AllPulso
+    $log = Join-Path $P.DataDir 'logs\pulso_rCURRENT.log'
+    $logStart = 0
+    if (Test-Path -LiteralPath $log) { $logStart = (Read-SharedText $log).Length }
+    $info = [System.Diagnostics.ProcessStartInfo]::new($P.InstalledExe)
+    $info.UseShellExecute = $false
+    $info.WorkingDirectory = $env:SystemRoot
+    $info.ArgumentList.Add('--autostart')
+    $info.Environment['PULSO_CI_HOLD_WINDOW_MS'] = '60000'
+    $null = [System.Diagnostics.Process]::Start($info)
+    Assert-That ((Find-PulsoPort) -gt 0) 'the installed copy runs (tray only)'
+    # A second launch of the installed exe asks the running one for its window.
+    $code = Invoke-Pulso $P.InstalledExe @() 60
+    Assert-That ($code -eq 0) "second launch exit code $code (expected 0: it hands over and ends)"
+    Start-Sleep -Seconds 1
+    Invoke-Quit
+    $text = ''
+    if (Test-Path -LiteralPath $log) { $text = Read-SharedText $log }
+    # A rotation (1 MB) starts a new file: then all of it is new.
+    if ($text.Length -ge $logStart) { $text = $text.Substring($logStart) }
+    $held = $text -match 'ci-hooks: the event loop is held'
+    $fallback = $text -match 'the event loop did not take the exit within'
+    Assert-That $held 'the event loop was held while the window was being created'
+    Assert-That $fallback 'Quit ended the process without the event loop'
+    if (-not ($held -and $fallback)) { Save-AppLog "log-$($script:Phase)" }
+    # A Pulso left running would make the next phase fail too.
+    Stop-AllPulso
 }
 
 $other = Join-Path $downloads 'Pulso-other-build-Setup.exe'

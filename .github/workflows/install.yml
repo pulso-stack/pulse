@@ -5,6 +5,7 @@
 # the trace file named by PULSO_CI_TRACE. tests/install-windows.ps1 then drives the Setup exe
 # through: fresh install (files, shortcut, uninstall key, Run value, no Mark of the Web),
 # start + tests/smoke.ps1 on the port, `--quit`, same-version reopen (no copy, no dialog),
+# `--quit` while the window is being created (event loop held by a ci-hooks variable),
 # upgrade over a running Pulso, uninstall (leaves nothing but the documented stage-2 copy in
 # TEMP; notices a pending phone restore), stage 2 refusing a different build and a junction,
 # v0 detection (mutex; HttpListener on a non-default port, port carried, Startup .lnk

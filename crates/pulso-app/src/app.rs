@@ -492,7 +492,10 @@ fn on_run_event(app: &AppHandle, event: RunEvent) {
         // `AppHandle::exit` carries a code and goes through.
         RunEvent::ExitRequested { code, api, .. } => match code {
             None => api.prevent_exit(),
-            Some(code) => log::info!("lifecycle: exit requested ({code})"),
+            Some(code) => {
+                log::info!("lifecycle: exit requested ({code})");
+                lifecycle::on_exit_taken();
+            }
         },
         RunEvent::WindowEvent {
             label,

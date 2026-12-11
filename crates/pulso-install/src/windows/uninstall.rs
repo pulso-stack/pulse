@@ -34,10 +34,9 @@ use pulso_adb::journal::{self, Journal};
 use super::{dialog, paths, quit, registry};
 use crate::error::InstallError;
 use crate::fsutil::{self, Entry};
+use crate::quit_channel::QUIT_WAIT;
 use crate::trace;
 
-/// How long the uninstaller waits for the running Pulso to quit (it restores the phone).
-const QUIT_WAIT: Duration = Duration::from_secs(15);
 /// How long "Try again" lets a started Pulso find the phone before asking it to quit.
 const RESTORE_WINDOW: Duration = Duration::from_secs(12);
 

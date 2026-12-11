@@ -4,9 +4,12 @@
 //! a worker stops accepting connections, lets the phone loop put the phone back (bounded by
 //! `phone_loop::RESTORE_BUDGET`), stops Pulso's own adb server, then ends the event loop.
 //! Whatever is still running after [`QUIT_BUDGET`] is abandoned: Quit always returns in
-//! under 10 s, even with a hung adb server.
+//! under 10 s, even with a hung adb server. When the event loop has not taken the exit
+//! request [`EXIT_GRACE`] after that (a window still being built holds it), or has not ended
+//! [`TEARDOWN_GRACE`] after taking it, the worker ends the process itself.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -20,6 +23,20 @@ use crate::{tray, window};
 
 /// Longest time Quit waits for the workers (plan 4.4: restore bounded by 10 s).
 pub const QUIT_BUDGET: Duration = Duration::from_millis(9_500);
+
+/// Longest time the event loop gets to take the exit request. It takes it only between two
+/// events, and building the window keeps it inside one event until WebView2 is ready, which
+/// can take tens of seconds on a cold start.
+pub const EXIT_GRACE: Duration = Duration::from_millis(2_500);
+
+/// Extra time for the teardown (windows, webviews, tray) once the event loop took the exit
+/// request. [`QUIT_BUDGET`] + [`EXIT_GRACE`] + this stays below
+/// [`pulso_install::quit_channel::QUIT_WAIT`], what `--quit`, the installer and the
+/// uninstaller wait.
+pub const TEARDOWN_GRACE: Duration = Duration::from_millis(2_000);
+
+/// Set once the event loop took the exit request (see [`on_exit_taken`]).
+static EXIT_TAKEN: AtomicBool = AtomicBool::new(false);
 
 /// Called in the running instance when Pulso is started again.
 pub fn on_second_launch(app: &AppHandle, args: Vec<String>, _cwd: String) {
@@ -57,11 +74,49 @@ pub fn quit_with(app: &AppHandle, code: i32) {
                 shutdown_bounded(running);
             }
             app.exit(code);
+            end_process_late(code);
         });
     if let Err(error) = spawned {
         log::error!("lifecycle: quit thread failed ({error}); exiting now");
-        std::process::exit(0);
+        end_process(code);
     }
+}
+
+/// The event loop took the exit request (`RunEvent::ExitRequested` with a code).
+pub fn on_exit_taken() {
+    EXIT_TAKEN.store(true, Ordering::SeqCst);
+}
+
+/// Called on the quit worker after `AppHandle::exit`; never returns.
+/// A normal exit ends the process from `main` while this thread sleeps. When the event loop
+/// has not taken the request after [`EXIT_GRACE`], it is stuck in one event (a window still
+/// being built); when it took it but is still tearing down after [`TEARDOWN_GRACE`] more, the
+/// teardown hangs. Either way the process ends here.
+///
+/// Ending it here skips the event loop's own cleanup: the tray icon is not removed and stays
+/// in the notification area until the pointer passes over it. Removing it from this thread
+/// is not possible (tray-icon's handle is `Rc`-based and lives on the main thread).
+fn end_process_late(code: i32) -> ! {
+    thread::sleep(EXIT_GRACE);
+    if !EXIT_TAKEN.load(Ordering::SeqCst) {
+        log::warn!(
+            "lifecycle: the event loop did not take the exit within {} ms; ending the process",
+            EXIT_GRACE.as_millis()
+        );
+        end_process(code);
+    }
+    thread::sleep(TEARDOWN_GRACE);
+    log::warn!(
+        "lifecycle: the teardown did not end within {} ms; ending the process",
+        TEARDOWN_GRACE.as_millis()
+    );
+    end_process(code);
+}
+
+/// Flushes the log and ends the process with `code`.
+fn end_process(code: i32) -> ! {
+    log::logger().flush();
+    std::process::exit(code);
 }
 
 /// Stops the workers, waiting at most [`QUIT_BUDGET`]; true when they stopped in time.
@@ -113,4 +168,20 @@ pub fn on_exit(app: &AppHandle) {
         shutdown_bounded(running);
     }
     log::info!("lifecycle: event loop ended");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `--quit`, the installer and the uninstaller wait `QUIT_WAIT` for the running Pulso to
+    /// end; the slowest Quit (workers abandoned, then a hung teardown) must end before that.
+    #[test]
+    fn quit_ends_before_the_callers_give_up() {
+        let slowest = QUIT_BUDGET + EXIT_GRACE + TEARDOWN_GRACE;
+        assert!(
+            slowest < pulso_install::quit_channel::QUIT_WAIT,
+            "{slowest:?}"
+        );
+    }
 }
