@@ -14,7 +14,9 @@
 #     puts the phone back (reverse removed, stay awake restored) and ends within 10 s.
 #  5. Quit with a hung adb server (accepts, never answers) also ends within 10 s.
 #  6. The Claude Code hook under Git Bash, from a path with a space: the GUI-subsystem exe gets
-#     its standard input and bash waits for it (the state file exists when bash returns).
+#     its standard input and bash waits for it (the state file exists when bash returns); the
+#     status line bridge prints its line, and its wrapper hands the input on to the user's
+#     command, also when pulso.exe is missing.
 #
 # Output: screenshots, reports, the fake adb logs and Pulso's log under -OutDir, one
 # ::notice with the facts and one ::error per failed gate.
@@ -464,6 +466,7 @@ if (-not (Test-Path -LiteralPath $gitBash)) {
     $config = New-Object PSObject
     if ($configBefore) { $config = $configBefore | ConvertFrom-Json }
     $config | Add-Member -NotePropertyName 'ai_waiting' -NotePropertyValue $true -Force
+    $config | Add-Member -NotePropertyName 'ai_usage' -NotePropertyValue $true -Force
     New-Item -ItemType Directory -Force -Path (Split-Path -Parent $configFile) | Out-Null
     [IO.File]::WriteAllText($configFile, ($config | ConvertTo-Json -Depth 4), $utf8)
     $program = (Join-Path $hookDir 'pulso.exe').Replace('\', '/')
@@ -486,6 +489,29 @@ if (-not (Test-Path -LiteralPath $gitBash)) {
     if ($facts['hook_state'] -ne 'waiting') {
         Add-Failure 'the hook under Git Bash did not write the waiting state before bash returned'
     }
+    # The status line bridge: alone it prints Pulso's line; wrapping the user's command (here
+    # `cat`) it hands the input on unchanged, also when pulso.exe is missing (`|| cat`).
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $statusInput = '{"model":{"display_name":"Opus"},"rate_limits":{"five_hour":{"used_percentage":23,"resets_at":' + ($now + 3600) + '},"seven_day":{"used_percentage":41,"resets_at":' + ($now + 86400) + '}}}'
+    $usageFile = Join-Path $dataDir 'ai\usage-claude.json'
+    Remove-Item -LiteralPath $usageFile -ErrorAction SilentlyContinue
+    $plainScript = Join-Path $OutDir 'statusline-plain.sh'
+    [IO.File]::WriteAllText($plainScript, "`"$program`" --statusline`n", $utf8)
+    $plainOutput = ($statusInput | & $gitBash $plainScript.Replace('\', '/') 2>&1) -join "`n"
+    $facts['statusline_plain_output'] = $plainOutput
+    $facts['statusline_usage_written'] = Test-Path -LiteralPath $usageFile
+    if ($plainOutput -notmatch '5h 23%') { Add-Failure "the status line under Git Bash printed: $plainOutput" }
+    if (-not $facts['statusline_usage_written']) { Add-Failure 'the status line bridge did not store the usage numbers' }
+    foreach ($case in @(@{ Name = 'wrapped'; Program = $program }, @{ Name = 'missing'; Program = "$($hookDir.Replace('\', '/'))/gone.exe" })) {
+        $wrapScript = Join-Path $OutDir "statusline-$($case.Name).sh"
+        $wrapText = "{ `"$($case.Program)`" --statusline --pass-through || cat; } | (`ncat`n)`n"
+        [IO.File]::WriteAllText($wrapScript, $wrapText, $utf8)
+        $wrapOutput = (($statusInput | & $gitBash $wrapScript.Replace('\', '/') 2>$null) -join "`n").Trim()
+        $facts["statusline_$($case.Name)_passes_input"] = ($wrapOutput -eq $statusInput)
+        if ($wrapOutput -ne $statusInput) { Add-Failure "the $($case.Name) status line did not hand the input on: $wrapOutput" }
+    }
+    Remove-Item -LiteralPath $usageFile -ErrorAction SilentlyContinue
+
     Remove-Item -LiteralPath $stateFile -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $hookDir -Recurse -Force -ErrorAction SilentlyContinue
 }

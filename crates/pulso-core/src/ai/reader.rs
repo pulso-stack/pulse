@@ -1,17 +1,24 @@
-//! Reads the AI folder for `/api/stats`. The collector calls it once per tick (1 s), so a state
-//! the hook writes reaches the phone, which polls every second, within about 2 s.
+//! Reads what the AI coding agents reported, for `/api/stats`. The collector calls it once per
+//! tick (1 s), so a state the hook writes reaches the phone, which polls every second, within
+//! about 2 s.
 //!
 //! A session is shown for a limited time after it entered its state, because a terminal that is
 //! closed or killed sends no `SessionEnd`: `working` for 6 h, `waiting` for 2 h, `done` and
 //! `idle` for 1 h. Sessions waiting for the user come first.
+//!
+//! Plan usage ([`super::usage`]) comes from `usage-claude.json` in the same folder (read every
+//! tick, it is tiny) and, only while the Codex switch is on, from Codex's logs (read every 15 s
+//! at most). An agent whose numbers are older than 24 hours is not shown.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use super::state::{self, SessionFile};
-use super::{SHORT_ID_LEN, unix_now};
-use crate::model::{Ai, AiSession, AiState, Stats};
+use super::usage::{self, CLAUDE_USAGE_FILE, Snapshot};
+use super::{SHORT_ID_LEN, codex, unix_now};
+use crate::model::{Ai, AiSession, AiState, AiUsage, Stats};
 use crate::sampler::Sampler;
 
 /// Most sessions sent to the page.
@@ -36,18 +43,23 @@ fn rank(state: AiState) -> u8 {
 }
 
 /// Which AI features are on in Pulso's settings, shared by the window and the collector. Data
-/// of a feature that is off is never shown, even if a hook that is still configured somewhere
-/// wrote it.
+/// of a feature that is off is never shown, even if an entry that is still configured
+/// somewhere wrote it, and Codex's folder is not read at all while Codex is off.
 #[derive(Debug)]
 pub struct AiSwitches {
     waiting: AtomicBool,
+    usage: AtomicBool,
+    codex: AtomicBool,
 }
 
 impl AiSwitches {
-    /// Switches with "Show when Claude Code is waiting" set to `waiting`.
-    pub fn new(waiting: bool) -> Arc<Self> {
+    /// Switches for "Show when Claude Code is waiting" (`waiting`), "Show Claude Code's usage
+    /// limits" (`usage`) and "Show Codex's usage limits" (`codex`).
+    pub fn new(waiting: bool, usage: bool, codex: bool) -> Arc<Self> {
         Arc::new(Self {
             waiting: AtomicBool::new(waiting),
+            usage: AtomicBool::new(usage),
+            codex: AtomicBool::new(codex),
         })
     }
 
@@ -60,21 +72,49 @@ impl AiSwitches {
     pub fn set_waiting(&self, on: bool) {
         self.waiting.store(on, Ordering::SeqCst);
     }
+
+    /// "Show Claude Code's usage limits" is on.
+    pub fn usage(&self) -> bool {
+        self.usage.load(Ordering::SeqCst)
+    }
+
+    /// Turns "Show Claude Code's usage limits" on or off.
+    pub fn set_usage(&self, on: bool) {
+        self.usage.store(on, Ordering::SeqCst);
+    }
+
+    /// "Show Codex's usage limits" is on: only then is Codex's folder read.
+    pub fn codex(&self) -> bool {
+        self.codex.load(Ordering::SeqCst)
+    }
+
+    /// Turns "Show Codex's usage limits" on or off.
+    pub fn set_codex(&self, on: bool) {
+        self.codex.store(on, Ordering::SeqCst);
+    }
 }
 
-/// Reads the state files of one folder.
+/// When Codex's logs were last read, and what they said.
+type CodexRead = (Instant, Option<Snapshot>);
+
+/// Reads the AI folder and, while its switch is on, Codex's folder.
 #[derive(Debug, Clone)]
 pub struct AiReader {
     dir: PathBuf,
     switches: Arc<AiSwitches>,
+    codex_home: Option<PathBuf>,
+    codex: Arc<Mutex<Option<CodexRead>>>,
 }
 
 impl AiReader {
-    /// A reader of `dir` (the folder does not need to exist) with every feature on.
+    /// A reader of `dir` (the folder does not need to exist) with every feature on and no
+    /// Codex folder.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self {
             dir: dir.into(),
-            switches: AiSwitches::new(true),
+            switches: AiSwitches::new(true, true, true),
+            codex_home: None,
+            codex: Arc::default(),
         }
     }
 
@@ -84,22 +124,68 @@ impl AiReader {
         self
     }
 
+    /// Reads Codex's usage from `home` (see [`codex::home`]) while the Codex switch is on.
+    pub fn with_codex(mut self, home: Option<PathBuf>) -> Self {
+        self.codex_home = home;
+        self
+    }
+
     /// The folder read.
     pub fn dir(&self) -> &Path {
         &self.dir
     }
 
+    /// Codex's latest snapshot, read again when the last read is `codex::READ_EVERY` old.
+    /// Nothing is read, and nothing is kept, while the Codex switch is off.
+    fn codex_snapshot(&self, now: u64) -> Option<Snapshot> {
+        let lock = || self.codex.lock().unwrap_or_else(PoisonError::into_inner);
+        let home = match (self.switches.codex(), self.codex_home.as_ref()) {
+            (true, Some(home)) => home,
+            _ => {
+                *lock() = None;
+                return None;
+            }
+        };
+        {
+            let cache = lock();
+            let fresh = cache
+                .as_ref()
+                .is_some_and(|(read_at, _)| read_at.elapsed() < codex::READ_EVERY);
+            if fresh {
+                return cache.as_ref().and_then(|(_, snapshot)| snapshot.clone());
+            }
+        }
+        // The logs are read without holding the lock (at most `codex::MAX_TOTAL_BYTES`).
+        let snapshot = codex::read(home, now);
+        *lock() = Some((Instant::now(), snapshot.clone()));
+        snapshot
+    }
+
     /// The `ai` section at time `now` (Unix seconds); `None` when nothing is to be shown.
     pub fn read(&self, now: u64) -> Option<Ai> {
-        if !self.switches.waiting() {
+        let sessions = match self.switches.waiting() {
+            true => sessions_of(state::read_all(&self.dir), now),
+            false => Vec::new(),
+        };
+        let claude = match self.switches.usage() {
+            true => usage::read(&self.dir.join(CLAUDE_USAGE_FILE)),
+            false => None,
+        };
+        let codex = self.codex_snapshot(now);
+        let usage: Vec<AiUsage> = [claude, codex]
+            .iter()
+            .flatten()
+            .filter_map(|snapshot| snapshot.at(now))
+            .collect();
+        if sessions.is_empty() && usage.is_empty() {
             return None;
         }
-        summarize(state::read_all(&self.dir), now)
+        Some(Ai { sessions, usage })
     }
 }
 
-/// Turns state files into the `ai` section: drops expired sessions, orders and caps the rest.
-pub fn summarize(files: Vec<SessionFile>, now: u64) -> Option<Ai> {
+/// The sessions to show: expired ones dropped, the rest ordered and capped.
+pub fn sessions_of(files: Vec<SessionFile>, now: u64) -> Vec<AiSession> {
     let mut sessions: Vec<AiSession> = files
         .into_iter()
         .filter_map(|file| {
@@ -113,15 +199,21 @@ pub fn summarize(files: Vec<SessionFile>, now: u64) -> Option<Ai> {
             })
         })
         .collect();
-    if sessions.is_empty() {
-        return None;
-    }
     sessions.sort_by(|a, b| {
         let by_rank = rank(a.state).cmp(&rank(b.state));
         by_rank.then(a.age.cmp(&b.age)).then(a.id.cmp(&b.id))
     });
     sessions.truncate(MAX_SESSIONS);
-    Some(Ai { sessions })
+    sessions
+}
+
+/// Turns state files into the `ai` section (sessions only); `None` when none is to be shown.
+pub fn summarize(files: Vec<SessionFile>, now: u64) -> Option<Ai> {
+    let sessions = sessions_of(files, now);
+    (!sessions.is_empty()).then_some(Ai {
+        sessions,
+        usage: Vec::new(),
+    })
 }
 
 /// A sampler that adds the `ai` section to every sample of another one.
@@ -143,7 +235,8 @@ pub fn with_reader(inner: Box<dyn Sampler>, reader: AiReader) -> Box<dyn Sampler
     Box::new(WithAi { inner, reader })
 }
 
-/// Wraps `inner` so its samples carry the sessions found in `dir` (every feature on).
+/// Wraps `inner` so its samples carry the sessions and Claude Code usage found in `dir`
+/// (every feature on, no Codex).
 pub fn with_ai(inner: Box<dyn Sampler>, dir: impl Into<PathBuf>) -> Box<dyn Sampler> {
     with_reader(inner, AiReader::new(dir))
 }
@@ -264,11 +357,71 @@ mod tests {
             std::env::temp_dir().join(format!("pulso-core-ai-reader-off-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         state::write(&dir, &file("s1", AiState::Waiting, unix_now())).unwrap();
-        let switches = AiSwitches::new(false);
+        let switches = AiSwitches::new(false, true, true);
         let reader = AiReader::new(&dir).with_switches(switches.clone());
         assert_eq!(reader.read(unix_now()), None);
         switches.set_waiting(true);
         assert!(reader.read(unix_now()).is_some());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn usage_comes_from_the_folder() {
+        let dir =
+            std::env::temp_dir().join(format!("pulso-core-ai-reader-usage-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let now = 1_765_400_000;
+        let claude = Snapshot {
+            tool: AiTool::Claude,
+            time: now - 10,
+            model: Some("Opus".to_string()),
+            five_hour: usage::StoredWindow::new(10.0, usage::FIVE_HOURS_SECS, Some(now + 100)),
+            week: None,
+        };
+        usage::write_claude(&dir, &claude, now - 10).unwrap();
+        let switches = AiSwitches::new(true, true, false);
+        let reader = AiReader::new(&dir).with_switches(switches.clone());
+        let ai = reader.read(now).unwrap();
+        assert!(ai.sessions.is_empty());
+        assert_eq!(ai.usage.len(), 1);
+        assert_eq!(ai.usage[0].age, 10);
+        let five = ai.usage[0].five_hour.clone().unwrap();
+        assert_eq!(five.resets_in, Some(100));
+        assert_eq!(reader.read(now + 100), None, "the only window has reset");
+        switches.set_usage(false);
+        assert_eq!(reader.read(now), None, "turned off: not shown");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn codex_is_read_only_while_its_switch_is_on() {
+        let base =
+            std::env::temp_dir().join(format!("pulso-core-ai-reader-codex-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let home = base.join("codex");
+        let now = unix_now();
+        let folder = codex::day_folder(&home, now);
+        fs::create_dir_all(&folder).unwrap();
+        let line = format!(
+            r#"{{"type":"event_msg","payload":{{"type":"token_count","rate_limits":{{"primary":{{"used_percent":30,"window_minutes":300,"resets_at":{}}}}}}}}}"#,
+            now + 600
+        );
+        fs::write(folder.join("rollout-test.jsonl"), format!("{line}\n")).unwrap();
+        let switches = AiSwitches::new(false, false, false);
+        let reader = AiReader::new(base.join("ai"))
+            .with_switches(switches.clone())
+            .with_codex(Some(home));
+        assert_eq!(reader.read(now), None, "off: Codex's folder is not read");
+        switches.set_codex(true);
+        let ai = reader.read(now).unwrap();
+        assert_eq!(ai.usage.len(), 1);
+        assert_eq!(ai.usage[0].tool, AiTool::Codex);
+        switches.set_codex(false);
+        assert_eq!(
+            reader.read(now),
+            None,
+            "turned off: Codex data is dropped at once"
+        );
+        let _ = fs::remove_dir_all(&base);
     }
 }

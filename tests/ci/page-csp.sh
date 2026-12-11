@@ -2,7 +2,7 @@
 # page.yml, job `csp`: the dashboard page in headless Chrome with its Content-Security-Policy,
 # on a desktop and on a phone viewport. Fails on any CSP violation, when the header is missing,
 # or when the page script did not run (the CPU value is still the placeholder). It also
-# checks that the AI card shows a waiting session.
+# checks that the AI card shows a waiting session and the two usage bars of Claude Code.
 #
 #   bash tests/ci/page-csp.sh <pulso-headless binary> <output dir>
 #
@@ -60,6 +60,10 @@ ai_dir="$out/ai"
 mkdir -p "$ai_dir"
 printf '{"tool":"claude","session":"csp-check","state":"waiting","since":%s}' "$(date +%s)" \
   > "$ai_dir/session-claude-csp-check.json"
+# And Claude Code's plan usage, as `pulso --statusline` keeps it, for the usage bars.
+now="$(date +%s)"
+printf '{"tool":"claude","time":%s,"model":"Opus","fiveHour":{"used":62.0,"length":18000,"resetsAt":%s},"week":{"used":41.0,"length":604800,"resetsAt":%s}}' \
+  "$now" "$((now + 3600))" "$((now + 86400))" > "$ai_dir/usage-claude.json"
 "$bin" --fake-metrics --ai-dir "$ai_dir" --port auto > "$out/server.out" 2> "$out/server.log" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
@@ -115,6 +119,10 @@ for name in desktop phone; do
   if ! grep -q -E 'class="card waiting" id="ai"' "$out/$name.html"; then
     echo "::error title=Page CSP ($name)::The AI card was not shown for a waiting session."
     grep -o -E '<section[^>]*id="ai"[^>]*>' "$out/$name.html" || echo "(no ai element in the DOM dump)"
+    failed=1
+  fi
+  if [ "$(grep -o 'class="ai-window"' "$out/$name.html" | wc -l | tr -d '[:space:]')" != 2 ]; then
+    echo "::error title=Page CSP ($name)::The AI card does not show the two usage bars (5 hours, week)."
     failed=1
   fi
   [ "$failed" -eq 0 ] && echo "$name: no violation, page script ran."

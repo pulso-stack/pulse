@@ -170,25 +170,23 @@
   // problem (a sentence from Rust, written with textContent).
   // `waiting` is 'off', 'on' or 'outdated' (entries of an older Pulso or of another copy of it:
   // the same button then says "Update"). Without Git Bash only "Turn off" is offered.
-  // `entries` is what Claude Code's settings hold ('off', 'on' or 'outdated'); `on` is Pulso's
-  // own switch. They differ after a failed "Turn off": the switch is off, the entries stay,
-  // and the window offers to remove them.
-  function renderAi(ai) {
-    var entries = ai.waiting;
-    var on = ai.waitingOn;
+  function aiButton(action) {
+    return document.querySelector('#ai-tools button[data-action="' + action + '"]');
+  }
+
+  // One Claude Code entry (the hook or the status line). `entries` is what Claude Code's
+  // settings hold ('off', 'on' or 'outdated'); `on` is Pulso's own switch. They differ after a
+  // failed "Turn off": the switch is off, the entries stay, and the window offers to remove them.
+  function renderClaudeEntry(ai, entries, on, stateId, prefix) {
     var key = 'ai.notFound';
     if (ai.found) {
       if (entries === 'outdated') { key = 'ai.outdated'; }
       else if (entries === 'on') { key = on ? 'ai.on' : 'ai.leftover'; }
       else { key = 'ai.off'; }
     }
-    setText(byId('ai-state'), t(key));
-    byId('ai-shell').hidden = !ai.found || ai.shellOk;
-    var problem = byId('ai-problem');
-    setText(problem, ai.problem);
-    problem.hidden = typeof ai.problem !== 'string';
-    var onButton = document.querySelector('#ai-tools button[data-action="ai_waiting_on"]');
-    var offButton = document.querySelector('#ai-tools button[data-action="ai_waiting_off"]');
+    setText(byId(stateId), t(key));
+    var onButton = aiButton(prefix + '_on');
+    var offButton = aiButton(prefix + '_off');
     setText(onButton, t(entries === 'outdated' ? 'ai.update' : 'ai.turnOn'));
     // "Update" stays visible whenever the text asks for it (without Git Bash it explains why
     // it cannot); "Allow and turn on" needs Git Bash.
@@ -197,6 +195,18 @@
     var hasEntries = entries !== 'off';
     setText(offButton, t(hasEntries && !on ? 'ai.remove' : 'ai.turnOff'));
     offButton.hidden = !hasEntries && !on;
+  }
+
+  function renderAi(ai) {
+    renderClaudeEntry(ai, ai.waiting, ai.waitingOn, 'ai-state', 'ai_waiting');
+    renderClaudeEntry(ai, ai.usage, ai.usageOn, 'ai-usage-state', 'ai_usage');
+    byId('ai-shell').hidden = !ai.found || ai.shellOk;
+    setText(byId('ai-codex-state'), t(ai.codex ? 'ai.on' : 'ai.off'));
+    aiButton('ai_codex_on').hidden = ai.codex;
+    aiButton('ai_codex_off').hidden = !ai.codex;
+    var problem = byId('ai-problem');
+    setText(problem, ai.problem);
+    problem.hidden = typeof ai.problem !== 'string';
   }
 
   function render(next) {

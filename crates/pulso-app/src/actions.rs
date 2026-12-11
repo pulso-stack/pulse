@@ -129,8 +129,12 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
             core.phone(PhoneCommand::RemoveTools);
         }
         ActionId::CodeSigningPolicy => opener::open(Target::SigningPolicy),
-        ActionId::AiWaitingOn => ai_setup::turn_on(core),
-        ActionId::AiWaitingOff => ai_setup::turn_off(core),
+        ActionId::AiWaitingOn => ai_setup::waiting_on(core),
+        ActionId::AiWaitingOff => ai_setup::waiting_off(core),
+        ActionId::AiUsageOn => ai_setup::usage_on(core),
+        ActionId::AiUsageOff => ai_setup::usage_off(core),
+        ActionId::AiCodexOn => ai_setup::codex_on(core),
+        ActionId::AiCodexOff => ai_setup::codex_off(core),
         ActionId::CloseWindow => {
             core.close_hint_done();
             window::close(app);

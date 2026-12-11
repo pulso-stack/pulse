@@ -9,8 +9,8 @@
 
 use pulso_core::contract::{Level, check_document};
 use pulso_core::model::{
-    Ai, AiSession, AiState, AiTool, COLLECTOR_RESTARTING_JSON, Cpu, Disk, Gpu, INITIAL_JSON, Net,
-    Ram, Stats,
+    Ai, AiSession, AiState, AiTool, AiUsage, AiWindow, COLLECTOR_RESTARTING_JSON, Cpu, Disk, Gpu,
+    INITIAL_JSON, Net, Ram, Stats,
 };
 
 const RUST_SAMPLE: &str = include_str!("golden/stats.rust.json");
@@ -212,6 +212,34 @@ fn ai_sample() -> Stats {
                 session("2f3c1a9e", AiState::Waiting, 42),
                 session("7b4d4c3e", AiState::Working, 610),
             ],
+            usage: vec![
+                AiUsage {
+                    tool: AiTool::Claude,
+                    model: Some("Opus".to_string()),
+                    five_hour: Some(AiWindow {
+                        used: 23.5,
+                        length: 18_000,
+                        resets_in: Some(3_500),
+                    }),
+                    week: Some(AiWindow {
+                        used: 41.0,
+                        length: 604_800,
+                        resets_in: Some(86_300),
+                    }),
+                    age: 12,
+                },
+                AiUsage {
+                    tool: AiTool::Codex,
+                    model: None,
+                    five_hour: Some(AiWindow {
+                        used: 12.5,
+                        length: 18_000,
+                        resets_in: None,
+                    }),
+                    week: None,
+                    age: 30,
+                },
+            ],
         }),
         ..sample()
     }
@@ -233,8 +261,18 @@ fn the_ai_section_keeps_both_schemas_and_is_optional() {
     let mut empty = ai_sample();
     empty.ai = Some(Ai {
         sessions: Vec::new(),
+        usage: Vec::new(),
     });
     assert_clean(&json_of(&empty), Level::Strict);
+    // The shape of the first version (sessions only) keeps both schemas.
+    let mut sessions_only = ai_sample();
+    if let Some(ai) = sessions_only.ai.as_mut() {
+        ai.usage.clear();
+    }
+    let text = json_of(&sessions_only);
+    assert!(!text.contains("\"usage\":["));
+    assert_clean(&text, Level::V0Compat);
+    assert_clean(&text, Level::Strict);
 }
 
 #[test]
@@ -261,4 +299,26 @@ fn ai_sessions_are_checked() {
     let null = RUST_SAMPLE.replace("\"error\":null}", "\"error\":null,\"ai\":null}");
     let problems = check_document(&null, Level::V0Compat);
     assert_eq!(problems, ["$.ai: expected object, found null"]);
+}
+
+#[test]
+fn ai_usage_is_checked() {
+    let over = RUST_AI_SAMPLE.replace("\"used\":41.0", "\"used\":141.0");
+    let problems = check_document(&over, Level::V0Compat);
+    assert_eq!(problems, ["$.ai.usage[0].week.used: 141 is above 100"]);
+    let decimals = RUST_AI_SAMPLE.replace("\"used\":41.0", "\"used\":41.25");
+    let problems = check_document(&decimals, Level::Strict);
+    assert_eq!(
+        problems,
+        ["$.ai.usage[].used: 41.25 has more than one decimal"]
+    );
+    let cost = RUST_AI_SAMPLE.replace("\"age\":12", "\"age\":12,\"cost\":1.5");
+    let problems = check_document(&cost, Level::V0Compat);
+    let named = "$.ai.usage[0]: key \"cost\" is not part of the contract".to_string();
+    assert!(problems.contains(&named), "{problems:#?}");
+    let zero_length = RUST_AI_SAMPLE.replace("\"length\":604800", "\"length\":0");
+    assert!(!check_document(&zero_length, Level::V0Compat).is_empty());
+    let missing = RUST_AI_SAMPLE.replace("\"week\":null,", "");
+    let problems = check_document(&missing, Level::V0Compat);
+    assert_eq!(problems, ["$.ai.usage[1]: key \"week\" is missing"]);
 }

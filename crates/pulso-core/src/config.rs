@@ -103,6 +103,11 @@ pub struct Config {
     /// collector shows them (`crate::ai`). Claude Code sessions that are already running may
     /// keep calling the hook after "Turn off"; while this is false the hook records nothing.
     pub ai_waiting: bool,
+    /// "Show Claude Code's usage limits" is on: the status line bridge stores the numbers and
+    /// the collector shows them.
+    pub ai_usage: bool,
+    /// "Show Codex's usage limits" is on: only then does Pulso read Codex's session logs.
+    pub ai_codex: bool,
 }
 
 impl Default for Config {
@@ -117,6 +122,8 @@ impl Default for Config {
             autostart: true,
             adb_consent_version: None,
             ai_waiting: false,
+            ai_usage: false,
+            ai_codex: false,
         }
     }
 }
@@ -221,7 +228,7 @@ mod tests {
         let text = Config::default().to_json().unwrap();
         let expected = "{\n  \"port\": \"auto\",\n  \"last_port\": null,\n  \"serial\": null,\n  \
             \"browser\": null,\n  \"keep_awake\": true,\n  \"keep_phone\": false,\n  \
-            \"autostart\": true,\n  \"adb_consent_version\": null,\n  \"ai_waiting\": false\n}\n";
+            \"autostart\": true,\n  \"adb_consent_version\": null,\n  \"ai_waiting\": false,\n  \"ai_usage\": false,\n  \"ai_codex\": false\n}\n";
         assert_eq!(text, expected);
         assert_eq!(Config::from_json(&text).unwrap(), Config::default());
     }
@@ -238,6 +245,8 @@ mod tests {
             autostart: false,
             adb_consent_version: Some("37.0.3".to_string()),
             ai_waiting: true,
+            ai_usage: true,
+            ai_codex: true,
         };
         let text = config.to_json().unwrap();
         assert!(text.contains("\"port\": 9090"));

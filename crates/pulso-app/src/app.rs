@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use pulso_core::ai::AiReader;
+use pulso_core::ai::{AiReader, codex};
 use pulso_core::config::{Config, PortSetting};
 use pulso_core::headless::{self, HeadlessParts, PhoneService, Running};
 use pulso_core::paths::AppPaths;
@@ -121,7 +121,7 @@ impl AppCore {
                 Config::default()
             }
         };
-        let ai_waiting = file_config.ai_waiting;
+        let ai = AiPanel::new(&file_config);
         Self {
             paths,
             start,
@@ -143,7 +143,7 @@ impl AppCore {
             selftest,
             scenario,
             probe: SelftestProbe::default(),
-            ai: AiPanel::new(ai_waiting),
+            ai,
             _quit_registration: Mutex::new(None),
         }
     }
@@ -335,7 +335,8 @@ pub fn start_services(core: &Arc<AppCore>) {
                     sampler: pulso_core::ai::with_reader(
                         pulso_metrics::system_sampler(),
                         AiReader::new(core.paths.ai_dir())
-                            .with_switches(Arc::clone(&core.ai.switches)),
+                            .with_switches(Arc::clone(&core.ai.switches))
+                            .with_codex(codex::home()),
                     ),
                     phone: Some(phone_service(&core, &config)),
                     status: core.status_tx.clone(),

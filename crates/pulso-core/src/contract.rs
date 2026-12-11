@@ -382,6 +382,13 @@ fn strict_rules(json: &str, problems: &mut Vec<String>) {
     for disk in &stats.disks {
         percentages.push(("$.disks[].usage", disk.usage));
     }
+    let usage = stats.ai.iter().flat_map(|ai| ai.usage.iter());
+    for window in usage
+        .flat_map(|usage| [&usage.five_hour, &usage.week])
+        .flatten()
+    {
+        percentages.push(("$.ai.usage[].used", window.used));
+    }
     for (place, value) in percentages {
         if round1(value) != value {
             problems.push(format!("{place}: {value} has more than one decimal"));

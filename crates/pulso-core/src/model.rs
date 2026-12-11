@@ -104,13 +104,49 @@ pub struct Gpu {
     pub mem_total: Option<u64>,
 }
 
-/// What the AI coding agents on this PC are doing (`pulso_core::ai`). Only states, ages and
-/// short session tags: nothing from a conversation, no folder names.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+/// What the AI coding agents on this PC are doing (`pulso_core::ai`). Only states, ages, short
+/// session tags, usage percentages and model names: nothing from a conversation, no folder
+/// names, no cost.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ai {
     /// One entry per recent session, those waiting for the user first.
+    #[serde(default)]
     pub sessions: Vec<AiSession>,
+    /// Usage of each agent's plan limits; left out while no agent reported any (added after
+    /// the sessions, so a document without it keeps the contract).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub usage: Vec<AiUsage>,
+}
+
+/// How much of an agent's plan limits is used, as the agent itself reported it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiUsage {
+    /// Which agent.
+    pub tool: AiTool,
+    /// The model's display name, when the agent reported one.
+    pub model: Option<String>,
+    /// The short window (5 hours), or null when the agent did not report it.
+    #[serde(rename = "fiveHour")]
+    pub five_hour: Option<AiWindow>,
+    /// The weekly window, or null when the agent did not report it.
+    pub week: Option<AiWindow>,
+    /// Seconds since the agent reported these numbers.
+    pub age: u64,
+}
+
+/// One usage window of a plan.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AiWindow {
+    /// Used share of the window in percent, 0..=100 with one decimal.
+    pub used: f64,
+    /// Length of the window in seconds (for the pace: used versus elapsed).
+    pub length: u64,
+    /// Seconds until the window resets, or null when unknown.
+    #[serde(rename = "resetsIn")]
+    pub resets_in: Option<u64>,
 }
 
 /// One session of an AI coding agent.
@@ -133,6 +169,8 @@ pub struct AiSession {
 pub enum AiTool {
     /// Claude Code.
     Claude,
+    /// OpenAI Codex CLI.
+    Codex,
 }
 
 impl AiTool {
@@ -140,6 +178,7 @@ impl AiTool {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Claude => "claude",
+            Self::Codex => "codex",
         }
     }
 }
