@@ -183,10 +183,17 @@ mod tests {
 
     #[test]
     fn odd_values_are_dropped() {
-        let odd = r#"{"model":{"display_name":7},"rate_limits":{"five_hour":{"used_percentage":"23"},"seven_day":{"used_percentage":140,"resets_at":1}}}"#;
+        let odd = r#"{"model":{"display_name":7},"rate_limits":{"five_hour":{"used_percentage":"23"},"seven_day":{"used_percentage":160,"resets_at":1}}}"#;
         let snapshot = parse(odd.as_bytes(), 5).unwrap();
         assert_eq!(snapshot.model, None);
         assert!(!snapshot.has_windows());
+        let overrun = r#"{"rate_limits":{"seven_day":{"used_percentage":104.5}}}"#;
+        let snapshot = parse(overrun.as_bytes(), 5).unwrap();
+        assert_eq!(
+            snapshot.week.unwrap().used,
+            100.0,
+            "a small overrun shows as 100 %"
+        );
         let negative_reset =
             r#"{"rate_limits":{"five_hour":{"used_percentage":3,"resets_at":-5}}}"#;
         let snapshot = parse(negative_reset.as_bytes(), 5).unwrap();
