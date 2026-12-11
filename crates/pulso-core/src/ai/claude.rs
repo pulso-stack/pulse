@@ -883,7 +883,9 @@ mod tests {
                 "Notification",
                 "SessionStart",
                 "UserPromptSubmit",
+                "PostToolUseFailure",
                 "Stop",
+                "Interrupt",
                 "SessionEnd"
             ]
         );
@@ -1186,7 +1188,8 @@ mod setup_tests {
             let added = add_hooks(&mut settings, COMMAND).unwrap();
             assert!(added.changed);
             assert!(!added.created.contains(&"hooks".to_string()));
-            assert!(!added.created.contains(&"hooks.Stop".to_string()));
+            let had_stop = original.contains("\"Stop\"");
+            assert_eq!(added.created.contains(&"hooks.Stop".to_string()), !had_stop);
             assert!(remove_hooks(&mut settings, Some(&added.created)));
             assert_eq!(Style::of(original).write(&settings).unwrap(), original);
         }
