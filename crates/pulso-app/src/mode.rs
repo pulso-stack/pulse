@@ -104,6 +104,8 @@ pub enum Mode {
     Quit,
     /// Open the window, record what it rendered, exit (CI).
     UiSelftest(SelftestOptions),
+    /// One Claude Code hook event on standard input (`pulso_core::ai::hook`).
+    AiHook,
 }
 
 /// The one flag that picks the mode.
@@ -115,6 +117,7 @@ enum ModeFlag {
     UninstallStage2,
     Quit,
     UiSelftest,
+    AiHook,
 }
 
 fn take_value<'a>(args: &'a [String], index: &mut usize, flag: &str) -> Result<&'a str, String> {
@@ -128,7 +131,7 @@ fn take_value<'a>(args: &'a [String], index: &mut usize, flag: &str) -> Result<&
 fn set_mode(slot: &mut Option<ModeFlag>, flag: ModeFlag) -> Result<(), String> {
     match slot {
         Some(_) => Err(
-            "only one of --headless, --install, --uninstall, --quit and --ui-selftest may be given"
+            "only one of --headless, --install, --uninstall, --quit, --ui-selftest and --ai-hook may be given"
                 .to_string(),
         ),
         None => {
@@ -168,6 +171,7 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
             "--uninstall" => set_mode(&mut mode, ModeFlag::Uninstall)?,
             "--uninstall-stage2" => set_mode(&mut mode, ModeFlag::UninstallStage2)?,
             "--quit" => set_mode(&mut mode, ModeFlag::Quit)?,
+            "--ai-hook" => set_mode(&mut mode, ModeFlag::AiHook)?,
             "--ui-selftest" => {
                 set_mode(&mut mode, ModeFlag::UiSelftest)?;
                 out = Some(PathBuf::from(take_value(args, &mut index, arg)?));
@@ -241,6 +245,7 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
             quiet,
         },
         Some(ModeFlag::Quit) => Mode::Quit,
+        Some(ModeFlag::AiHook) => Mode::AiHook,
         Some(ModeFlag::UiSelftest) => Mode::UiSelftest(SelftestOptions {
             out: out.unwrap_or_default(),
             state,
@@ -295,6 +300,7 @@ mod tests {
         assert_eq!(parse(&args(&["--autostart"])), Ok(app(Start::Autostart)));
         assert_eq!(parse(&args(&["--show-window"])), Ok(app(Start::ShowWindow)));
         assert_eq!(parse(&args(&["--quit"])), Ok(Mode::Quit));
+        assert_eq!(parse(&args(&["--ai-hook"])), Ok(Mode::AiHook));
         assert_eq!(
             parse(&args(&["--install"])),
             Ok(Mode::Install { quiet: false })
@@ -347,6 +353,10 @@ mod tests {
         assert!(parse(&args(&["--install", "--autostart"])).is_err());
         assert!(parse(&args(&["--quiet"])).is_err());
         assert!(parse(&args(&["--frobnicate"])).is_err());
+        assert!(parse(&args(&["--ai-hook", "--quit"])).is_err());
+        assert!(parse(&args(&["--ai-hook", "--port", "8080"])).is_err());
+        assert!(parse(&args(&["--ai-hook", "--autostart"])).is_err());
+        assert!(parse(&args(&["--ai-hook", "extra"])).is_err());
     }
 
     #[test]

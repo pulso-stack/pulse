@@ -3,6 +3,8 @@
 //! The mode is decided from the command line before Tauri starts (plan 3.2, `mode.rs`):
 //! the tray app (`--autostart`, `--show-window`), `--headless`, `--quit`,
 //! `--ui-selftest <out.json>`, and `--install` / `--uninstall`, which call `pulso-install`.
+//! `--ai-hook` (a Claude Code hook event) runs before the log and Tauri, prints nothing and
+//! always exits with 0.
 //! On Windows a plain launch of an exe that is not the installed copy is the installer
 //! (plan 3.2), unless a running Pulso was started from that very file (then it is a second
 //! launch). On Windows the DLL search order is locked to System32 before anything else runs
@@ -12,6 +14,8 @@
 
 #[cfg(any(windows, target_os = "macos"))]
 mod actions;
+#[cfg(any(windows, target_os = "macos"))]
+mod ai_setup;
 #[cfg(any(windows, target_os = "macos"))]
 mod app;
 #[cfg(any(windows, target_os = "macos"))]
@@ -130,6 +134,9 @@ mod desktop {
                 return EXIT_USAGE;
             }
         };
+        if mode == Mode::AiHook {
+            return ai_hook();
+        }
         let paths = match paths::app_paths() {
             Ok(paths) => paths,
             Err(error) => {
@@ -184,12 +191,23 @@ mod desktop {
             Mode::Quit => quit_running(paths),
             Mode::Install { quiet } => install(quiet),
             Mode::Uninstall { stage2, quiet } => uninstall(stage2, quiet),
+            Mode::AiHook => ai_hook(),
         };
         log::info!("Pulso: exit code {code}");
         if let Some(log) = &log {
             log.flush();
         }
         code
+    }
+
+    /// `--ai-hook`: records one Claude Code hook event (`pulso_core::ai::hook`). No log, no
+    /// window, no output and always exit code 0, so a hook can never disturb Claude Code.
+    fn ai_hook() -> u8 {
+        if let Ok(paths) = paths::app_paths() {
+            let dir = paths.ai_dir();
+            pulso_core::ai::hook::run(std::io::stdin().lock(), &dir, pulso_core::ai::unix_now());
+        }
+        EXIT_OK
     }
 
     /// `--quit`: the quit channel of `pulso-install`; where it is unavailable, the
@@ -314,7 +332,7 @@ mod desktop {
         };
         let parts = HeadlessParts {
             config,
-            sampler: pulso_metrics::system_sampler(),
+            sampler: pulso_core::ai::with_ai(pulso_metrics::system_sampler(), paths.ai_dir()),
             phone: Some(Box::new(phone)),
             status,
             stop: Arc::clone(&stop),

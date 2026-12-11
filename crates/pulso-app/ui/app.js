@@ -166,6 +166,20 @@
     return phone.label + ' (' + phone.tail + ')';
   }
 
+  // The "AI coding tools" section: one switch-like pair of buttons, the state and the last
+  // problem (a sentence from Rust, written with textContent).
+  function renderAi(ai) {
+    var state = ai.found ? t(ai.waiting ? 'ai.on' : 'ai.off') : t('ai.notFound');
+    setText(byId('ai-state'), state);
+    var problem = byId('ai-problem');
+    setText(problem, ai.problem);
+    problem.hidden = typeof ai.problem !== 'string';
+    var on = document.querySelector('#ai-tools button[data-action="ai_waiting_on"]');
+    var off = document.querySelector('#ai-tools button[data-action="ai_waiting_off"]');
+    on.hidden = !ai.found || ai.waiting;
+    off.hidden = !ai.waiting;
+  }
+
   function render(next) {
     state = next;
     setText(byId('status-text'), next.status.text);
@@ -194,6 +208,7 @@
     setText(byId('value-browser'), next.settings.browser || t('value.automatic'));
     setText(byId('value-port'), next.port === null ? t('value.unknown') : next.port);
     setText(byId('version'), next.version);
+    renderAi(next.ai);
 
     var hint = byId('close-hint');
     hint.hidden = !next.closeHint;

@@ -1,6 +1,8 @@
 //! Command line of `pulso-headless`. Every value is checked against its grammar here, before
 //! anything else sees it; an unknown argument is an error, never ignored.
 
+use std::path::PathBuf;
+
 use pulso_core::config::PortSetting;
 use pulso_core::contract::Level;
 use pulso_core::validate::{is_valid_package, is_valid_serial, parse_port};
@@ -11,7 +13,9 @@ pulso-headless: the Pulso server, collector and phone loop without any UI (CI to
 
 Serve the dashboard until the process is stopped:
   pulso-headless [--port auto|N] [--serial S] [--browser PACKAGE] [--keep-phone]
-                 [--allow-emulator] [--fake-metrics]
+                 [--allow-emulator] [--fake-metrics] [--ai-dir DIR]
+  --ai-dir DIR adds the AI agent sessions found in DIR (the state files written by
+  pulso --ai-hook) to /api/stats.
 
 Other modes:
   pulso-headless --check-contract URL [--strict]
@@ -57,6 +61,8 @@ pub struct ServeOptions {
     pub allow_emulator: bool,
     /// `--fake-metrics`: serve the deterministic fake sampler.
     pub fake_metrics: bool,
+    /// `--ai-dir DIR`: add the AI agent sessions of this folder.
+    pub ai_dir: Option<PathBuf>,
 }
 
 /// Parses the arguments after the program name.
@@ -80,6 +86,7 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
             "--port" => options.port = port_setting(&value_of(arg, &mut rest)?)?,
             "--serial" => options.serial = Some(serial(value_of(arg, &mut rest)?)?),
             "--browser" => options.browser = Some(package(value_of(arg, &mut rest)?)?),
+            "--ai-dir" => options.ai_dir = Some(PathBuf::from(value_of(arg, &mut rest)?)),
             other => return Err(format!("unknown argument: {other}")),
         }
         serving_flags |= is_serving_flag(arg);
@@ -110,6 +117,7 @@ fn is_serving_flag(arg: &str) -> bool {
         "--keep-phone",
         "--allow-emulator",
         "--fake-metrics",
+        "--ai-dir",
     ];
     flags.contains(&arg)
 }
@@ -172,6 +180,8 @@ mod tests {
             "--keep-phone",
             "--allow-emulator",
             "--fake-metrics",
+            "--ai-dir",
+            "ai-state",
         ];
         let expected = ServeOptions {
             port: PortSetting::Fixed(9090),
@@ -180,6 +190,7 @@ mod tests {
             keep_phone: true,
             allow_emulator: true,
             fake_metrics: true,
+            ai_dir: Some(PathBuf::from("ai-state")),
         };
         assert_eq!(parse_words(&words), Ok(Mode::Serve(expected)));
         let auto = parse_words(&["--port", "auto"]);
@@ -188,7 +199,8 @@ mod tests {
 
     #[test]
     fn values_are_checked_against_their_grammar() {
-        let bad: [&[&str]; 9] = [
+        let bad: [&[&str]; 10] = [
+            &["--ai-dir"],
             &["--port", "80"],
             &["--port", "8080x"],
             &["--port", "65536"],
@@ -227,6 +239,8 @@ mod tests {
             "--fake-metrics",
         ];
         assert!(parse_words(&mixed).is_err());
+        let with_ai = ["--check-contract", "http://localhost:8080", "--ai-dir", "x"];
+        assert!(parse_words(&with_ai).is_err());
     }
 
     #[test]
@@ -250,6 +264,7 @@ mod tests {
             "--check-contract",
             "--strict",
             "--print-page-hash",
+            "--ai-dir",
         ];
         for flag in flags {
             assert!(USAGE.contains(flag), "{flag}");

@@ -87,6 +87,17 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   (uninstall). That flag does not reach the imports of the System32 DLLs themselves, so
   `powrprof.dll` and `advapi32.dll` are delay-loaded: bound at startup they pulled `umpdc.dll`
   and `cryptbase.dll` from the exe's folder (found by the canary test; 0.1.0-beta.3 is affected).
+- **AI coding agents (opt-in).** The Claude Code hook is a command (`pulso --ai-hook`), not
+  Claude Code's `http` hook type, so the server stays read-only with no endpoint that accepts
+  data. The hook keeps only the event name, the session id (1 to 128 letters, digits, `-`, `_`,
+  so it can never name another path) and the notification type, writes `{tool, session, state,
+  since}` atomically to the AI folder, prints nothing and always exits 0. The collector reads
+  that folder; files that are too large, invalid or unknown are ignored. Claude Code's
+  `settings.json` is changed only after the user presses **Allow and turn on**; Pulso adds and
+  removes only entries whose command runs `pulso`/`pulso.exe --ai-hook`, keeps everything else
+  (key order included), refuses a file that is not a JSON object, follows a symbolic link instead
+  of replacing it, re-reads the file just before the atomic rename and starts over if it changed,
+  and keeps the previous text as a backup.
 - **Support report.** "Copy report for support" hides the PC name, the user name and most of
   each phone serial.
 
@@ -131,6 +142,8 @@ requests. Test names are Rust test functions unless noted.
 | One PE file, System32-only imports, `DependentLoadFlags 0x800` | `pulso-app/build.rs`, `src/main.rs` | `tests/ci/build-windows.ps1` PE inventory gate (`App` workflow) | implemented |
 | DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install`, `pulso-app/build.rs` (`DependentLoadFlags 0x800`), `src/main.rs` (search-order lock) | `tests/install-windows.ps1` phase "DLL canaries beside Setup and the uninstall copy" (`Install` workflow; canary source `tests/canary/canary.rs`) | implemented |
 | Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` (`fsutil.rs`, `windows/paths.rs`, `windows/uninstall.rs`) | `tests/install-windows.ps1` phases "uninstall", "uninstall while Pulso is running", "junction in place of the install directory", "symbolic link in place of the install directory", "links in place of the settings, data and WebView2 folders", "junction inside the data folder" (`Install` workflow) | implemented |
+| AI hook keeps only state and time, nothing from the conversation; ids never name a path | `pulso-core/src/ai/hook.rs`, `state.rs`, `reader.rs` | `nothing_from_the_conversation_reaches_the_file`, `bad_inputs_record_nothing`, `invalid_files_are_refused`, `session_ids_follow_the_grammar`, `names_are_built_only_from_valid_ids`, `oversized_and_foreign_files_are_ignored`; `a_hook_event_reaches_the_page_within_two_seconds` (`pulso-cli`) | implemented |
+| Claude Code settings: changed only on request, only Pulso's entries, atomically, user content kept | `pulso-core/src/ai/claude.rs`, `json.rs`, `pulso-app/src/ai_setup.rs` | `turning_on_keeps_the_users_hooks_and_unknown_keys`, `turning_on_twice_changes_nothing`, `turning_off_gives_back_the_original_file`, `turning_off_removes_only_pulso_handlers`, `unexpected_shapes_are_refused_without_a_change`, `a_broken_file_is_reported_and_left_alone`, `a_change_made_meanwhile_is_not_overwritten`, `the_file_is_edited_atomically_with_a_backup`, `a_linked_settings_file_stays_a_link` (Unix) | implemented |
 | Support report redaction | `pulso-app/src/actions.rs` | `reports_hide_serials` | implemented |
 | No `unsafe` in the server and adb crates | `pulso-core`, `pulso-adb` | `#![forbid(unsafe_code)]` (compiler) | implemented |
-| Untrusted input never panics the parsers (HTTP request head and policy, adb wire and shell output, phone journal, platform-tools zip) | `pulso-core`, `pulso-adb` | fuzz targets in `fuzz/` (`http_request`, `adb_output`, `journal`, `extract_zip`), run by ClusterFuzzLite on pull requests and nightly (`cflite-pr.yml`, `cflite-batch.yml`); crashes go to code scanning | implemented |
+| Untrusted input never panics the parsers (HTTP request head and policy, adb wire and shell output, phone journal, platform-tools zip, AI hook input and Claude Code settings) | `pulso-core`, `pulso-adb` | fuzz targets in `fuzz/` (`http_request`, `adb_output`, `journal`, `extract_zip`, `ai_input`), run by ClusterFuzzLite on pull requests and nightly (`cflite-pr.yml`, `cflite-batch.yml`); crashes go to code scanning | implemented |

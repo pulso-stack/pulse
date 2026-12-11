@@ -12,6 +12,7 @@ use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, State, WebviewWindow};
 
+use crate::ai_setup::{self, AiView};
 use crate::app::AppCore;
 use crate::commands::{Action, ActionId, MAIN_WINDOW};
 use crate::phone_loop::tail;
@@ -65,6 +66,8 @@ pub struct UiState {
     pub port: Option<u16>,
     /// Settings.
     pub settings: Settings,
+    /// The "AI coding tools" section.
+    pub ai: AiView,
     /// Show the "still running" hint.
     pub close_hint: bool,
     /// Running under `--ui-selftest`.
@@ -172,6 +175,7 @@ pub fn ui_state(core: &AppCore) -> UiState {
         phone,
         port,
         settings,
+        ai: ai_setup::view(core),
         close_hint: core.close_hint.load(Ordering::SeqCst),
         selftest: core.selftest.is_some(),
         scenario: core

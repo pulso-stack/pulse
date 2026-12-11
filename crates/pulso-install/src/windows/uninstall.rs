@@ -13,7 +13,8 @@
 //! fixed install directory from the known folders, requires the installed exe (if still
 //! there) to be byte-for-byte this exe (SHA-256), never goes through a link, and deletes the
 //! fixed file names, the shortcut, the registry entries and Pulso's own settings, data
-//! (journal, downloaded Android tools), log and WebView2 profile folders.
+//! (journal, downloaded Android tools), log and WebView2 profile folders. Pulso's own hook
+//! entries in Claude Code's settings, if the user turned them on, are removed first.
 //!
 //! The temp copy itself stays: spike S2 measured that Windows does not delete a running image
 //! through an inherited delete-on-close handle, and every other trick (a delete command run
@@ -258,9 +259,19 @@ fn stage2_inner() -> Result<(), InstallError> {
     }
     problems.extend(registry::remove_all());
 
-    // 5. Settings, data (journal, downloaded Android tools, markers), logs and the app
-    //    window's WebView2 profile.
+    // 5. Pulso's hook entries in Claude Code's settings, if the user turned them on (only
+    //    Pulso's entries; the file and everything else in it stay). A problem is logged and
+    //    does not stop the uninstall.
     let app = paths::app_paths()?;
+    if let Some(claude_dir) = pulso_core::ai::claude::config_dir() {
+        match pulso_core::ai::claude::turn_off_all(&claude_dir, &app.data_dir) {
+            Ok(changed) => trace::line(&format!("stage2: Claude Code entries removed: {changed}")),
+            Err(error) => trace::line(&format!("stage2: Claude Code settings: {error}")),
+        }
+    }
+
+    // 6. Settings, data (journal, downloaded Android tools, markers), logs and the app
+    //    window's WebView2 profile.
     let webview = paths::webview_dir()?;
     for folder in [&app.log_dir, &app.data_dir, &app.config_dir, &webview] {
         if let Err(error) = fsutil::remove_tree(folder) {

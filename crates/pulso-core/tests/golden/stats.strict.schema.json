@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Pulso /api/stats, complete sample, Rust server",
-  "description": "The contract of plan section 3.5 for a sample with ready = true: byte counts, rates, uptime and temperature are integers, a failed tick is the only reason for a non-null error. The time format, the one-decimal rule and used <= total are checked in code (pulso_core::contract). Checked by pulso-headless --check-contract <url> --strict.",
+  "description": "The contract of plan section 3.5 for a sample with ready = true: byte counts, rates, uptime and temperature are integers, a failed tick is the only reason for a non-null error. The time format, the one-decimal rule and used <= total are checked in code (pulso_core::contract). The optional ai section (AI coding agent sessions, added after v0) is absent while no agent has reported anything; its tool and state names are checked against the Rust model. Checked by pulso-headless --check-contract <url> --strict.",
   "type": "object",
   "required": ["ready", "time", "host", "uptime", "cpu", "ram", "disks", "net", "gpu", "error"],
   "additionalProperties": false,
@@ -67,6 +67,27 @@
         "memTotal": { "type": ["integer", "null"], "minimum": 0 }
       }
     },
-    "error": { "type": ["string", "null"] }
+    "error": { "type": ["string", "null"] },
+    "ai": {
+      "type": "object",
+      "required": ["sessions"],
+      "additionalProperties": false,
+      "properties": {
+        "sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["tool", "id", "state", "age"],
+            "additionalProperties": false,
+            "properties": {
+              "tool": { "type": "string", "minLength": 1 },
+              "id": { "type": "string", "minLength": 1, "maxLength": 8 },
+              "state": { "type": "string", "minLength": 1 },
+              "age": { "type": "integer", "minimum": 0 }
+            }
+          }
+        }
+      }
+    }
   }
 }

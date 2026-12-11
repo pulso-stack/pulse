@@ -589,6 +589,20 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("help.page", "Help page"),
     ("help.uninstall", "Uninstall Pulso"),
     ("help.terms", "Android SDK terms"),
+    ("ai.title", "AI coding tools"),
+    (
+        "ai.waiting.label",
+        "Show on the phone when Claude Code is waiting for you",
+    ),
+    (
+        "ai.waiting.about",
+        "Pulso adds its own hook entries to Claude Code's settings (.claude/settings.json in your user folder), next to yours. The hook keeps only the state (working, waiting for you, done) and when it began, on this PC: nothing from your conversations. Turn off removes only Pulso's entries.",
+    ),
+    ("ai.on", "On."),
+    ("ai.off", "Off."),
+    ("ai.notFound", "Claude Code was not found on this PC."),
+    ("ai.turnOn", "Allow and turn on"),
+    ("ai.turnOff", "Turn off"),
     (
         "close.hint.windows",
         "Pulso is still running. Find it next to the clock (click the ^ arrow if you do not see it).",

@@ -161,6 +161,7 @@ mod tests {
                 net: Net { down: 0, up: 0 },
                 gpu: None,
                 error: None,
+                ai: None,
             }
         }
     }

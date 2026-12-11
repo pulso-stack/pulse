@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # page.yml, job `csp`: the dashboard page in headless Chrome with its Content-Security-Policy,
 # on a desktop and on a phone viewport. Fails on any CSP violation, when the header is missing,
-# or when the page script did not run (the CPU value is still the placeholder).
+# or when the page script did not run (the CPU value is still the placeholder). It also
+# checks that the AI card shows a waiting session.
 #
 #   bash tests/ci/page-csp.sh <pulso-headless binary> <output dir>
 #
@@ -53,7 +54,13 @@ fi
 echo "Control: Chrome reports CSP violations in its log."
 
 # --- Server ----------------------------------------------------------------------------------
-"$bin" --fake-metrics --port auto > "$out/server.out" 2> "$out/server.log" &
+# One AI agent session waiting for the user, as `pulso --ai-hook` writes it, so the page also
+# renders its AI card under the policy.
+ai_dir="$out/ai"
+mkdir -p "$ai_dir"
+printf '{"tool":"claude","session":"csp-check","state":"waiting","since":%s}' "$(date +%s)" \
+  > "$ai_dir/session-claude-csp-check.json"
+"$bin" --fake-metrics --ai-dir "$ai_dir" --port auto > "$out/server.out" 2> "$out/server.log" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
 port=""
@@ -103,6 +110,11 @@ for name in desktop phone; do
   if ! grep -q -E 'id="cpuValue">[0-9]' "$out/$name.html"; then
     echo "::error title=Page CSP ($name)::The page script did not fill in the values (blocked or not run)."
     grep -o -E 'id="cpuValue">[^<]*' "$out/$name.html" || echo "(no cpuValue element in the DOM dump)"
+    failed=1
+  fi
+  if ! grep -q -E 'class="card waiting" id="ai"' "$out/$name.html"; then
+    echo "::error title=Page CSP ($name)::The AI card was not shown for a waiting session."
+    grep -o -E '<section[^>]*id="ai"[^>]*>' "$out/$name.html" || echo "(no ai element in the DOM dump)"
     failed=1
   fi
   [ "$failed" -eq 0 ] && echo "$name: no violation, page script ran."
