@@ -219,7 +219,14 @@ jobs:
 
           # 3. Unpacked for the signature facts below. Nothing in it is executed.
           rm -rf "$work/unzipped"
-          unzip -q "$work/pinned.zip" -d "$work/unzipped"
+          if command -v unzip >/dev/null 2>&1; then
+            unzip -q "$work/pinned.zip" -d "$work/unzipped"
+          else
+            # Some windows-latest images ship Git Bash without unzip; the
+            # bsdtar that comes with Windows reads zip files.
+            mkdir -p "$work/unzipped"
+            "$(cygpath -u "$SYSTEMROOT")/System32/tar.exe" -xf "$work/pinned.zip" -C "$work/unzipped"
+          fi
           ls -l "$work/unzipped/platform-tools"
 
       - name: How Google signs the Windows files (Authenticode)
