@@ -3,33 +3,51 @@
 //!
 //! Rules, the same for every feature that needs an entry there:
 //!
-//! - The file is changed only when the user asks for it in the Pulso window ("Turn on").
+//! - The file is changed only when the user asks for it in the Pulso window ("Turn on"), and
+//!   only where Claude Code runs Pulso's commands with bash ([`super::shell`]).
 //! - Pulso adds its own matcher groups next to the user's; it never edits, moves or removes an
 //!   entry it did not write. An entry is Pulso's when its command runs a program named `pulso`
 //!   or `pulso.exe` with Pulso's flag (`--ai-hook`).
 //! - "Turn off" (and the uninstaller) removes only those entries, and the lists and the `hooks`
-//!   object that become empty because of it.
-//! - Everything else is kept: unknown keys, key order, indentation, line ends, the byte order
-//!   mark ([`super::json`]). A file that is not valid JSON or has an unexpected shape is left
-//!   unchanged and the window says why.
-//! - The new text is written to a temporary file beside the real one and renamed over it (a
-//!   symbolic link is followed, so a settings file kept elsewhere stays where it is). Just
-//!   before that the file is read again; if Claude Code changed it meanwhile, Pulso starts over
-//!   from the new content. The previous text is kept as a backup in Pulso's data folder.
+//!   object that Pulso itself created and that become empty because of it. Lists the user had
+//!   before, even empty ones, stay.
+//! - Nothing else changes: unknown keys, values and key order are kept, and the file keeps its
+//!   indentation, line ends and byte order mark ([`super::json`]); only the line layout of
+//!   short arrays may change. Pulso first checks that it can write the unchanged file back
+//!   exactly (apart from white space); a file with duplicate keys, or numbers and escapes that
+//!   JSON allows in several spellings (`1e3`, `\u00e9`, `\/`), is left alone and the window
+//!   says why, like a file that is not valid JSON or has an unexpected shape.
+//! - The new text is written to a temporary file beside the real one and renamed over it. A
+//!   symbolic link is followed, so a settings file kept elsewhere stays where it is; a link to
+//!   a missing file is refused. Just before the rename the file is read again; if Claude Code
+//!   changed it meanwhile, Pulso starts over from the new content.
+//! - Backups in Pulso's data folder: the very first original (`claude-settings.orig.json`,
+//!   never overwritten) and the text before Pulso's latest change
+//!   (`claude-settings.backup.json`). They are full copies.
 
 use std::fmt;
 use std::fs;
-use std::io::{self, ErrorKind, Read};
+use std::io::{self, ErrorKind, Read, Write};
 use std::path::{Path, PathBuf};
 
+use serde::Serialize;
+
 use super::json::{self, Json, Style};
+use super::shell::Shell;
 use crate::atomic;
 
 /// Name of the settings file inside Claude Code's folder.
 pub const SETTINGS_FILE: &str = "settings.json";
 
-/// Name of the backup of the settings file (in Pulso's data folder).
+/// The text before Pulso's latest change (in Pulso's data folder).
 pub const BACKUP_FILE: &str = "claude-settings.backup.json";
+
+/// The text before Pulso's first change, never overwritten (in Pulso's data folder).
+pub const ORIGINAL_FILE: &str = "claude-settings.orig.json";
+
+/// The lists and objects Pulso created in the settings (in Pulso's data folder), so that
+/// "Turn off" removes those and keeps the user's own empty ones.
+pub const CREATED_FILE: &str = "claude-settings.created.json";
 
 /// Largest settings file Pulso reads or edits.
 pub const MAX_SETTINGS_BYTES: u64 = 4 * 1024 * 1024;
@@ -41,16 +59,18 @@ pub const HOOK_FLAG: &str = "--ai-hook";
 pub const HOOK_TIMEOUT_SECS: u64 = 10;
 
 /// Notification types the hook is started for; the hook checks the type again.
-pub const NOTIFICATION_MATCHER: &str =
-    "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input";
+pub const NOTIFICATION_MATCHER: &str = "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog|agent_needs_input|elicitation_complete|elicitation_response";
 
-/// The events Pulso's hook listens to, with the matcher of each group.
-pub const HOOK_EVENTS: [(&str, Option<&str>); 6] = [
+/// The events Pulso's hook listens to, with the matcher of each group. Claude Code versions
+/// that do not know an event (`Interrupt` needs 2.1.335) skip that entry and keep the rest.
+pub const HOOK_EVENTS: [(&str, Option<&str>); 8] = [
     ("SessionStart", None),
     ("UserPromptSubmit", None),
     ("Notification", Some(NOTIFICATION_MATCHER)),
     ("PostToolUse", None),
+    ("PostToolUseFailure", None),
     ("Stop", None),
+    ("Interrupt", None),
     ("SessionEnd", None),
 ];
 
@@ -68,12 +88,18 @@ pub enum SettingsError {
     Parse(String),
     /// The JSON does not have the expected shape; the text says where.
     Shape(String),
+    /// Writing the file back would change more than Pulso's entries; the text says why.
+    Fidelity(String),
+    /// The settings file is a symbolic link to a file that does not exist.
+    DanglingLink,
     /// The new file could not be written.
     Write(io::Error),
     /// The file kept changing while Pulso tried to save it.
     Busy,
     /// Pulso's own path cannot be put into a shell command safely.
     Program(String),
+    /// Windows without Git Bash: Claude Code would run Pulso's commands with PowerShell.
+    NoGitBash,
 }
 
 impl fmt::Display for SettingsError {
@@ -90,11 +116,23 @@ impl fmt::Display for SettingsError {
                 f,
                 "Claude Code's settings file has an unexpected shape ({what}), {left}"
             ),
+            Self::Fidelity(what) => write!(
+                f,
+                "Claude Code's settings file cannot be written back exactly as it is ({what}), {left}"
+            ),
+            Self::DanglingLink => write!(
+                f,
+                "Claude Code's settings file is a link to a file that does not exist, {left}"
+            ),
             Self::Write(error) => write!(f, "Claude Code's settings could not be saved ({error})"),
             Self::Busy => write!(f, "Claude Code's settings kept changing; try again"),
             Self::Program(what) => write!(
                 f,
                 "Pulso's location cannot be used in a Claude Code command ({what})"
+            ),
+            Self::NoGitBash => write!(
+                f,
+                "Git for Windows is not installed, so Claude Code would not run Pulso's commands with Git Bash, the only shell they are written for. Install Git for Windows, then try again"
             ),
         }
     }
@@ -114,11 +152,11 @@ pub fn config_dir() -> Option<PathBuf> {
     home.is_absolute().then(|| home.join(".claude"))
 }
 
-/// The program part of a command that runs `exe`, for Git Bash (what Claude Code uses on
-/// Windows) and POSIX shells: forward slashes, double quotes when the path has a space or any
-/// other character outside `A-Z a-z 0-9 _ . / : -`. A path with a character that double
-/// quotes do not neutralize (`"`, `$`, a backquote, `!`, a backslash left after conversion,
-/// a control character) is refused.
+/// The program part of a command that runs `exe`, for bash (Git Bash on Windows): forward
+/// slashes, double quotes when the path has a space or any other character outside
+/// `A-Z a-z 0-9 _ . / : -`. A path with a character that double quotes do not neutralize
+/// (`"`, `$`, a backquote, `!`, a backslash left after conversion, a control character) is
+/// refused.
 pub fn program_text(exe: &Path) -> Result<String, SettingsError> {
     let raw = exe.to_string_lossy();
     let raw = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
@@ -166,8 +204,14 @@ fn first_word(command: &str) -> (&str, &str) {
 }
 
 /// True when `command` runs a program named `pulso` or `pulso.exe` (any folder, any case)
-/// whose first argument is `flag`.
+/// whose first argument is `flag`. A leading `{ ` (a bash group, as in the status line
+/// wrapper) is skipped.
 pub fn is_pulso_command(command: &str, flag: &str) -> bool {
+    let command = command.trim_start();
+    let command = match command.strip_prefix("{ ") {
+        Some(rest) => rest,
+        None => command,
+    };
     let (program, rest) = first_word(command);
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
     let name = name.to_ascii_lowercase();
@@ -229,15 +273,28 @@ fn shape(what: impl Into<String>) -> SettingsError {
     SettingsError::Shape(what.into())
 }
 
+/// What [`add_hooks`] did.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Added {
+    /// The document changed.
+    pub changed: bool,
+    /// The containers Pulso created: `hooks` and `hooks.<Event>`.
+    pub created: Vec<String>,
+}
+
 /// Adds Pulso's hook groups for `command` to `doc`. Groups already there with exactly this
 /// command are kept as they are (so turning on twice changes nothing); Pulso handlers with
-/// another command (an older install) are replaced. True when `doc` changed.
-pub fn add_hooks(doc: &mut Json, command: &str) -> Result<bool, SettingsError> {
+/// another command or an older set of events are replaced.
+pub fn add_hooks(doc: &mut Json, command: &str) -> Result<Added, SettingsError> {
     if doc.as_object().is_none() {
         return Err(shape("the file does not hold one JSON object"));
     }
+    let mut added = Added::default();
     match doc.get("hooks") {
-        None => doc.set("hooks", Json::object()),
+        None => {
+            doc.set("hooks", Json::object());
+            added.created.push("hooks".to_string());
+        }
         Some(Json::Object(_)) => {}
         Some(_) => return Err(shape("\"hooks\" is not an object")),
     }
@@ -253,28 +310,46 @@ pub fn add_hooks(doc: &mut Json, command: &str) -> Result<bool, SettingsError> {
             return Err(shape(format!("\"hooks.{event}\" is not a list")));
         }
     }
-    let mut changed = false;
     for (event, matcher) in HOOK_EVENTS {
         let wanted = pulso_group(command, matcher);
         if hooks.get(event).is_none() {
             hooks.set(event, Json::Array(Vec::new()));
+            added.created.push(format!("hooks.{event}"));
         }
         let Some(groups) = hooks.get_mut(event).and_then(Json::as_array_mut) else {
             continue;
         };
-        if groups.contains(&wanted) {
+        let ours = groups.iter().filter(|group| group_has_pulso(group)).count();
+        if ours == 1 && groups.contains(&wanted) {
             continue;
         }
         remove_from_groups(groups, HOOK_FLAG);
         groups.push(wanted);
-        changed = true;
+        added.changed = true;
     }
-    Ok(changed)
+    // Pulso entries under events Pulso no longer uses (an older version) go too.
+    if let Some(events) = hooks.as_object_mut() {
+        for (event, groups) in events.iter_mut() {
+            let current = HOOK_EVENTS.iter().any(|(name, _)| name == event);
+            if let (false, Some(list)) = (current, groups.as_array_mut()) {
+                added.changed |= remove_from_groups(list, HOOK_FLAG);
+            }
+        }
+    }
+    Ok(added)
 }
 
-/// Removes every Pulso hook handler from `doc`, with the groups, event lists and `hooks`
-/// object that become empty because of it. True when `doc` changed.
-pub fn remove_hooks(doc: &mut Json) -> bool {
+fn group_has_pulso(group: &Json) -> bool {
+    let handlers = group.get("hooks").and_then(Json::as_array);
+    handlers.is_some_and(|handlers| handlers.iter().any(|h| is_pulso_handler(h, HOOK_FLAG)))
+}
+
+/// Removes every Pulso hook handler from `doc`, with the groups that become empty because of
+/// it. An event list or the `hooks` object that becomes empty is removed only when Pulso
+/// created it (`created`, from [`add_hooks`]); without that record (`None`) it is removed
+/// whenever Pulso's removal emptied it. True when `doc` changed.
+pub fn remove_hooks(doc: &mut Json, created: Option<&[String]>) -> bool {
+    let made_by_pulso = |path: &str| created.is_none_or(|list| list.iter().any(|p| p == path));
     let Some(events) = doc.get_mut("hooks").and_then(Json::as_object_mut) else {
         return false;
     };
@@ -286,7 +361,7 @@ pub fn remove_hooks(doc: &mut Json) -> bool {
         };
         if remove_from_groups(list, HOOK_FLAG) {
             changed = true;
-            if list.is_empty() {
+            if list.is_empty() && made_by_pulso(&format!("hooks.{event}")) {
                 emptied.push(event.clone());
             }
         }
@@ -295,16 +370,29 @@ pub fn remove_hooks(doc: &mut Json) -> bool {
         let empty = groups.as_array().is_some_and(Vec::is_empty);
         !(empty && emptied.contains(event))
     });
-    if changed && events.is_empty() {
+    if changed && events.is_empty() && made_by_pulso("hooks") {
         doc.remove("hooks");
     }
     changed
 }
 
-/// True when `doc` holds at least one Pulso hook handler.
-pub fn has_hooks(doc: &Json) -> bool {
+/// How far Pulso's entries in the settings are set up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Setup {
+    /// No Pulso entry.
+    #[default]
+    Off,
+    /// Exactly the entries this Pulso would write.
+    On,
+    /// Pulso entries from an older version, or running another copy of Pulso (moved, deleted):
+    /// "Turn on" again updates them.
+    Outdated,
+}
+
+fn pulso_handler_count(doc: &Json) -> usize {
     let Some(events) = doc.get("hooks").and_then(Json::as_object) else {
-        return false;
+        return 0;
     };
     let groups = events.iter().filter_map(|(_, groups)| groups.as_array());
     let handlers = groups
@@ -313,7 +401,32 @@ pub fn has_hooks(doc: &Json) -> bool {
         .flatten();
     handlers
         .into_iter()
-        .any(|handler| is_pulso_handler(handler, HOOK_FLAG))
+        .filter(|handler| is_pulso_handler(handler, HOOK_FLAG))
+        .count()
+}
+
+/// True when `doc` holds at least one Pulso hook handler.
+pub fn has_hooks(doc: &Json) -> bool {
+    pulso_handler_count(doc) > 0
+}
+
+/// Pulso's hook entries compared with what `command` would need.
+pub fn hooks_setup(doc: &Json, command: &str) -> Setup {
+    let count = pulso_handler_count(doc);
+    if count == 0 {
+        return Setup::Off;
+    }
+    let hooks = doc.get("hooks");
+    let complete = HOOK_EVENTS.iter().all(|(event, matcher)| {
+        let groups = hooks
+            .and_then(|hooks| hooks.get(event))
+            .and_then(Json::as_array);
+        groups.is_some_and(|groups| groups.contains(&pulso_group(command, *matcher)))
+    });
+    match complete && count == HOOK_EVENTS.len() {
+        true => Setup::On,
+        false => Setup::Outdated,
+    }
 }
 
 /// Reads the settings file: `None` when it does not exist.
@@ -353,13 +466,87 @@ pub fn load(path: &Path) -> Result<Json, SettingsError> {
     }
 }
 
-/// The file to write: the target of a symbolic link, else `path` itself.
-fn write_target(path: &Path) -> PathBuf {
+/// `text` without the white space between JSON tokens.
+fn compact(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let (mut in_string, mut escaped) = (false, false);
+    for c in text.chars() {
+        if in_string {
+            out.push(c);
+            match (escaped, c) {
+                (true, _) => escaped = false,
+                (false, '\\') => escaped = true,
+                (false, '"') => in_string = false,
+                _ => {}
+            }
+        } else if !matches!(c, ' ' | '\t' | '\n' | '\r' | '\u{feff}') {
+            in_string = c == '"';
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn duplicate_key(value: &Json) -> Option<&str> {
+    match value {
+        Json::Object(entries) => {
+            for (index, (key, _)) in entries.iter().enumerate() {
+                if entries[..index].iter().any(|(other, _)| other == key) {
+                    return Some(key);
+                }
+            }
+            entries.iter().find_map(|(_, value)| duplicate_key(value))
+        }
+        Json::Array(items) => items.iter().find_map(duplicate_key),
+        _ => None,
+    }
+}
+
+/// Checks that writing `doc` (parsed from `text`) back gives `text` again, apart from white
+/// space, so that Pulso's change is the only change.
+pub fn check_fidelity(text: &str, doc: &Json) -> Result<(), SettingsError> {
+    if let Some(key) = duplicate_key(doc) {
+        return Err(SettingsError::Fidelity(format!(
+            "the key \"{key}\" appears twice in one object"
+        )));
+    }
+    let again =
+        serde_json::to_string(doc).map_err(|error| SettingsError::Parse(error.to_string()))?;
+    if compact(text) != again {
+        return Err(SettingsError::Fidelity(
+            "a number or a character is written in a form Pulso would change, such as 1e3 or \\u00e9".to_string(),
+        ));
+    }
+    Ok(())
+}
+
+/// The file to write: the target of a symbolic link, else `path` itself. A link to a missing
+/// file is refused: replacing it with a regular file would cut the user's link.
+fn write_target(path: &Path) -> Result<PathBuf, SettingsError> {
     let is_link = fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_symlink());
     match is_link {
-        true => fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()),
-        false => path.to_path_buf(),
+        true => fs::canonicalize(path).map_err(|_| SettingsError::DanglingLink),
+        false => Ok(path.to_path_buf()),
     }
+}
+
+/// Keeps `previous` in `folder`: as the latest backup, and as the first original if there is
+/// none yet.
+fn keep_backups(folder: &Path, previous: &str) -> io::Result<()> {
+    fs::create_dir_all(folder)?;
+    let original = fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(folder.join(ORIGINAL_FILE));
+    match original {
+        Ok(mut file) => {
+            file.write_all(previous.as_bytes())?;
+            file.sync_all()?;
+        }
+        Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error),
+    }
+    atomic::write_atomically(&folder.join(BACKUP_FILE), previous.as_bytes(), None)
 }
 
 /// Applies `change` to the settings file at `path` and saves it when `change` reports a
@@ -370,11 +557,15 @@ pub fn edit(
     backup: Option<&Path>,
     mut change: impl FnMut(&mut Json) -> Result<bool, SettingsError>,
 ) -> Result<bool, SettingsError> {
-    let target = write_target(path);
+    let target = write_target(path)?;
     for _ in 0..ATTEMPTS {
         let original = read_text(&target)?;
         let (mut doc, style) = match &original {
-            Some(text) => (parse(text)?, Style::of(text)),
+            Some(text) => {
+                let doc = parse(text)?;
+                check_fidelity(text, &doc)?;
+                (doc, Style::of(text))
+            }
             None => (Json::object(), Style::default()),
         };
         if !change(&mut doc)? {
@@ -384,10 +575,7 @@ pub fn edit(
             .write(&doc)
             .map_err(|error| SettingsError::Parse(error.to_string()))?;
         if let (Some(folder), Some(previous)) = (backup, &original) {
-            let saved = fs::create_dir_all(folder).and_then(|()| {
-                atomic::write_atomically(&folder.join(BACKUP_FILE), previous.as_bytes(), None)
-            });
-            saved.map_err(SettingsError::Write)?;
+            keep_backups(folder, previous).map_err(SettingsError::Write)?;
         }
         if read_text(&target)? != original {
             continue;
@@ -405,42 +593,90 @@ pub fn edit(
 pub struct Status {
     /// Claude Code's folder exists on this PC.
     pub found: bool,
-    /// Pulso's hook is in the settings ("Show when Claude Code is waiting" is on).
-    pub waiting: bool,
+    /// Pulso's hook ("Show when Claude Code is waiting").
+    pub waiting: Setup,
 }
 
-/// Reads the status from Claude Code's folder `dir`.
-pub fn status(dir: &Path) -> Result<Status, SettingsError> {
+/// Reads the status from Claude Code's folder `dir`, comparing Pulso's entries with what `exe`
+/// would write (without `exe`, any Pulso entry counts as on).
+pub fn status(dir: &Path, exe: Option<&Path>) -> Result<Status, SettingsError> {
     if !dir.is_dir() {
         return Ok(Status::default());
     }
     let doc = load(&dir.join(SETTINGS_FILE))?;
+    let command = exe.and_then(|exe| hook_command(exe).ok());
+    let waiting = match command {
+        Some(command) => hooks_setup(&doc, &command),
+        None if has_hooks(&doc) => Setup::On,
+        None => Setup::Off,
+    };
     Ok(Status {
         found: true,
-        waiting: has_hooks(&doc),
+        waiting,
     })
 }
 
-/// "Turn on": adds the hook that runs `exe --ai-hook`. True when the file changed.
-pub fn turn_on_waiting(dir: &Path, exe: &Path, backup: &Path) -> Result<bool, SettingsError> {
+fn read_created(data: &Path) -> Option<Vec<String>> {
+    let text = fs::read_to_string(data.join(CREATED_FILE)).ok()?;
+    serde_json::from_str(&text).ok()
+}
+
+fn save_created(data: &Path, created: &[String]) -> Result<(), SettingsError> {
+    let mut all = read_created(data).unwrap_or_default();
+    for path in created {
+        if !all.contains(path) {
+            all.push(path.clone());
+        }
+    }
+    let text = serde_json::to_vec(&all).map_err(|error| SettingsError::Parse(error.to_string()))?;
+    let saved = fs::create_dir_all(data)
+        .and_then(|()| atomic::write_atomically(&data.join(CREATED_FILE), &text, None));
+    saved.map_err(SettingsError::Write)
+}
+
+/// "Turn on": adds the hook that runs `exe --ai-hook`, or updates Pulso's entries. `data` is
+/// Pulso's data folder (backups, the record of what Pulso created). True when the file changed.
+pub fn turn_on_waiting(
+    dir: &Path,
+    exe: &Path,
+    data: &Path,
+    shell: &Shell,
+) -> Result<bool, SettingsError> {
+    if !shell.is_supported() {
+        return Err(SettingsError::NoGitBash);
+    }
     let command = hook_command(exe)?;
     let path = dir.join(SETTINGS_FILE);
-    edit(&path, Some(backup), |doc| add_hooks(doc, &command))
+    let mut created = Vec::new();
+    let changed = edit(&path, Some(data), |doc| {
+        let added = add_hooks(doc, &command)?;
+        created = added.created;
+        Ok(added.changed)
+    })?;
+    if changed {
+        save_created(data, &created)?;
+    }
+    Ok(changed)
 }
 
 /// "Turn off": removes Pulso's hook entries only. True when the file changed.
-pub fn turn_off_waiting(dir: &Path, backup: &Path) -> Result<bool, SettingsError> {
+pub fn turn_off_waiting(dir: &Path, data: &Path) -> Result<bool, SettingsError> {
     let path = dir.join(SETTINGS_FILE);
-    edit(&path, Some(backup), |doc| Ok(remove_hooks(doc)))
+    let created = read_created(data);
+    let changed = edit(&path, Some(data), |doc| {
+        Ok(remove_hooks(doc, created.as_deref()))
+    })?;
+    let _ = fs::remove_file(data.join(CREATED_FILE));
+    Ok(changed)
 }
 
 /// Removes everything Pulso added to Claude Code's settings (the uninstaller). A missing
 /// folder or file is not an error.
-pub fn turn_off_all(dir: &Path, backup: &Path) -> Result<bool, SettingsError> {
+pub fn turn_off_all(dir: &Path, data: &Path) -> Result<bool, SettingsError> {
     if !dir.is_dir() {
         return Ok(false);
     }
-    turn_off_waiting(dir, backup)
+    turn_off_waiting(dir, data)
 }
 
 #[cfg(test)]
@@ -604,7 +840,7 @@ mod tests {
     #[test]
     fn turning_on_keeps_the_users_hooks_and_unknown_keys() {
         let mut settings = doc(USER_SETTINGS);
-        assert!(add_hooks(&mut settings, COMMAND).unwrap());
+        assert!(add_hooks(&mut settings, COMMAND).unwrap().changed);
         let text = written(&settings, USER_SETTINGS);
         // Every line of the user's file is still there, in the same order.
         let mut lines = text.lines();
@@ -683,9 +919,9 @@ mod tests {
     #[test]
     fn turning_on_twice_changes_nothing() {
         let mut settings = doc(USER_SETTINGS);
-        assert!(add_hooks(&mut settings, COMMAND).unwrap());
+        assert!(add_hooks(&mut settings, COMMAND).unwrap().changed);
         let once = settings.clone();
-        assert!(!add_hooks(&mut settings, COMMAND).unwrap());
+        assert!(!add_hooks(&mut settings, COMMAND).unwrap().changed);
         assert_eq!(settings, once);
     }
 
@@ -693,7 +929,7 @@ mod tests {
     fn an_older_pulso_entry_is_replaced_not_doubled() {
         let mut settings = doc(USER_SETTINGS);
         add_hooks(&mut settings, "D:/Old/pulso.exe --ai-hook").unwrap();
-        assert!(add_hooks(&mut settings, COMMAND).unwrap());
+        assert!(add_hooks(&mut settings, COMMAND).unwrap().changed);
         let handlers = pulso_handlers(&settings);
         assert_eq!(handlers.len(), HOOK_EVENTS.len());
         assert!(handlers.iter().all(|(_, command)| command == COMMAND));
@@ -709,11 +945,11 @@ mod tests {
             "\u{feff}{\n\t\"a\": 1\n}\n",
         ] {
             let mut settings = doc(original);
-            assert!(add_hooks(&mut settings, COMMAND).unwrap());
-            assert!(remove_hooks(&mut settings));
+            assert!(add_hooks(&mut settings, COMMAND).unwrap().changed);
+            assert!(remove_hooks(&mut settings, None));
             assert_eq!(written(&settings, original), original, "{original:?}");
             assert!(
-                !remove_hooks(&mut settings),
+                !remove_hooks(&mut settings, None),
                 "a second turn-off changes nothing"
             );
         }
@@ -725,14 +961,14 @@ mod tests {
         let mixed = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"},{"type":"command","command":"pulso --ai-hook"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"guard.sh"}]}]}}"#;
         let mut settings = doc(mixed);
         assert!(has_hooks(&settings));
-        assert!(remove_hooks(&mut settings));
+        assert!(remove_hooks(&mut settings, None));
         assert!(!has_hooks(&settings));
         let expected = r#"{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"say done"}]}],"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"guard.sh"}]}]}}"#;
         assert_eq!(serde_json::to_string(&settings).unwrap(), expected);
         // Lists the user left empty stay.
         let empty = r#"{"hooks":{"Stop":[],"SessionEnd":[{"hooks":[{"type":"command","command":"pulso.exe --ai-hook"}]}]}}"#;
         let mut settings = doc(empty);
-        assert!(remove_hooks(&mut settings));
+        assert!(remove_hooks(&mut settings, None));
         assert_eq!(
             serde_json::to_string(&settings).unwrap(),
             r#"{"hooks":{"Stop":[]}}"#
@@ -760,10 +996,10 @@ mod tests {
         }
         let mut array = doc("[]");
         assert!(add_hooks(&mut array, COMMAND).is_err());
-        assert!(!remove_hooks(&mut array));
+        assert!(!remove_hooks(&mut array, None));
         // Strange shapes the hook does not need are left alone by turn-off.
         let mut odd = doc(r#"{"hooks":{"Stop":"x","SessionEnd":[{"matcher":"x"},7]}}"#);
-        assert!(!remove_hooks(&mut odd));
+        assert!(!remove_hooks(&mut odd, None));
         assert!(!has_hooks(&odd));
     }
 
@@ -778,25 +1014,28 @@ mod tests {
         let exe = Path::new("C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe");
 
         assert_eq!(
-            status(&claude).unwrap(),
+            status(&claude, None).unwrap(),
             Status {
                 found: true,
-                waiting: false
+                waiting: Setup::Off
             }
         );
-        assert!(turn_on_waiting(&claude, exe, &data).unwrap());
+        assert!(turn_on_waiting(&claude, exe, &data, &Shell::Posix).unwrap());
         assert_eq!(
-            status(&claude).unwrap(),
+            status(&claude, None).unwrap(),
             Status {
                 found: true,
-                waiting: true
+                waiting: Setup::On
             }
         );
         assert_eq!(
             fs::read_to_string(data.join(BACKUP_FILE)).unwrap(),
             USER_SETTINGS
         );
-        assert!(!turn_on_waiting(&claude, exe, &data).unwrap(), "already on");
+        assert!(
+            !turn_on_waiting(&claude, exe, &data, &Shell::Posix).unwrap(),
+            "already on"
+        );
         assert!(turn_off_waiting(&claude, &data).unwrap());
         assert_eq!(fs::read_to_string(&path).unwrap(), USER_SETTINGS);
         assert!(!turn_off_waiting(&claude, &data).unwrap(), "already off");
@@ -816,12 +1055,12 @@ mod tests {
         assert!(!turn_off_waiting(&dir, &data).unwrap());
         assert!(!dir.join(SETTINGS_FILE).exists());
         assert!(!data.exists(), "no backup of a file that did not exist");
-        assert!(turn_on_waiting(&dir, exe, &data).unwrap());
+        assert!(turn_on_waiting(&dir, exe, &data, &Shell::Posix).unwrap());
         assert!(has_hooks(&load(&dir.join(SETTINGS_FILE)).unwrap()));
         assert!(turn_off_waiting(&dir, &data).unwrap());
         assert_eq!(fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap(), "{}\n");
         let gone = dir.join("no-claude-here");
-        assert_eq!(status(&gone).unwrap(), Status::default());
+        assert_eq!(status(&gone, None).unwrap(), Status::default());
         assert!(!turn_off_all(&gone, &data).unwrap());
         assert!(!gone.exists());
         let _ = fs::remove_dir_all(&dir);
@@ -839,23 +1078,23 @@ mod tests {
             ("[1, 2]", false),
         ] {
             fs::write(&path, text).unwrap();
-            let result = turn_on_waiting(&dir, exe, &data);
+            let result = turn_on_waiting(&dir, exe, &data, &Shell::Posix);
             match json_error {
                 true => assert!(matches!(result, Err(SettingsError::Parse(_))), "{text}"),
                 false => assert!(matches!(result, Err(SettingsError::Shape(_))), "{text}"),
             }
-            assert!(status(&dir).is_err());
+            assert!(status(&dir, None).is_err());
             assert_eq!(fs::read_to_string(&path).unwrap(), text);
         }
         fs::write(&path, [0xff, 0xfe, b'{', b'}']).unwrap();
         assert!(matches!(
-            turn_on_waiting(&dir, exe, &data),
+            turn_on_waiting(&dir, exe, &data, &Shell::Posix),
             Err(SettingsError::Parse(_))
         ));
         let large = format!("{{\"a\":\"{}\"}}", "x".repeat(MAX_SETTINGS_BYTES as usize));
         fs::write(&path, &large).unwrap();
         assert!(matches!(
-            turn_on_waiting(&dir, exe, &data),
+            turn_on_waiting(&dir, exe, &data, &Shell::Posix),
             Err(SettingsError::TooLarge)
         ));
         assert!(!data.join(BACKUP_FILE).exists());
@@ -874,7 +1113,7 @@ mod tests {
                 // Claude Code saves the file while Pulso is working on it.
                 fs::write(&path, "{\"model\": \"sonnet\"}").unwrap();
             }
-            add_hooks(doc, COMMAND)
+            add_hooks(doc, COMMAND).map(|added| added.changed)
         });
         assert!(result.unwrap());
         assert_eq!(calls, 2, "the edit started over from the new content");
@@ -885,7 +1124,7 @@ mod tests {
         let busy = edit(&path, None, |doc| {
             always += 1;
             fs::write(&path, format!("{{\"n\": {always}}}")).unwrap();
-            add_hooks(doc, "pulso --ai-hook")
+            add_hooks(doc, "pulso --ai-hook").map(|added| added.changed)
         });
         assert!(matches!(busy, Err(SettingsError::Busy)));
         let _ = fs::remove_dir_all(&dir);
@@ -899,7 +1138,15 @@ mod tests {
         fs::write(&real, "{}\n").unwrap();
         let link = dir.join(SETTINGS_FILE);
         std::os::unix::fs::symlink(&real, &link).unwrap();
-        assert!(turn_on_waiting(&dir, Path::new("/opt/pulso/pulso"), &dir.join("data")).unwrap());
+        assert!(
+            turn_on_waiting(
+                &dir,
+                Path::new("/opt/pulso/pulso"),
+                &dir.join("data"),
+                &Shell::Posix
+            )
+            .unwrap()
+        );
         assert!(
             fs::symlink_metadata(&link)
                 .unwrap()
@@ -907,6 +1154,189 @@ mod tests {
                 .is_symlink()
         );
         assert!(has_hooks(&load(&real).unwrap()));
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod setup_tests {
+    use super::*;
+
+    const COMMAND: &str = "C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe --ai-hook";
+
+    fn doc(text: &str) -> Json {
+        json::parse_file(text).unwrap()
+    }
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let unique = format!("pulso-core-ai-claude-setup-{}-{name}", std::process::id());
+        let dir = std::env::temp_dir().join(unique);
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn the_users_empty_containers_stay_after_on_and_off() {
+        for original in [
+            "{\n  \"hooks\": {}\n}\n",
+            "{\n  \"hooks\": {\n    \"Stop\": [],\n    \"SessionEnd\": []\n  }\n}\n",
+        ] {
+            let mut settings = doc(original);
+            let added = add_hooks(&mut settings, COMMAND).unwrap();
+            assert!(added.changed);
+            assert!(!added.created.contains(&"hooks".to_string()));
+            assert!(!added.created.contains(&"hooks.Stop".to_string()));
+            assert!(remove_hooks(&mut settings, Some(&added.created)));
+            assert_eq!(Style::of(original).write(&settings).unwrap(), original);
+        }
+        let mut fresh = doc("{}");
+        let added = add_hooks(&mut fresh, COMMAND).unwrap();
+        assert_eq!(added.created.len(), HOOK_EVENTS.len() + 1);
+        assert!(remove_hooks(&mut fresh, Some(&added.created)));
+        assert_eq!(fresh, doc("{}"));
+    }
+
+    #[test]
+    fn the_setup_is_on_off_or_outdated() {
+        let mut settings = doc("{}");
+        assert_eq!(hooks_setup(&settings, COMMAND), Setup::Off);
+        add_hooks(&mut settings, COMMAND).unwrap();
+        assert_eq!(hooks_setup(&settings, COMMAND), Setup::On);
+        // Another copy of Pulso (moved or deleted): repair needed.
+        assert_eq!(
+            hooks_setup(&settings, "D:/Moved/pulso.exe --ai-hook"),
+            Setup::Outdated
+        );
+        // An older version without the newer events.
+        let mut older = settings.clone();
+        if let Some(hooks) = older.get_mut("hooks") {
+            hooks.remove("Interrupt");
+            hooks.remove("PostToolUseFailure");
+        }
+        assert_eq!(hooks_setup(&older, COMMAND), Setup::Outdated);
+        let updated = add_hooks(&mut older, COMMAND).unwrap();
+        assert!(updated.changed);
+        assert_eq!(hooks_setup(&older, COMMAND), Setup::On);
+        // A Pulso entry under an event Pulso no longer uses is removed by the update.
+        let mut extra = settings.clone();
+        if let Some(hooks) = extra.get_mut("hooks") {
+            let group = r#"[{"hooks":[{"type":"command","command":"pulso --ai-hook"}]}]"#;
+            hooks.set("PreCompact", doc(group));
+        }
+        assert_eq!(hooks_setup(&extra, COMMAND), Setup::Outdated);
+        assert!(add_hooks(&mut extra, COMMAND).unwrap().changed);
+        assert_eq!(hooks_setup(&extra, COMMAND), Setup::On);
+    }
+
+    #[test]
+    fn files_that_cannot_be_written_back_exactly_are_refused() {
+        let dir = scratch_dir("fidelity");
+        let path = dir.join(SETTINGS_FILE);
+        let exe = Path::new("/opt/pulso/pulso");
+        for text in [
+            "{\"cleanupPeriodDays\": 1e3}",
+            "{\"big\": 123456789012345678901234567890}",
+            r#"{"name": "caf\u00e9"}"#,
+            r#"{"url": "https:\/\/example.com"}"#,
+            "{\"model\": \"opus\", \"model\": \"sonnet\"}",
+            "{\"env\": {\"A\": \"1\", \"A\": \"2\"}}",
+            "{\"ratio\": 1.50}",
+        ] {
+            fs::write(&path, text).unwrap();
+            let result = turn_on_waiting(&dir, exe, &dir.join("data"), &Shell::Posix);
+            assert!(
+                matches!(result, Err(SettingsError::Fidelity(_))),
+                "{text}: {result:?}"
+            );
+            assert_eq!(fs::read_to_string(&path).unwrap(), text);
+        }
+        // White space and layout differences are fine.
+        let spaced = "{ \"model\" :\"opus\",\r\n\t\"list\": [1,2.5, \"a b\"] }";
+        fs::write(&path, spaced).unwrap();
+        assert!(turn_on_waiting(&dir, exe, &dir.join("data"), &Shell::Posix).unwrap());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_first_original_and_the_latest_backup_are_kept() {
+        let dir = scratch_dir("backups");
+        let data = dir.join("data");
+        let path = dir.join(SETTINGS_FILE);
+        let exe = Path::new("/opt/pulso/pulso");
+        fs::write(&path, "{\"model\": \"opus\"}\n").unwrap();
+        assert!(turn_on_waiting(&dir, exe, &data, &Shell::Posix).unwrap());
+        let after_on = fs::read_to_string(&path).unwrap();
+        assert!(turn_off_waiting(&dir, &data).unwrap());
+        assert_eq!(
+            fs::read_to_string(data.join(ORIGINAL_FILE)).unwrap(),
+            "{\"model\": \"opus\"}\n"
+        );
+        assert_eq!(
+            fs::read_to_string(data.join(BACKUP_FILE)).unwrap(),
+            after_on
+        );
+        assert!(!data.join(CREATED_FILE).exists());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn without_git_bash_nothing_is_written() {
+        let dir = scratch_dir("no-git-bash");
+        let path = dir.join(SETTINGS_FILE);
+        fs::write(&path, "{}").unwrap();
+        let result = turn_on_waiting(&dir, Path::new("C:/P/pulso.exe"), &dir, &Shell::NoGitBash);
+        assert!(matches!(result, Err(SettingsError::NoGitBash)));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "{}");
+        assert!(
+            SettingsError::NoGitBash
+                .to_string()
+                .contains("Git for Windows")
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn status_compares_with_this_exe() {
+        let dir = scratch_dir("status");
+        let exe = Path::new("/opt/pulso/pulso");
+        fs::write(dir.join(SETTINGS_FILE), "{}").unwrap();
+        turn_on_waiting(&dir, exe, &dir.join("data"), &Shell::Posix).unwrap();
+        let on = status(&dir, Some(exe)).unwrap();
+        assert_eq!(on.waiting, Setup::On);
+        let moved = status(&dir, Some(Path::new("/new/place/pulso"))).unwrap();
+        assert_eq!(moved.waiting, Setup::Outdated);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn the_wrapper_group_is_recognised() {
+        assert!(is_pulso_command(
+            "{ /opt/pulso --ai-hook || cat; }",
+            HOOK_FLAG
+        ));
+        assert!(!is_pulso_command("{pulso --ai-hook", HOOK_FLAG));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_dangling_link_is_refused() {
+        let dir = scratch_dir("dangling");
+        let link = dir.join(SETTINGS_FILE);
+        std::os::unix::fs::symlink(dir.join("gone.json"), &link).unwrap();
+        let result = turn_on_waiting(
+            &dir,
+            Path::new("/opt/pulso/pulso"),
+            &dir.join("d"),
+            &Shell::Posix,
+        );
+        assert!(matches!(result, Err(SettingsError::DanglingLink)));
+        assert!(
+            fs::symlink_metadata(&link)
+                .unwrap()
+                .file_type()
+                .is_symlink()
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -4,7 +4,7 @@
 #![no_main]
 
 use libfuzzer_sys::fuzz_target;
-use pulso_core::ai::claude::{add_hooks, has_hooks, remove_hooks};
+use pulso_core::ai::claude::{add_hooks, check_fidelity, has_hooks, remove_hooks};
 use pulso_core::ai::hook;
 use pulso_core::ai::json::{Style, parse_file};
 use pulso_core::ai::state::SessionFile;
@@ -26,13 +26,14 @@ fuzz_target!(|data: &[u8]| {
     };
     let style = Style::of(text);
     let _ = style.write(&doc);
+    let _ = check_fidelity(text, &doc);
     if add_hooks(&mut doc, COMMAND).is_ok() {
         assert!(has_hooks(&doc));
         let once = doc.clone();
-        assert_eq!(add_hooks(&mut doc, COMMAND).ok(), Some(false));
+        assert_eq!(add_hooks(&mut doc, COMMAND).ok().map(|added| added.changed), Some(false));
         assert_eq!(doc, once);
         let _ = style.write(&doc);
     }
-    remove_hooks(&mut doc);
+    remove_hooks(&mut doc, None);
     assert!(!has_hooks(&doc));
 });

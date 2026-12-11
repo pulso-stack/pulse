@@ -260,13 +260,15 @@ fn stage2_inner() -> Result<(), InstallError> {
     problems.extend(registry::remove_all());
 
     // 5. Pulso's hook entries in Claude Code's settings, if the user turned them on (only
-    //    Pulso's entries; the file and everything else in it stay). A problem is logged and
-    //    does not stop the uninstall.
+    //    Pulso's entries; the file and everything else in it stay). A problem does not stop
+    //    the uninstall; it is listed in the final message, so the user can remove the entries.
     let app = paths::app_paths()?;
     if let Some(claude_dir) = pulso_core::ai::claude::config_dir() {
         match pulso_core::ai::claude::turn_off_all(&claude_dir, &app.data_dir) {
             Ok(changed) => trace::line(&format!("stage2: Claude Code entries removed: {changed}")),
-            Err(error) => trace::line(&format!("stage2: Claude Code settings: {error}")),
+            Err(error) => problems.push(format!(
+                "Pulso's entries in Claude Code's settings: {error}"
+            )),
         }
     }
 

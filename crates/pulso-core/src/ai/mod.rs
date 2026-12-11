@@ -20,11 +20,12 @@ pub mod claude;
 pub mod hook;
 pub mod json;
 pub mod reader;
+pub mod shell;
 pub mod state;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
-pub use reader::{AiReader, with_ai};
+pub use reader::{AiReader, AiSwitches, with_ai, with_reader};
 
 /// Name of the AI folder inside Pulso's data folder (`%LOCALAPPDATA%\Pulso\ai` on Windows).
 pub const AI_FOLDER: &str = "ai";

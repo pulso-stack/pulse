@@ -168,16 +168,23 @@
 
   // The "AI coding tools" section: one switch-like pair of buttons, the state and the last
   // problem (a sentence from Rust, written with textContent).
+  // `waiting` is 'off', 'on' or 'outdated' (entries of an older Pulso or of another copy of it:
+  // the same button then says "Update"). Without Git Bash only "Turn off" is offered.
   function renderAi(ai) {
-    var state = ai.found ? t(ai.waiting ? 'ai.on' : 'ai.off') : t('ai.notFound');
-    setText(byId('ai-state'), state);
+    var key = 'ai.notFound';
+    if (ai.found) {
+      key = { on: 'ai.on', outdated: 'ai.outdated' }[ai.waiting] || 'ai.off';
+      if (!ai.shellOk && ai.waiting === 'off') { key = 'ai.noGitBash'; }
+    }
+    setText(byId('ai-state'), t(key));
     var problem = byId('ai-problem');
     setText(problem, ai.problem);
     problem.hidden = typeof ai.problem !== 'string';
     var on = document.querySelector('#ai-tools button[data-action="ai_waiting_on"]');
     var off = document.querySelector('#ai-tools button[data-action="ai_waiting_off"]');
-    on.hidden = !ai.found || ai.waiting;
-    off.hidden = !ai.waiting;
+    setText(on, t(ai.waiting === 'outdated' ? 'ai.update' : 'ai.turnOn'));
+    on.hidden = !ai.found || !ai.shellOk || ai.waiting === 'on';
+    off.hidden = ai.waiting === 'off';
   }
 
   function render(next) {

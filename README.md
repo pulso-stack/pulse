@@ -175,22 +175,34 @@ It is off until you turn it on in the Pulso window (**AI coding tools > Allow an
 Pulso then adds its own hook entries to Claude Code's user settings (`.claude/settings.json` in
 your user folder, or in `CLAUDE_CONFIG_DIR`), next to yours: `pulso.exe --ai-hook` for
 `SessionStart`, `UserPromptSubmit`, `Notification` (permission prompts, questions, idle at the
-prompt), `PostToolUse`, `Stop` and `SessionEnd`.
+prompt), `PostToolUse`, `PostToolUseFailure`, `Stop`, `Interrupt` and `SessionEnd`. Claude Code
+versions that do not know an event skip that entry and keep the rest.
 
+- **Windows needs Git for Windows.** Claude Code runs hooks with Git Bash when Git for Windows
+  is installed, and with PowerShell otherwise. Pulso's entries are written for bash, so without
+  Git Bash Pulso does not turn them on and the window says why.
 - **What is kept:** for each session, one small file in `%LOCALAPPDATA%\Pulso\ai` with the state
-  and when it began. The hook reads only the event name, the session id and the notification type
-  from Claude Code; your prompts, Claude's answers, tool input and folder names are never stored
-  or shown. The page shows the first 8 characters of the session id to tell sessions apart.
-- **How your settings file is changed:** your own entries and every other setting stay as they
-  are (key order and formatting included), the file is replaced in one step, and the previous
-  version is kept as `claude-settings.backup.json` in Pulso's data folder. A settings file that
-  is not valid JSON is left alone and the window says why.
-- **How it is undone:** **Turn off** removes only Pulso's entries. Uninstalling Pulso removes
-  them too.
+  and when it began. The hook reads only the event name, the session id, the notification type
+  and whether the event comes from a subagent; your prompts, Claude's answers, tool input and
+  folder names are never stored or shown. The page shows the first 8 characters of the session
+  id to tell sessions apart.
+- **How your settings file is changed:** your own entries, every other setting and the order of
+  the keys stay as they are; indentation, line ends and a byte order mark are kept, and only the
+  line layout of short lists may change. The file is replaced in one step. If Pulso cannot write
+  the file back exactly apart from its own entries (duplicate keys, or values written as `1e3`
+  or `\u00e9`), or the file is not valid JSON, Pulso leaves it alone and the window says why.
+  Pulso keeps two copies in its data folder: the file as it was before Pulso's first change
+  (`claude-settings.orig.json`, never overwritten) and before its latest change
+  (`claude-settings.backup.json`).
+- **How it is undone:** **Turn off** first stops the hook from recording anything (Claude Code
+  sessions that are already running may keep calling it), removes the recorded sessions, then
+  removes only Pulso's entries; lists that you had before, even empty ones, stay. Uninstalling
+  Pulso removes the entries too. If the entries come from an older Pulso or point to another
+  copy of it, the window offers **Update**.
 - **Limits:** Claude Code reports a permission prompt after it has waited about 6 seconds, and
-  the session shows "working" again once the allowed tool has finished. A session that ends
-  without Claude Code saying so (a closed terminal) leaves the card after a few hours. On
-  Windows, Claude Code runs hooks with Git Bash.
+  the session shows "working" again once the allowed tool has finished (a subagent's tool does
+  not count). A session that ends without Claude Code saying so (a closed terminal) leaves the
+  card after a few hours.
 
 ## How it works
 

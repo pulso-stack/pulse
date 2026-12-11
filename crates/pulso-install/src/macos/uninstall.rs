@@ -1,6 +1,6 @@
 //! In-app uninstall on macOS (Help > Uninstall Pulso), minimal until M8: removes the
-//! LaunchAgent, Application Support (settings, journal, downloaded Android tools) and Logs,
-//! then reveals Pulso.app in Finder so the user moves it to the Trash.
+//! LaunchAgent, Pulso's entries in Claude Code's settings, Application Support (settings,
+//! journal, downloaded Android tools) and Logs, then reveals Pulso.app in Finder so the user moves it to the Trash.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -26,6 +26,14 @@ pub fn run() -> Result<(), InstallError> {
     }
     let app =
         pulso_core::paths::app_paths().map_err(|error| InstallError::Message(error.to_string()))?;
+    // Pulso's own entries in Claude Code's settings, if the user turned them on (only those).
+    if let Some(claude_dir) = pulso_core::ai::claude::config_dir()
+        && let Err(error) = pulso_core::ai::claude::turn_off_all(&claude_dir, &app.data_dir)
+    {
+        problems.push(format!(
+            "Pulso's entries in Claude Code's settings: {error}"
+        ));
+    }
     for folder in [&app.log_dir, &app.data_dir, &app.config_dir] {
         if let Err(error) = fsutil::remove_tree(folder) {
             problems.push(error);

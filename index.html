@@ -338,6 +338,8 @@ function render(s) {
 // s.ai is optional: absent while no agent has reported anything (and on older servers).
 const AI_TOOLS = { claude: 'Claude Code' };
 const AI_STATES = { waiting: 'waiting for you', working: 'working', done: 'done', idle: 'ready' };
+// Own keys only: a state named like an Object method ("constructor") is not a label.
+const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null);
 function formatAge(sec) {
   if (sec < 60) return sec + ' s';
   if (sec < 3600) return Math.floor(sec / 60) + ' min';
@@ -360,16 +362,16 @@ function renderAi(ai) {
   list.textContent = '';
   sessions.forEach(x => {
     const row = document.createElement('div');
-    row.className = 'ai-row ' + (AI_STATES[x.state] ? x.state : '');
+    row.className = 'ai-row ' + (own(AI_STATES, x.state) ? x.state : '');
     const name = document.createElement('span');
-    name.textContent = AI_TOOLS[x.tool] || String(x.tool);
+    name.textContent = own(AI_TOOLS, x.tool) || String(x.tool);
     if (sessions.length > 1) {
       const tag = document.createElement('span'); tag.className = 'tag';
       tag.textContent = String(x.id);
       name.appendChild(tag);
     }
     const state = document.createElement('span'); state.className = 'state';
-    state.textContent = (AI_STATES[x.state] || String(x.state)) + ' · ' + formatAge(Number(x.age) || 0);
+    state.textContent = (own(AI_STATES, x.state) || String(x.state)) + ' · ' + formatAge(Number(x.age) || 0);
     row.append(name, state);
     list.appendChild(row);
   });

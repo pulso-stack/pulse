@@ -90,14 +90,23 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
 - **AI coding agents (opt-in).** The Claude Code hook is a command (`pulso --ai-hook`), not
   Claude Code's `http` hook type, so the server stays read-only with no endpoint that accepts
   data. The hook keeps only the event name, the session id (1 to 128 letters, digits, `-`, `_`,
-  so it can never name another path) and the notification type, writes `{tool, session, state,
-  since}` atomically to the AI folder, prints nothing and always exits 0. The collector reads
-  that folder; files that are too large, invalid or unknown are ignored. Claude Code's
-  `settings.json` is changed only after the user presses **Allow and turn on**; Pulso adds and
-  removes only entries whose command runs `pulso`/`pulso.exe --ai-hook`, keeps everything else
-  (key order included), refuses a file that is not a JSON object, follows a symbolic link instead
-  of replacing it, re-reads the file just before the atomic rename and starts over if it changed,
-  and keeps the previous text as a backup.
+  so it can never name another path), the notification type and whether a subagent sent the
+  event; big fields are skipped while parsing, never buffered. It writes `{tool, session, state,
+  since}` atomically to the AI folder, prints nothing, always exits 0, and records nothing while
+  the feature is off in Pulso's own settings. The collector reads that folder only while the
+  feature is on; files that are too large, invalid or unknown are ignored, and leftover temporary
+  files are swept. Claude Code's `settings.json` is changed only after the user presses **Allow
+  and turn on**, and only where Claude Code runs the hook with bash (Git Bash on Windows; without
+  it Pulso refuses, since PowerShell would not run the entry as written). Pulso adds and removes
+  only entries whose command runs `pulso`/`pulso.exe --ai-hook`, keeps everything else (key
+  order included), refuses a file it cannot write back exactly apart from its own entries
+  (duplicate keys, other spellings of numbers or escapes) and a file that is not a JSON object,
+  follows a symbolic link instead of replacing it (a dangling link is refused), re-reads the file
+  just before the atomic rename and starts over if it changed. The backups it keeps
+  (`claude-settings.orig.json`, the first original, and `claude-settings.backup.json`, the latest)
+  are full copies of the settings file and may hold secrets the user put there (environment
+  tokens); they sit in Pulso's per-user data folder, readable only by that user like the settings
+  file itself, and the uninstaller removes them with the folder.
 - **Support report.** "Copy report for support" hides the PC name, the user name and most of
   each phone serial.
 
@@ -142,8 +151,8 @@ requests. Test names are Rust test functions unless noted.
 | One PE file, System32-only imports, `DependentLoadFlags 0x800` | `pulso-app/build.rs`, `src/main.rs` | `tests/ci/build-windows.ps1` PE inventory gate (`App` workflow) | implemented |
 | DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install`, `pulso-app/build.rs` (`DependentLoadFlags 0x800`), `src/main.rs` (search-order lock) | `tests/install-windows.ps1` phase "DLL canaries beside Setup and the uninstall copy" (`Install` workflow; canary source `tests/canary/canary.rs`) | implemented |
 | Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` (`fsutil.rs`, `windows/paths.rs`, `windows/uninstall.rs`) | `tests/install-windows.ps1` phases "uninstall", "uninstall while Pulso is running", "junction in place of the install directory", "symbolic link in place of the install directory", "links in place of the settings, data and WebView2 folders", "junction inside the data folder" (`Install` workflow) | implemented |
-| AI hook keeps only state and time, nothing from the conversation; ids never name a path | `pulso-core/src/ai/hook.rs`, `state.rs`, `reader.rs` | `nothing_from_the_conversation_reaches_the_file`, `bad_inputs_record_nothing`, `invalid_files_are_refused`, `session_ids_follow_the_grammar`, `names_are_built_only_from_valid_ids`, `oversized_and_foreign_files_are_ignored`; `a_hook_event_reaches_the_page_within_two_seconds` (`pulso-cli`) | implemented |
-| Claude Code settings: changed only on request, only Pulso's entries, atomically, user content kept | `pulso-core/src/ai/claude.rs`, `json.rs`, `pulso-app/src/ai_setup.rs` | `turning_on_keeps_the_users_hooks_and_unknown_keys`, `turning_on_twice_changes_nothing`, `turning_off_gives_back_the_original_file`, `turning_off_removes_only_pulso_handlers`, `unexpected_shapes_are_refused_without_a_change`, `a_broken_file_is_reported_and_left_alone`, `a_change_made_meanwhile_is_not_overwritten`, `the_file_is_edited_atomically_with_a_backup`, `a_linked_settings_file_stays_a_link` (Unix) | implemented |
+| AI hook keeps only state and time, nothing from the conversation; ids never name a path | `pulso-core/src/ai/hook.rs`, `state.rs`, `reader.rs` | `nothing_from_the_conversation_reaches_the_file`, `bad_inputs_record_nothing`, `invalid_files_are_refused`, `session_ids_follow_the_grammar`, `names_are_built_only_from_valid_ids`, `oversized_and_foreign_files_are_ignored`; `a_subagent_tool_does_not_answer_the_user`, `nothing_is_recorded_while_turned_off`, `nothing_is_shown_while_turned_off`, `a_large_input_is_parsed_without_keeping_its_big_fields`, `leftovers_and_all_sessions_can_be_removed`; `a_hook_event_reaches_the_page_within_two_seconds` (`pulso-cli`); `tests/ui-windows.ps1` phase "Claude Code hook under Git Bash" (`App` workflow) | implemented |
+| Claude Code settings: changed only on request, only Pulso's entries, atomically, user content kept | `pulso-core/src/ai/claude.rs`, `json.rs`, `pulso-app/src/ai_setup.rs` | `turning_on_keeps_the_users_hooks_and_unknown_keys`, `turning_on_twice_changes_nothing`, `turning_off_gives_back_the_original_file`, `turning_off_removes_only_pulso_handlers`, `unexpected_shapes_are_refused_without_a_change`, `a_broken_file_is_reported_and_left_alone`, `a_change_made_meanwhile_is_not_overwritten`, `the_file_is_edited_atomically_with_a_backup`, `a_linked_settings_file_stays_a_link` and `a_dangling_link_is_refused` (Unix), `files_that_cannot_be_written_back_exactly_are_refused`, `the_users_empty_containers_stay_after_on_and_off`, `the_setup_is_on_off_or_outdated`, `the_first_original_and_the_latest_backup_are_kept`, `without_git_bash_nothing_is_written`, `git_on_the_path_leads_to_its_bash` | implemented |
 | Support report redaction | `pulso-app/src/actions.rs` | `reports_hide_serials` | implemented |
 | No `unsafe` in the server and adb crates | `pulso-core`, `pulso-adb` | `#![forbid(unsafe_code)]` (compiler) | implemented |
 | Untrusted input never panics the parsers (HTTP request head and policy, adb wire and shell output, phone journal, platform-tools zip, AI hook input and Claude Code settings) | `pulso-core`, `pulso-adb` | fuzz targets in `fuzz/` (`http_request`, `adb_output`, `journal`, `extract_zip`, `ai_input`), run by ClusterFuzzLite on pull requests and nightly (`cflite-pr.yml`, `cflite-batch.yml`); crashes go to code scanning | implemented |

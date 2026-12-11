@@ -100,6 +100,7 @@ mod desktop {
     use std::thread;
     use std::time::Duration;
 
+    use pulso_core::ai::{AiReader, AiSwitches};
     use pulso_core::config::Config;
     use pulso_core::headless::{self, HeadlessParts, Running, StopFlag};
     use pulso_core::logging;
@@ -203,9 +204,19 @@ mod desktop {
     /// `--ai-hook`: records one Claude Code hook event (`pulso_core::ai::hook`). No log, no
     /// window, no output and always exit code 0, so a hook can never disturb Claude Code.
     fn ai_hook() -> u8 {
-        if let Ok(paths) = paths::app_paths() {
-            let dir = paths.ai_dir();
-            pulso_core::ai::hook::run(std::io::stdin().lock(), &dir, pulso_core::ai::unix_now());
+        let input = std::io::stdin().lock();
+        let now = pulso_core::ai::unix_now();
+        match paths::app_paths() {
+            Ok(paths) => {
+                // Off in Pulso's settings (or unreadable settings): record nothing.
+                let config = Config::load(&paths.config_file());
+                let enabled = config.is_ok_and(|config| config.ai_waiting);
+                pulso_core::ai::hook::run(input, &paths.ai_dir(), now, enabled);
+            }
+            Err(_) => {
+                let mut input = input;
+                let _ = std::io::copy(&mut input, &mut std::io::sink());
+            }
         }
         EXIT_OK
     }
@@ -330,9 +341,13 @@ mod desktop {
                 None
             }
         };
+        let ai_switches = AiSwitches::new(config.ai_waiting);
         let parts = HeadlessParts {
             config,
-            sampler: pulso_core::ai::with_ai(pulso_metrics::system_sampler(), paths.ai_dir()),
+            sampler: pulso_core::ai::with_reader(
+                pulso_metrics::system_sampler(),
+                AiReader::new(paths.ai_dir()).with_switches(ai_switches),
+            ),
             phone: Some(Box::new(phone)),
             status,
             stop: Arc::clone(&stop),

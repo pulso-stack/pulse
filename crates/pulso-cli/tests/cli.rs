@@ -209,7 +209,7 @@ fn a_hook_event_reaches_the_page_within_two_seconds() {
 
     // Exactly what Claude Code hands `pulso --ai-hook` when it shows a permission prompt.
     let event = r#"{"session_id":"2f3c1a9e-7b4d-4c3e-9a1f-0d2b6c8e4a10","transcript_path":"/tmp/t.jsonl","cwd":"/work/secret","hook_event_name":"Notification","message":"Claude needs your permission to use Bash","notification_type":"permission_prompt"}"#;
-    ai::hook::run(event.as_bytes(), &dir, ai::unix_now());
+    ai::hook::run(event.as_bytes(), &dir, ai::unix_now(), true);
     let waiting = "\"id\":\"2f3c1a9e\",\"state\":\"waiting\"";
     let took = time_until(&server, Duration::from_secs(5), |body| {
         body.contains(waiting)
@@ -226,7 +226,7 @@ fn a_hook_event_reaches_the_page_within_two_seconds() {
     assert!(strict.status.success(), "{}", text(&strict.stderr));
 
     let answered = r#"{"session_id":"2f3c1a9e-7b4d-4c3e-9a1f-0d2b6c8e4a10","hook_event_name":"PostToolUse","tool_name":"Bash"}"#;
-    ai::hook::run(answered.as_bytes(), &dir, ai::unix_now());
+    ai::hook::run(answered.as_bytes(), &dir, ai::unix_now(), true);
     let working = "\"state\":\"working\"";
     let took = time_until(&server, Duration::from_secs(5), |body| {
         body.contains(working)
@@ -234,7 +234,7 @@ fn a_hook_event_reaches_the_page_within_two_seconds() {
     assert!(took.expect("working again") < Duration::from_secs(2));
 
     let end = r#"{"session_id":"2f3c1a9e-7b4d-4c3e-9a1f-0d2b6c8e4a10","hook_event_name":"SessionEnd","reason":"other"}"#;
-    ai::hook::run(end.as_bytes(), &dir, ai::unix_now());
+    ai::hook::run(end.as_bytes(), &dir, ai::unix_now(), true);
     let gone = time_until(&server, Duration::from_secs(5), |body| {
         !body.contains("\"ai\"")
     });

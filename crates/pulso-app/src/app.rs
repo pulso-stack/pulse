@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use pulso_core::ai::AiReader;
 use pulso_core::config::{Config, PortSetting};
 use pulso_core::headless::{self, HeadlessParts, PhoneService, Running};
 use pulso_core::paths::AppPaths;
@@ -19,6 +20,7 @@ use pulso_core::status::{AppStatus, StatusReceiver, StatusSender, status_channel
 use pulso_install::quit_channel::RunningInstance;
 use tauri::{AppHandle, Manager, RunEvent, Wry};
 
+use crate::ai_setup::AiPanel;
 use crate::mode::{Overrides, SelftestOptions, Start};
 use crate::phone_loop::{
     AdbPhoneLoop, PhoneCommand, PhoneDetails, PhoneSettings, Places, PollSource, SharedDetails,
@@ -90,8 +92,8 @@ pub struct AppCore {
     pub scenario: Option<Scenario>,
     /// What the self-test collected.
     pub probe: SelftestProbe,
-    /// Why the last change of Claude Code's settings failed, for the window.
-    ai_problem: Mutex<Option<String>>,
+    /// The "AI coding tools" section: switches shared with the collector, last problem.
+    pub ai: AiPanel,
     /// Registration with the quit channel (M7), kept for the life of the process.
     _quit_registration: Mutex<Option<RunningInstance>>,
 }
@@ -119,6 +121,7 @@ impl AppCore {
                 Config::default()
             }
         };
+        let ai_waiting = file_config.ai_waiting;
         Self {
             paths,
             start,
@@ -140,7 +143,7 @@ impl AppCore {
             selftest,
             scenario,
             probe: SelftestProbe::default(),
-            ai_problem: Mutex::new(None),
+            ai: AiPanel::new(ai_waiting),
             _quit_registration: Mutex::new(None),
         }
     }
@@ -268,16 +271,6 @@ impl AppCore {
         }
     }
 
-    /// Why the last change of Claude Code's settings failed.
-    pub fn ai_problem(&self) -> Option<String> {
-        lock(&self.ai_problem).clone()
-    }
-
-    /// Records the outcome of a change of Claude Code's settings.
-    pub fn set_ai_problem(&self, problem: Option<String>) {
-        *lock(&self.ai_problem) = problem;
-    }
-
     /// Keeps the quit-channel registration for the life of the process.
     pub fn keep_registration(&self, registration: RunningInstance) {
         *lock(&self._quit_registration) = Some(registration);
@@ -339,9 +332,10 @@ pub fn start_services(core: &Arc<AppCore>) {
                 }
                 let config = core.config();
                 let parts = HeadlessParts {
-                    sampler: pulso_core::ai::with_ai(
+                    sampler: pulso_core::ai::with_reader(
                         pulso_metrics::system_sampler(),
-                        core.paths.ai_dir(),
+                        AiReader::new(core.paths.ai_dir())
+                            .with_switches(Arc::clone(&core.ai.switches)),
                     ),
                     phone: Some(phone_service(&core, &config)),
                     status: core.status_tx.clone(),

@@ -600,6 +600,15 @@ pub const TEXTS: &[(&str, &str)] = &[
     ),
     ("ai.on", "On."),
     ("ai.off", "Off."),
+    (
+        "ai.outdated",
+        "Pulso's entries in Claude Code's settings come from an older version of Pulso or start another copy of it. Update them to keep this working.",
+    ),
+    (
+        "ai.noGitBash",
+        "Git for Windows is not installed on this PC, so Claude Code would not run Pulso's entries with Git Bash, the only shell they are written for. Install Git for Windows to use this.",
+    ),
+    ("ai.update", "Update"),
     ("ai.notFound", "Claude Code was not found on this PC."),
     ("ai.turnOn", "Allow and turn on"),
     ("ai.turnOff", "Turn off"),

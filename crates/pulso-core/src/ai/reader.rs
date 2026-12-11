@@ -6,6 +6,8 @@
 //! `idle` for 1 h. Sessions waiting for the user come first.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use super::state::{self, SessionFile};
 use super::{SHORT_ID_LEN, unix_now};
@@ -33,16 +35,53 @@ fn rank(state: AiState) -> u8 {
     }
 }
 
+/// Which AI features are on in Pulso's settings, shared by the window and the collector. Data
+/// of a feature that is off is never shown, even if a hook that is still configured somewhere
+/// wrote it.
+#[derive(Debug)]
+pub struct AiSwitches {
+    waiting: AtomicBool,
+}
+
+impl AiSwitches {
+    /// Switches with "Show when Claude Code is waiting" set to `waiting`.
+    pub fn new(waiting: bool) -> Arc<Self> {
+        Arc::new(Self {
+            waiting: AtomicBool::new(waiting),
+        })
+    }
+
+    /// "Show when Claude Code is waiting" is on.
+    pub fn waiting(&self) -> bool {
+        self.waiting.load(Ordering::SeqCst)
+    }
+
+    /// Turns "Show when Claude Code is waiting" on or off.
+    pub fn set_waiting(&self, on: bool) {
+        self.waiting.store(on, Ordering::SeqCst);
+    }
+}
+
 /// Reads the state files of one folder.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct AiReader {
     dir: PathBuf,
+    switches: Arc<AiSwitches>,
 }
 
 impl AiReader {
-    /// A reader of `dir` (the folder does not need to exist).
+    /// A reader of `dir` (the folder does not need to exist) with every feature on.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
+        Self {
+            dir: dir.into(),
+            switches: AiSwitches::new(true),
+        }
+    }
+
+    /// Follows `switches` instead.
+    pub fn with_switches(mut self, switches: Arc<AiSwitches>) -> Self {
+        self.switches = switches;
+        self
     }
 
     /// The folder read.
@@ -52,6 +91,9 @@ impl AiReader {
 
     /// The `ai` section at time `now` (Unix seconds); `None` when nothing is to be shown.
     pub fn read(&self, now: u64) -> Option<Ai> {
+        if !self.switches.waiting() {
+            return None;
+        }
         summarize(state::read_all(&self.dir), now)
     }
 }
@@ -96,12 +138,14 @@ impl Sampler for WithAi {
     }
 }
 
-/// Wraps `inner` so its samples carry the sessions found in `dir`.
+/// Wraps `inner` so its samples carry what `reader` finds.
+pub fn with_reader(inner: Box<dyn Sampler>, reader: AiReader) -> Box<dyn Sampler> {
+    Box::new(WithAi { inner, reader })
+}
+
+/// Wraps `inner` so its samples carry the sessions found in `dir` (every feature on).
 pub fn with_ai(inner: Box<dyn Sampler>, dir: impl Into<PathBuf>) -> Box<dyn Sampler> {
-    Box::new(WithAi {
-        inner,
-        reader: AiReader::new(dir),
-    })
+    with_reader(inner, AiReader::new(dir))
 }
 
 #[cfg(test)]
@@ -211,6 +255,20 @@ mod tests {
         assert_eq!(ai.sessions.len(), 1);
         assert_eq!(ai.sessions[0].state, AiState::Waiting);
         assert!(ai.sessions[0].age <= 5);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nothing_is_shown_while_turned_off() {
+        let dir =
+            std::env::temp_dir().join(format!("pulso-core-ai-reader-off-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        state::write(&dir, &file("s1", AiState::Waiting, unix_now())).unwrap();
+        let switches = AiSwitches::new(false);
+        let reader = AiReader::new(&dir).with_switches(switches.clone());
+        assert_eq!(reader.read(unix_now()), None);
+        switches.set_waiting(true);
+        assert!(reader.read(unix_now()).is_some());
         let _ = fs::remove_dir_all(&dir);
     }
 }

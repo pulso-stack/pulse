@@ -108,14 +108,58 @@ pub fn read_all(dir: &Path) -> Vec<SessionFile> {
     named.filter_map(|entry| read(&entry.path())).collect()
 }
 
-/// Removes the state files whose state began more than `max_age` seconds before `now`, and
-/// files that are not valid state files: sessions that ended without a `SessionEnd` (a closed
-/// terminal, a crash). Returns how many were removed.
-pub fn prune(dir: &Path, now: u64, max_age: u64) -> usize {
+/// Temporary files older than this are leftovers of a writer that was killed mid-write.
+pub const STALE_TEMPORARY: std::time::Duration = std::time::Duration::from_secs(3600);
+
+/// Removes leftover temporary files (`*.tmp-<pid>`, see `crate::atomic`) older than
+/// `STALE_TEMPORARY` from `dir`. Returns how many were removed.
+pub fn sweep_temporaries(dir: &Path) -> usize {
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
     };
     let mut removed = 0;
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if !name.to_str().is_some_and(|name| name.contains(".tmp-")) {
+            continue;
+        }
+        let old = entry
+            .metadata()
+            .ok()
+            .filter(|meta| meta.is_file())
+            .and_then(|meta| meta.modified().ok())
+            .and_then(|modified| modified.elapsed().ok())
+            .is_some_and(|age| age > STALE_TEMPORARY);
+        if old && fs::remove_file(entry.path()).is_ok() {
+            removed += 1;
+        }
+    }
+    removed
+}
+
+/// Removes every session state file of `dir` ("Turn off"). Returns how many were removed.
+pub fn remove_all(dir: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return 0;
+    };
+    let named = entries.flatten().filter(|entry| {
+        let name = entry.file_name();
+        name.to_str().is_some_and(is_state_file_name)
+    });
+    named
+        .filter(|entry| fs::remove_file(entry.path()).is_ok())
+        .count()
+}
+
+/// Removes the state files whose state began more than `max_age` seconds before `now`, and
+/// files that are not valid state files: sessions that ended without a `SessionEnd` (a closed
+/// terminal, a crash), and leftover temporary files. Returns how many were removed.
+pub fn prune(dir: &Path, now: u64, max_age: u64) -> usize {
+    let swept = sweep_temporaries(dir);
+    let Ok(entries) = fs::read_dir(dir) else {
+        return swept;
+    };
+    let mut removed = swept;
     for entry in entries.flatten() {
         let name = entry.file_name();
         if !name.to_str().is_some_and(is_state_file_name) {
@@ -246,6 +290,36 @@ mod tests {
         let left: Vec<String> = read_all(&dir).into_iter().map(|s| s.session).collect();
         assert_eq!(left, ["new"]);
         assert!(dir.join("keep.txt").is_file());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn leftovers_and_all_sessions_can_be_removed() {
+        let dir = scratch_dir("sweep");
+        fs::create_dir_all(&dir).unwrap();
+        let old = dir.join("session-claude-a.json.tmp-123");
+        fs::write(&old, "{").unwrap();
+        let aged =
+            std::time::SystemTime::now() - STALE_TEMPORARY - std::time::Duration::from_secs(5);
+        fs::File::options()
+            .write(true)
+            .open(&old)
+            .unwrap()
+            .set_modified(aged)
+            .unwrap();
+        let fresh = dir.join("session-claude-b.json.tmp-456");
+        fs::write(&fresh, "{").unwrap();
+        assert_eq!(sweep_temporaries(&dir), 1);
+        assert!(
+            !old.exists() && fresh.exists(),
+            "a writer may still be using a fresh one"
+        );
+        write(&dir, &sample("a", AiState::Done, 1)).unwrap();
+        write(&dir, &sample("b", AiState::Waiting, 2)).unwrap();
+        fs::write(dir.join("keep.txt"), "x").unwrap();
+        assert_eq!(remove_all(&dir), 2);
+        assert!(read_all(&dir).is_empty());
+        assert!(dir.join("keep.txt").exists());
         let _ = fs::remove_dir_all(&dir);
     }
 }

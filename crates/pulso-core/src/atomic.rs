@@ -14,16 +14,33 @@ pub fn temporary_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Writes `bytes` to `path` atomically. The folder must exist. With `like` given, the new
-/// file gets that file's permissions (Unix mode, Windows read-only flag) before the rename.
+/// Writes `bytes` to `path` atomically and durably (flushed to disk before the rename). The
+/// folder must exist. With `like` given, the new file gets those permissions: on Unix the
+/// temporary file is created with that mode, so it is never readable by others even briefly;
+/// on Windows the read-only flag is copied before the rename.
 pub fn write_atomically(
     path: &Path,
     bytes: &[u8],
     like: Option<&fs::Permissions>,
 ) -> io::Result<()> {
+    write_with(path, bytes, like, true)
+}
+
+/// Like `write_atomically`, without flushing to disk: for small files that are rewritten
+/// often and cheap to lose in a power cut (the status line's usage numbers).
+pub fn write_atomically_fast(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    write_with(path, bytes, None, false)
+}
+
+fn write_with(
+    path: &Path,
+    bytes: &[u8],
+    like: Option<&fs::Permissions>,
+    durable: bool,
+) -> io::Result<()> {
     let temporary = temporary_path(path);
-    let mut written = write_new_file(&temporary, bytes);
-    if let (Ok(()), Some(permissions)) = (&written, like) {
+    let mut written = write_new_file(&temporary, bytes, like, durable);
+    if let (Ok(()), Some(permissions), false) = (&written, like, cfg!(unix)) {
         written = fs::set_permissions(&temporary, permissions.clone());
     }
     if written.is_ok() {
@@ -35,10 +52,27 @@ pub fn write_atomically(
     written
 }
 
-fn write_new_file(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    let mut file = fs::File::create(path)?;
+fn write_new_file(
+    path: &Path,
+    bytes: &[u8],
+    like: Option<&fs::Permissions>,
+    durable: bool,
+) -> io::Result<()> {
+    let mut options = fs::File::options();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    if let Some(permissions) = like {
+        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+        options.mode(permissions.mode());
+    }
+    #[cfg(not(unix))]
+    let _ = like;
+    let mut file = options.open(path)?;
     file.write_all(bytes)?;
-    file.sync_all()
+    match durable {
+        true => file.sync_all(),
+        false => Ok(()),
+    }
 }
 
 #[cfg(test)]
