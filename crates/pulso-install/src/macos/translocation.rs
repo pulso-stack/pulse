@@ -11,6 +11,15 @@ pub fn is_translocated(exe: &Path) -> bool {
     text.starts_with("/Volumes/") || text.contains("/AppTranslocation/")
 }
 
+/// True when `exe` is inside `/Applications` or the `Applications` folder of `home`, and not
+/// translocated: the places an app is installed to by dragging it there.
+pub fn is_in_applications(exe: &Path, home: Option<&Path>) -> bool {
+    let user_folder = home.map(|home| home.join("Applications"));
+    let inside = exe.starts_with("/Applications")
+        || user_folder.is_some_and(|folder| exe.starts_with(folder));
+    inside && !is_translocated(exe)
+}
+
 /// Refuses to install from the dmg or a translocated copy.
 pub fn check() -> Result<(), InstallError> {
     let exe = std::env::current_exe()?;
@@ -37,5 +46,34 @@ mod tests {
         assert!(!is_translocated(Path::new(
             "/Applications/Pulso.app/Contents/MacOS/pulso"
         )));
+    }
+
+    #[test]
+    fn only_an_applications_folder_counts_as_installed() {
+        let home = Path::new("/Users/me");
+        let inside = |path: &str| is_in_applications(Path::new(path), Some(home));
+        assert!(inside("/Applications/Pulso.app/Contents/MacOS/pulso"));
+        assert!(inside(
+            "/Users/me/Applications/Pulso.app/Contents/MacOS/pulso"
+        ));
+        assert!(!inside(
+            "/Users/me/Downloads/Pulso.app/Contents/MacOS/pulso"
+        ));
+        assert!(!inside("/Volumes/Pulso/Pulso.app/Contents/MacOS/pulso"));
+        assert!(!inside(
+            "/Volumes/Applications/Pulso.app/Contents/MacOS/pulso"
+        ));
+        assert!(!inside(
+            "/private/var/folders/x/T/AppTranslocation/ABC/d/Pulso.app/Contents/MacOS/pulso"
+        ));
+        // A folder whose name only starts like it, and another user's folder.
+        assert!(!inside("/Applications2/Pulso.app/Contents/MacOS/pulso"));
+        assert!(!inside(
+            "/Users/other/Applications/Pulso.app/Contents/MacOS/pulso"
+        ));
+        assert!(!is_in_applications(
+            Path::new("/Users/me/Applications/Pulso.app/Contents/MacOS/pulso"),
+            None
+        ));
     }
 }

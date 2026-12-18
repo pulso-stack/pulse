@@ -52,7 +52,8 @@ fn write_with(
     written
 }
 
-fn write_new_file(
+/// Creates (or truncates) `path` with `bytes`; on Unix with the mode of `like`, when given.
+pub(crate) fn write_new_file(
     path: &Path,
     bytes: &[u8],
     like: Option<&fs::Permissions>,

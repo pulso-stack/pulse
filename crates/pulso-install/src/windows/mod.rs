@@ -69,6 +69,11 @@ pub fn should_self_install() -> bool {
     }
 }
 
+/// True when the running exe is `%LOCALAPPDATA%\Programs\Pulso\pulso.exe`.
+pub fn runs_installed_copy() -> Result<bool, InstallError> {
+    paths::running_from_install_dir()
+}
+
 pub fn listener_owner() -> Box<dyn ListenerOwner> {
     Box::new(listener_owner::TcpTableOwner)
 }

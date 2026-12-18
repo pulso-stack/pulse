@@ -27,7 +27,7 @@
 
 use std::fmt;
 use std::fs;
-use std::io::{self, ErrorKind, Read, Write};
+use std::io::{self, ErrorKind, Read};
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
@@ -158,15 +158,25 @@ pub fn config_dir() -> Option<PathBuf> {
     home.is_absolute().then(|| home.join(".claude"))
 }
 
-/// The program part of a command that runs `exe`, for bash (Git Bash on Windows): forward
-/// slashes, double quotes when the path has a space or any other character outside
-/// `A-Z a-z 0-9 _ . / : -`. A path with a character that double quotes do not neutralize
-/// (`"`, `$`, a backquote, `!`, a backslash left after conversion, a control character) is
-/// refused.
+/// The program part of a command that runs `exe`, for bash (Git Bash on Windows): double
+/// quotes when the path has a space or any other character outside `A-Z a-z 0-9 _ . / : -`.
+/// A path with a character that double quotes do not neutralize (`"`, `$`, a backquote, `!`,
+/// a backslash, a control character) is refused.
+///
+/// On Windows a backslash separates folders and is written as `/`, which Git Bash accepts.
+/// Elsewhere a backslash is an ordinary character of a file name: turning it into `/` would
+/// name another file, so such a path is refused.
 pub fn program_text(exe: &Path) -> Result<String, SettingsError> {
+    program_text_for(exe, cfg!(windows))
+}
+
+/// [`program_text`] for the path rules of Windows (`windows_paths`) or of the other systems.
+fn program_text_for(exe: &Path, windows_paths: bool) -> Result<String, SettingsError> {
     let raw = exe.to_string_lossy();
-    let raw = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
-    let text = raw.replace('\\', "/");
+    let text = match windows_paths {
+        true => raw.strip_prefix(r"\\?\").unwrap_or(&raw).replace('\\', "/"),
+        false => raw.into_owned(),
+    };
     let unsafe_char = text
         .chars()
         .find(|c| matches!(c, '"' | '$' | '`' | '!' | '\\') || c.is_control());
@@ -561,6 +571,30 @@ fn write_target(path: &Path) -> Result<PathBuf, SettingsError> {
 /// (so there is no `claude-settings.orig.json` to keep).
 pub const ORIGINAL_ABSENT_FILE: &str = "claude-settings.orig.absent";
 
+/// Permissions of the copies Pulso keeps of the user's settings (the first original, the latest
+/// backup, the saved status line). They are full copies and may hold tokens, so on Unix they
+/// are readable and writable by the owner only, whatever the mode of the settings file and of
+/// the folder. `None` on Windows, where a file takes the access list of the user's data folder.
+fn private() -> Option<fs::Permissions> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        Some(fs::Permissions::from_mode(0o600))
+    }
+    #[cfg(not(unix))]
+    {
+        None
+    }
+}
+
+/// Gives a copy written by an older Pulso the permissions of [`private`]. A missing file is
+/// fine.
+fn make_private(path: &Path) {
+    if let Some(permissions) = private() {
+        let _ = fs::set_permissions(path, permissions);
+    }
+}
+
 /// Writes `bytes` to `path` only if `path` does not exist yet, without ever leaving half a
 /// file: a temporary file is written and flushed, then linked to `path`, which fails if
 /// `path` appeared meanwhile. Where hard links are not available the temporary file is renamed.
@@ -569,10 +603,7 @@ fn write_once(path: &Path, bytes: &[u8]) -> io::Result<()> {
         return Ok(());
     }
     let temporary = atomic::temporary_path(path);
-    let written = fs::File::create(&temporary).and_then(|mut file| {
-        file.write_all(bytes)?;
-        file.sync_all()
-    });
+    let written = atomic::write_new_file(&temporary, bytes, private().as_ref(), true);
     let placed = written.and_then(|()| match fs::hard_link(&temporary, path) {
         Ok(()) => Ok(()),
         Err(error) if error.kind() == ErrorKind::AlreadyExists => Ok(()),
@@ -596,7 +627,12 @@ fn keep_backups(folder: &Path, previous: Option<&str>) -> io::Result<()> {
             if !first_known {
                 write_once(&folder.join(ORIGINAL_FILE), text.as_bytes())?;
             }
-            atomic::write_atomically(&folder.join(BACKUP_FILE), text.as_bytes(), None)
+            make_private(&folder.join(ORIGINAL_FILE));
+            atomic::write_atomically(
+                &folder.join(BACKUP_FILE),
+                text.as_bytes(),
+                private().as_ref(),
+            )
         }
         None if first_known => Ok(()),
         None => write_once(
@@ -874,40 +910,59 @@ mod tests {
 
     #[test]
     fn program_paths_are_made_shell_safe() {
-        let plain = Path::new(r"C:\Users\me\AppData\Local\Programs\Pulso\pulso.exe");
+        let windows = |path: &str| program_text_for(Path::new(path), true);
         assert_eq!(
-            program_text(plain).unwrap(),
+            windows(r"C:\Users\me\AppData\Local\Programs\Pulso\pulso.exe").unwrap(),
             "C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe"
         );
-        let spaced = Path::new(r"C:\Users\Ana Maria\AppData\Local\Programs\Pulso\pulso.exe");
         assert_eq!(
-            program_text(spaced).unwrap(),
+            windows(r"C:\Users\Ana Maria\AppData\Local\Programs\Pulso\pulso.exe").unwrap(),
             "\"C:/Users/Ana Maria/AppData/Local/Programs/Pulso/pulso.exe\""
         );
-        let verbatim = Path::new(r"\\?\C:\Users\joão\pulso.exe");
         assert_eq!(
-            program_text(verbatim).unwrap(),
+            windows(r"\\?\C:\Users\joão\pulso.exe").unwrap(),
             "\"C:/Users/joão/pulso.exe\""
         );
-        let mac = Path::new("/Applications/Pulso.app/Contents/MacOS/pulso");
-        assert_eq!(
-            program_text(mac).unwrap(),
-            "/Applications/Pulso.app/Contents/MacOS/pulso"
-        );
-        for bad in [
-            r"C:\Users\a$b\pulso.exe",
-            "C:/x\"y/pulso.exe",
-            "C:/a`b/pulso.exe",
-            "C:/a!b/pulso.exe",
-            "C:/a\nb/pulso.exe",
-            "",
-        ] {
-            assert!(program_text(Path::new(bad)).is_err(), "{bad:?}");
+        let mac = "/Applications/Pulso.app/Contents/MacOS/pulso";
+        for windows_paths in [true, false] {
+            assert_eq!(
+                program_text_for(Path::new(mac), windows_paths).unwrap(),
+                mac
+            );
+            for bad in [
+                "C:/a$b/pulso.exe",
+                "C:/x\"y/pulso.exe",
+                "C:/a`b/pulso.exe",
+                "C:/a!b/pulso.exe",
+                "C:/a\nb/pulso.exe",
+                "",
+            ] {
+                let result = program_text_for(Path::new(bad), windows_paths);
+                assert!(result.is_err(), "{bad:?} ({windows_paths})");
+            }
         }
+        assert!(windows(r"C:\Users\a$b\pulso.exe").is_err());
+        let exe = Path::new("C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe");
         assert_eq!(
-            hook_command(plain).unwrap(),
+            hook_command(exe).unwrap(),
             "C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe --ai-hook"
         );
+    }
+
+    #[test]
+    fn a_backslash_in_a_name_is_refused_where_it_is_no_separator() {
+        // On macOS `/Users/me/odd\name/pulso` is one folder named `odd\name`: written with a
+        // `/` it would be another file, and inside double quotes bash reads `\` as an escape.
+        let odd = Path::new("/Users/me/odd\\name/Pulso.app/Contents/MacOS/pulso");
+        let refused = program_text_for(odd, false).unwrap_err();
+        assert!(refused.to_string().contains("'\\\\'"), "{refused}");
+        // On Windows the same character separates folders.
+        assert_eq!(
+            program_text_for(Path::new(r"C:\Program Files\Pulso\pulso.exe"), true).unwrap(),
+            "\"C:/Program Files/Pulso/pulso.exe\""
+        );
+        // The verbatim prefix is a Windows form only.
+        assert!(program_text_for(Path::new(r"\\?\C:\pulso.exe"), false).is_err());
     }
 
     #[test]
@@ -1110,6 +1165,42 @@ mod tests {
         let mut odd = doc(r#"{"hooks":{"Stop":"x","SessionEnd":[{"matcher":"x"},7]}}"#);
         assert!(!remove_hooks(&mut odd, None));
         assert!(!has_hooks(&odd));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_copies_of_the_settings_are_readable_by_the_owner_only() {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        let dir = scratch_dir("private");
+        let claude = dir.join(".claude");
+        fs::create_dir_all(&claude).unwrap();
+        let path = claude.join(SETTINGS_FILE);
+        let settings =
+            r#"{"env":{"TOKEN":"secret"},"statusLine":{"type":"command","command":"my-line"}}"#;
+        fs::write(&path, settings).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+        let data = dir.join("data");
+        fs::create_dir_all(&data).unwrap();
+        let exe = Path::new("/Applications/Pulso.app/Contents/MacOS/pulso");
+
+        assert!(turn_on_waiting(&claude, exe, &data, &Shell::Posix).unwrap());
+        assert_eq!(mode(&data.join(ORIGINAL_FILE)), 0o600);
+        assert_eq!(mode(&data.join(BACKUP_FILE)), 0o600);
+        // The settings file itself keeps the mode its owner gave it.
+        assert_eq!(mode(&path), 0o644);
+
+        // A copy written by an older Pulso with a wider mode is narrowed at the next change.
+        fs::set_permissions(data.join(ORIGINAL_FILE), fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(turn_on_usage(&claude, exe, &data, &Shell::Posix).unwrap());
+        assert_eq!(mode(&data.join(ORIGINAL_FILE)), 0o600);
+        assert_eq!(mode(&data.join(BACKUP_FILE)), 0o600);
+        assert_eq!(mode(&data.join(STATUSLINE_SAVED_FILE)), 0o600);
+        assert_eq!(
+            fs::read_to_string(data.join(ORIGINAL_FILE)).unwrap(),
+            settings
+        );
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1760,7 +1851,7 @@ pub fn turn_on_usage(
                 .map_err(|error| SettingsError::Parse(error.to_string()))?;
             let saved = fs::create_dir_all(data).and_then(|()| {
                 let file = data.join(STATUSLINE_SAVED_FILE);
-                atomic::write_atomically(&file, text.as_bytes(), None)
+                atomic::write_atomically(&file, text.as_bytes(), private().as_ref())
             });
             saved.map_err(SettingsError::Write)?;
         }

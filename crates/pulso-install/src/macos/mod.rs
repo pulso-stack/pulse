@@ -63,6 +63,15 @@ pub fn should_self_install() -> bool {
     false
 }
 
+/// True when the running program is inside an Applications folder (the computer's or the
+/// user's), so not on a disk image, not translocated and not in Downloads.
+pub fn runs_installed_copy() -> Result<bool, InstallError> {
+    let exe = std::env::current_exe()?;
+    let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
+    let home = home.filter(|home| home.is_absolute());
+    Ok(translocation::is_in_applications(&exe, home.as_deref()))
+}
+
 pub fn listener_owner() -> Box<dyn ListenerOwner> {
     Box::new(listener_owner::LsofOwner)
 }

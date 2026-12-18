@@ -205,46 +205,62 @@ mod desktop {
     }
 
     /// `--ai-hook`: records one Claude Code hook event (`pulso_core::ai::hook`). No log, no
-    /// window, no output and always exit code 0, so a hook can never disturb Claude Code.
+    /// window, no output and always exit code 0, so a hook can never disturb Claude Code: a
+    /// panic is silent and stops here too (`panic::silence`, `panic::contained`).
     fn ai_hook() -> u8 {
-        let input = std::io::stdin().lock();
-        let now = pulso_core::ai::unix_now();
-        match paths::app_paths() {
-            Ok(paths) => {
-                // Off in Pulso's settings (or unreadable settings): record nothing.
-                let config = Config::load(&paths.config_file());
-                let enabled = config.is_ok_and(|config| config.ai_waiting);
-                pulso_core::ai::hook::run(input, &paths.ai_dir(), now, enabled);
+        crate::panic::silence();
+        crate::panic::contained(|| {
+            let input = std::io::stdin().lock();
+            let now = pulso_core::ai::unix_now();
+            match paths::app_paths() {
+                Ok(paths) => {
+                    // Off in Pulso's settings (or unreadable settings): record nothing.
+                    let config = Config::load(&paths.config_file());
+                    let enabled = config.is_ok_and(|config| config.ai_waiting);
+                    pulso_core::ai::hook::run(input, &paths.ai_dir(), now, enabled);
+                }
+                Err(_) => {
+                    let mut input = input;
+                    let _ = std::io::copy(&mut input, &mut std::io::sink());
+                }
             }
-            Err(_) => {
-                let mut input = input;
-                let _ = std::io::copy(&mut input, &mut std::io::sink());
-            }
-        }
+        });
         EXIT_OK
     }
 
     /// `--statusline [--pass-through]`: Claude Code's status line bridge
     /// (`pulso_core::ai::statusline`). Prints the status line (or, wrapping the user's own
     /// command, the unchanged input), then keeps the plan usage numbers while "Show Claude
-    /// Code's usage limits" is on. No log, always exit code 0.
+    /// Code's usage limits" is on. No log, always exit code 0. A panic is
+    /// silent and stops here; wrapping the user's command, the input was handed on before
+    /// Pulso looked at it.
     fn status_line(pass_through: bool) -> u8 {
-        let input = std::io::stdin().lock();
-        let output = std::io::stdout().lock();
-        let now = pulso_core::ai::unix_now();
-        match paths::app_paths() {
-            Ok(paths) => {
-                let config = Config::load(&paths.config_file());
-                let enabled = config.is_ok_and(|config| config.ai_usage);
-                let dir = paths.ai_dir();
-                pulso_core::ai::statusline::run(input, output, &dir, now, pass_through, enabled);
+        crate::panic::silence();
+        crate::panic::contained(move || {
+            let input = std::io::stdin().lock();
+            let output = std::io::stdout().lock();
+            let now = pulso_core::ai::unix_now();
+            match paths::app_paths() {
+                Ok(paths) => {
+                    let config = Config::load(&paths.config_file());
+                    let enabled = config.is_ok_and(|config| config.ai_usage);
+                    let dir = paths.ai_dir();
+                    pulso_core::ai::statusline::run(
+                        input,
+                        output,
+                        &dir,
+                        now,
+                        pass_through,
+                        enabled,
+                    );
+                }
+                Err(_) if pass_through => {
+                    let (mut input, mut output) = (input, output);
+                    let _ = std::io::copy(&mut input, &mut output);
+                }
+                Err(_) => {}
             }
-            Err(_) if pass_through => {
-                let (mut input, mut output) = (input, output);
-                let _ = std::io::copy(&mut input, &mut output);
-            }
-            Err(_) => {}
-        }
+        });
         EXIT_OK
     }
 

@@ -93,6 +93,32 @@ fn this_exe() -> Option<PathBuf> {
     std::env::current_exe().ok()
 }
 
+/// Said when "Allow and turn on" or "Update" is pressed in a Pulso that is not the installed
+/// copy.
+const NOT_INSTALLED: &str = match cfg!(windows) {
+    true => {
+        "This Pulso is not the installed copy, so Claude Code's settings were not changed. Install Pulso and turn this on there."
+    }
+    false => {
+        "This Pulso is not in the Applications folder, so Claude Code's settings were not changed. Move Pulso to the Applications folder and open it from there."
+    }
+};
+
+/// The program to name in Claude Code's settings: Pulso's own file, and only when it is the
+/// installed copy. The entry holds the full path and Claude Code starts it at every event; a
+/// copy in Downloads, on a disk image or in a build folder may be gone tomorrow, and another
+/// file put at that path would then be started.
+fn entry_program(exe: Option<PathBuf>, installed: Result<bool, String>) -> Result<PathBuf, String> {
+    match (exe, installed) {
+        (None, _) => Err("Pulso could not find its own file".to_string()),
+        (Some(exe), Ok(true)) => Ok(exe),
+        (Some(_), Ok(false)) => Err(NOT_INSTALLED.to_string()),
+        (Some(_), Err(error)) => Err(format!(
+            "Pulso could not check that it is the installed copy ({error})"
+        )),
+    }
+}
+
 /// Modification time and size of the settings file, the cache key.
 fn file_key(dir: &Path) -> Option<(SystemTime, u64)> {
     let meta = std::fs::metadata(dir.join(claude::SETTINGS_FILE)).ok()?;
@@ -158,10 +184,11 @@ type TurnOn = fn(&Path, &Path, &Path, &Shell) -> Result<bool, SettingsError>;
 
 /// Writes Pulso's entry with `change`; true when it worked.
 fn write_entry(core: &AppCore, what: &str, change: TurnOn) -> bool {
-    let result = match (claude::config_dir(), this_exe()) {
+    let installed = pulso_install::runs_installed_copy().map_err(|error| error.to_string());
+    let result = match (claude::config_dir(), entry_program(this_exe(), installed)) {
         (None, _) => Err("Claude Code's folder was not found".to_string()),
-        (_, None) => Err("Pulso could not find its own file".to_string()),
-        (Some(dir), Some(exe)) => change(&dir, &exe, &core.paths.data_dir, &shell::detect())
+        (_, Err(problem)) => Err(problem),
+        (Some(dir), Ok(exe)) => change(&dir, &exe, &core.paths.data_dir, &shell::detect())
             .map_err(|error| error.to_string()),
     };
     let worked = result.is_ok();
@@ -246,5 +273,33 @@ fn finish(core: &AppCore, what: &str, result: Result<bool, String>) {
             log::warn!("Claude Code: could not turn {what}: {problem}");
             *lock(&core.ai.problem) = Some(problem);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_installed_copy_is_written_into_claude_codes_settings() {
+        let exe = PathBuf::from("pulso");
+        assert_eq!(entry_program(Some(exe.clone()), Ok(true)), Ok(exe.clone()));
+        assert_eq!(
+            entry_program(Some(exe.clone()), Ok(false)),
+            Err(NOT_INSTALLED.to_string())
+        );
+        let unknown = entry_program(Some(exe), Err("no folder".to_string())).unwrap_err();
+        assert!(unknown.contains("no folder"), "{unknown}");
+        assert!(entry_program(None, Ok(true)).is_err());
+    }
+
+    #[test]
+    fn a_test_program_would_not_be_written() {
+        // The test binary runs from the build folder, like a copy in Downloads would.
+        let installed = pulso_install::runs_installed_copy().map_err(|error| error.to_string());
+        assert_eq!(
+            entry_program(this_exe(), installed),
+            Err(NOT_INSTALLED.to_string())
+        );
     }
 }

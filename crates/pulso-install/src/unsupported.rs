@@ -50,6 +50,10 @@ pub fn uninstall(_stage: UninstallStage, _quiet: bool) -> Result<(), InstallErro
     Err(InstallError::NotImplemented("uninstall"))
 }
 
+pub fn runs_installed_copy() -> Result<bool, InstallError> {
+    Err(InstallError::NotImplemented("runs_installed_copy"))
+}
+
 pub fn migrate() -> Result<MigrationReport, InstallError> {
     Err(InstallError::NotImplemented("migrate"))
 }
