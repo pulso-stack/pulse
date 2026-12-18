@@ -211,9 +211,21 @@ section "Text files: no control characters"
 # A backslash sequence expanded by a tool on the way into a file (`\b` in `Git\bin\bash.exe`
 # became two backspaces in the README) is invisible in a rendered page and in most diffs.
 # Tab, line feed and carriage return are the only control characters a text file may hold.
-while IFS=: read -r f n _; do
-  [ -n "$f" ] && fail "$f" "$n" "control character in a text file (a backslash sequence was probably expanded)"
-done < <(LC_ALL=C git grep -n -I -P --untracked --exclude-standard '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]' -- . 2>/dev/null)
+# Not covered: a file git takes for binary (a NUL in its first 8000 bytes) is skipped whole.
+# Test data (captured fixtures, golden files, fuzz seeds) records what was captured.
+ctl_hits="$(LC_ALL=C git -c core.quotePath=false grep -n -I -P --untracked --exclude-standard \
+  '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]' -- . \
+  ':(exclude,glob)**/tests/fixtures/**' ':(exclude,glob)**/tests/golden/**' \
+  ':(exclude)fuzz/corpus-seed' 2>&1)"
+case $? in
+  0)
+    while IFS=: read -r f n _; do
+      [ -n "$f" ] && fail "$f" "$n" "control character in a text file (a backslash sequence was probably expanded)"
+    done <<< "$ctl_hits"
+    ;;
+  1) ;; # no match
+  *) fail tests/ci/policy.sh 1 "the control character check could not run: ${ctl_hits%%$'\n'*}" ;;
+esac
 
 # ---------------------------------------------------------------------------
 echo

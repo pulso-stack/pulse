@@ -15,8 +15,11 @@
   else in the text is personal.
 - Question 1 says multi-factor authentication is enabled on the GitHub account: the owner
   confirmed on 2026-12-09 that it is on for `pulso-stack`.
-- Question 3 names `v0.1.0-beta.3`, the latest pre-release on 2026-12-17. If a newer beta is
-  published before the email goes out, name that one.
+- Question 3 names `v0.1.0-beta.3`, the latest pre-release on 2026-12-17. It is behind `main`:
+  it has neither the AI coding tools feature nor the WebView2 and DLL loading changes that
+  `CODE_SIGNING.md` and `SECURITY.md` describe. The paragraph about the optional feature says
+  in its last sentence that beta.3 does not have that feature. If a newer beta is published
+  before the email goes out, name that one in question 3 and delete that sentence.
 
 ---
 
@@ -43,11 +46,14 @@ GitHub Actions on GitHub-hosted runners, from tags, with SLSA provenance and an 
 release. (An older PowerShell script version stays in the repository for developers; it is not
 what would be signed.)
 
-One optional feature, off by default, goes beyond hardware values: the page can show whether an
-AI coding tool (Claude Code) is waiting for the user and how much of its usage limits is used.
-Only after the user turns it on in the Pulso window, Pulso adds its own entries to that tool's
-settings file; turning it off or uninstalling removes them. It uses only what that tool writes
-on the computer and makes no network request.
+One optional feature, off by default, goes beyond hardware values. The page can show whether the
+AI coding tool Claude Code is waiting for the user, and how much of the usage limits of Claude
+Code and Codex CLI is used. Pulso adds its own entries to Claude Code's settings file only after
+the user turns the feature on in the Pulso window, and removes them when the user turns it off
+or uninstalls Pulso. For Codex it only reads that tool's log files on the computer. The feature
+makes no network request and keeps nothing from the conversations. The code signing policy
+describes it under "Privacy" and "What Pulso changes". This feature is in the source code and
+will be in the next pre-release; `v0.1.0-beta.3` does not have it yet.
 
 The code signing policy linked above describes the Rust application, and my questions are about
 it.

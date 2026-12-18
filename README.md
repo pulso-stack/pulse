@@ -115,7 +115,8 @@ continue anyway; in that case turn off **Stay awake** in the phone's Developer o
 
 **macOS:** planned with the macOS app (**Help > Uninstall Pulso**). If the app was moved to the
 Trash first, delete `~/Library/Application Support/Pulso`, `~/Library/Logs/Pulso` and
-`~/Library/LaunchAgents/io.github.pulso-stack.pulso.plist` by hand.
+`~/Library/LaunchAgents/io.github.pulso-stack.pulso.plist` by hand; if the Claude Code switches
+were on, also remove the entries that run `pulso` from `~/.claude/settings.json`.
 
 ## Privacy
 
