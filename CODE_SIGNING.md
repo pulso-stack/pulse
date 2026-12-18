@@ -71,6 +71,15 @@ In detail:
   phone reaches it through the USB cable (`adb reverse`), not through the network. The page shows
   the computer's name, clock, CPU, memory, GPU, network speed and disk usage; these values never
   leave the computer and the phone connected to it.
+- **AI coding tools (optional, each switch off by default).** If the user turns them on, the
+  page also shows whether Claude Code is working, waiting for the user or done, and how much of
+  the plan limits of Claude Code and Codex is used. Pulso reads this only from what those tools
+  write or pass to it on this computer and makes no network request for it. For each Claude Code
+  session it keeps the session's id (a random identifier), its state and when that state began;
+  for the limits, the usage percentages with their reset times and the model name. No prompt,
+  answer, tool input, file name or folder name is kept or shown. The page shows the first 8
+  characters of the session id to tell sessions apart. The README has the details under
+  [AI coding agents](README.md#ai-coding-agents-optional).
 - **Pulso's own code makes exactly one network request.** Pulso needs Google's Android
   platform-tools (`adb`) to talk to the phone. If no usable copy is already on the computer,
   Pulso asks first (the install dialog and the **Get started** screen name Google's terms and
@@ -83,8 +92,9 @@ In detail:
   [Google Privacy Policy](https://policies.google.com/privacy). The user can instead choose
   **Use Android tools from a folder...** and point Pulso to an existing copy; then Pulso's own
   code makes no network request at all.
-- Links in the app (this page, Google's terms, the help page, the Releases page) open in the
-  user's browser only when clicked.
+- Links in the app (this page, Google's terms, the help page, the Releases page and, when the
+  WebView2 runtime is missing, Microsoft's download page for it) open in the user's browser only
+  when clicked.
 - **Components Pulso uses but did not write.** The window is drawn by the Microsoft Edge WebView2
   runtime, which comes with Windows 11 and current Windows 10; the phone is driven by Google's `adb`, which Pulso starts.
   Pulso does not ask either of them to contact any server, and the window loads only pages built
@@ -108,7 +118,8 @@ install dialog says what will be done before it does it:
 - if "Start Pulso when I sign in" is ticked (the default), adds one start-up entry for the
   current user;
 - keeps settings in `%APPDATA%\Pulso\`, and logs, the phone journal and the downloaded Android
-  tools in `%LOCALAPPDATA%\Pulso\`.
+  tools in `%LOCALAPPDATA%\Pulso\`; the window's WebView2 profile is in
+  `%LOCALAPPDATA%\io.github.pulso-stack.pulso\`.
 
 While it runs, Pulso changes two things on the connected phone and puts both back when it quits:
 a USB port forwarding for the dashboard (`adb reverse`) and, if "Keep the phone screen on while
@@ -116,17 +127,32 @@ plugged in" is on, the phone's stay-awake setting. It also opens one browser tab
 The README lists the details under
 [What Pulso changes on your phone](README.md#what-pulso-changes-on-your-phone-and-how-it-is-undone).
 
+Pulso changes a file of another program only if the user asks for it. The optional
+**AI coding tools** switches for Claude Code are off by default, and the window says what will
+be changed next to each **Allow and turn on** button. Pressing one adds Pulso's own entries to
+Claude Code's user settings file (`.claude/settings.json` in the user's folder). For the waiting
+status these are hook entries that run `pulso.exe --ai-hook`, which records the state and exits.
+For the usage limits Pulso becomes the status line command; a status line the user already has
+keeps working, because Pulso passes its input on to it. The user's entries and every other
+setting stay as they are, and Pulso keeps a copy of the file as it was in its own data folder
+(`%LOCALAPPDATA%\Pulso\`), removed when Pulso is uninstalled. **Turn off** removes only Pulso's
+entries and puts the user's status line back. The switch for Codex's usage limits only reads
+Codex's log files and changes no file of Codex.
+
 **To uninstall on Windows:** open **Settings > Apps > Installed apps**, find **Pulso**, choose
 **Uninstall** and confirm (or use **Help > Uninstall Pulso** in the Pulso window). Pulso quits,
 puts the phone's setting back if the phone is connected, and removes the program, the shortcut,
 the start-up entry, its settings, its logs and the Android tools it downloaded from the computer.
+If the user turned on the Claude Code switches, it also removes its entries from Claude Code's
+settings file and puts the user's status line back; if that file cannot be changed, the final
+message says so.
 If the phone is not connected, Pulso asks the user to plug it in or to continue anyway; in the
 second case the user turns off **Stay awake** in the phone's Developer options.
 
 **To uninstall on macOS** (when the macOS app is released): in Pulso choose
-**Help > Uninstall Pulso**, confirm, then move **Pulso** from Applications to the Trash. If the
-app was already moved to the Trash, the [README](README.md#uninstall) lists the two folders and
-the one start-up file to delete by hand.
+**Help > Uninstall Pulso**, confirm, then move **Pulso** from Applications to the Trash. This
+also removes Pulso's entries from Claude Code's settings file. If the app was already moved to
+the Trash, the [README](README.md#uninstall) lists what to delete by hand.
 
 ## Reporting a problem
 
