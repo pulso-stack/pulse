@@ -104,6 +104,14 @@ const NOT_INSTALLED: &str = match cfg!(windows) {
     }
 };
 
+/// The program Pulso's entries are compared with ("on" or "outdated"): this file when it is
+/// the installed copy. Any other copy (a disk image, a build folder) cannot write entries, so
+/// it must not call the installed copy's entries outdated and offer "Update": for it every
+/// Pulso entry counts as on.
+fn compared_program(exe: Option<PathBuf>, installed: Option<bool>) -> Option<PathBuf> {
+    exe.filter(|_| installed == Some(true))
+}
+
 /// The program to name in Claude Code's settings: Pulso's own file, and only when it is the
 /// installed copy. The entry holds the full path and Claude Code starts it at every event; a
 /// copy in Downloads, on a disk image or in a build folder may be gone tomorrow, and another
@@ -144,7 +152,7 @@ pub fn view(core: &AppCore) -> AiView {
         .as_ref()
         .is_some_and(|cached| cached.key == key && cached.at.elapsed() < CACHE_FOR);
     if !fresh {
-        let exe = this_exe();
+        let exe = compared_program(this_exe(), pulso_install::runs_installed_copy().ok());
         let status = claude::status(&dir, exe.as_deref()).map_err(|error| error.to_string());
         *cache = Some(Cached {
             key,
@@ -212,9 +220,10 @@ fn remove_entry(
 /// "Allow and turn on" (or "Update") the waiting status: writes Pulso's hook, then turns
 /// Pulso's own switch on.
 pub fn waiting_on(core: &AppCore) {
-    // A state a running session wrote after the last "Turn off" must not come back.
-    state::remove_all(&core.paths.ai_dir());
     if write_entry(core, "the hook on", claude::turn_on_waiting) {
+        // A state a running session wrote after the last "Turn off" must not come back. The
+        // hook records nothing until the switch below is on.
+        state::remove_all(&core.paths.ai_dir());
         core.update_config(|config| config.ai_waiting = true);
         core.ai.switches.set_waiting(true);
     }
@@ -291,6 +300,18 @@ mod tests {
         let unknown = entry_program(Some(exe), Err("no folder".to_string())).unwrap_err();
         assert!(unknown.contains("no folder"), "{unknown}");
         assert!(entry_program(None, Ok(true)).is_err());
+    }
+
+    #[test]
+    fn a_copy_that_is_not_installed_calls_no_entry_outdated() {
+        let exe = PathBuf::from("pulso");
+        assert_eq!(
+            compared_program(Some(exe.clone()), Some(true)),
+            Some(exe.clone())
+        );
+        assert_eq!(compared_program(Some(exe.clone()), Some(false)), None);
+        assert_eq!(compared_program(Some(exe), None), None);
+        assert_eq!(compared_program(None, Some(true)), None);
     }
 
     #[test]

@@ -83,7 +83,14 @@ fn main() -> ExitCode {
     // First thing on Windows, before anything can load a DLL by name.
     #[cfg(windows)]
     DLL_POLICY.store(if dll::apply() { 1 } else { 2 }, Ordering::SeqCst);
-    panic::install();
+    // The two modes Claude Code starts must stay silent from the first line on.
+    let quiet = std::env::args_os()
+        .skip(1)
+        .any(|arg| arg == "--ai-hook" || arg == "--statusline");
+    match quiet {
+        true => panic::silence(),
+        false => panic::install(),
+    }
     ExitCode::from(desktop::run())
 }
 
@@ -209,7 +216,7 @@ mod desktop {
     /// panic is silent and stops here too (`panic::silence`, `panic::contained`).
     fn ai_hook() -> u8 {
         crate::panic::silence();
-        crate::panic::contained(|| {
+        let fine = crate::panic::contained(|| {
             let input = std::io::stdin().lock();
             let now = pulso_core::ai::unix_now();
             match paths::app_paths() {
@@ -225,18 +232,25 @@ mod desktop {
                 }
             }
         });
+        if !fine {
+            // Claude Code may still be writing the event: take the rest, as the normal path does.
+            crate::panic::contained(|| {
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            });
+        }
         EXIT_OK
     }
 
     /// `--statusline [--pass-through]`: Claude Code's status line bridge
     /// (`pulso_core::ai::statusline`). Prints the status line (or, wrapping the user's own
     /// command, the unchanged input), then keeps the plan usage numbers while "Show Claude
-    /// Code's usage limits" is on. No log, always exit code 0. A panic is
-    /// silent and stops here; wrapping the user's command, the input was handed on before
-    /// Pulso looked at it.
+    /// Code's usage limits" is on. No log, always exit code 0. A panic is silent and stops
+    /// here. Wrapping the user's command, the input is handed on before Pulso looks at it, and
+    /// after a panic whatever is left of it is handed on too: with exit code 0 the `|| cat` of
+    /// the wrapper does not run.
     fn status_line(pass_through: bool) -> u8 {
         crate::panic::silence();
-        crate::panic::contained(move || {
+        let fine = crate::panic::contained(move || {
             let input = std::io::stdin().lock();
             let output = std::io::stdout().lock();
             let now = pulso_core::ai::unix_now();
@@ -261,6 +275,13 @@ mod desktop {
                 Err(_) => {}
             }
         });
+        if !fine && pass_through {
+            // Before the hand-over this is the whole input; after it, nothing is left.
+            crate::panic::contained(|| {
+                let mut output = std::io::stdout().lock();
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut output);
+            });
+        }
         EXIT_OK
     }
 

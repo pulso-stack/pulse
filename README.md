@@ -173,9 +173,9 @@ its terminal is behind other windows. The card shows each recent session as **wo
 **waiting for you** or **done**, with how long, and turns amber while a session waits.
 
 It is off until you turn it on in the Pulso window (**AI coding tools > Allow and turn on**).
-The entries hold the full path of the Pulso program, so this works only in the installed Pulso
-(on macOS: in an Applications folder); a copy started from Downloads or a disk image says why
-it does not change the settings.
+This works only in the installed Pulso (on macOS: Pulso in an Applications folder), because the
+entries hold the full path of the Pulso program; any other copy says why it does not change the
+settings.
 Pulso then adds its own hook entries to Claude Code's user settings (`.claude/settings.json` in
 your user folder, or in `CLAUDE_CONFIG_DIR`), next to yours: `pulso.exe --ai-hook` for
 `SessionStart`, `UserPromptSubmit`, `Notification` (permission prompts, questions, idle at the

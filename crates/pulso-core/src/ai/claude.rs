@@ -588,9 +588,10 @@ fn private() -> Option<fs::Permissions> {
 }
 
 /// Gives a copy written by an older Pulso the permissions of [`private`]. A missing file is
-/// fine.
+/// fine, and a link is left alone (changing it would change the file it points to).
 fn make_private(path: &Path) {
-    if let Some(permissions) = private() {
+    let plain_file = fs::symlink_metadata(path).is_ok_and(|meta| meta.file_type().is_file());
+    if let (true, Some(permissions)) = (plain_file, private()) {
         let _ = fs::set_permissions(path, permissions);
     }
 }
@@ -620,6 +621,7 @@ fn write_once(path: &Path, bytes: &[u8]) -> io::Result<()> {
 /// the original.
 fn keep_backups(folder: &Path, previous: Option<&str>) -> io::Result<()> {
     fs::create_dir_all(folder)?;
+    make_private(&folder.join(STATUSLINE_SAVED_FILE));
     let first_known =
         folder.join(ORIGINAL_FILE).exists() || folder.join(ORIGINAL_ABSENT_FILE).exists();
     match previous {
@@ -1193,6 +1195,16 @@ mod tests {
         // A copy written by an older Pulso with a wider mode is narrowed at the next change.
         fs::set_permissions(data.join(ORIGINAL_FILE), fs::Permissions::from_mode(0o644)).unwrap();
         assert!(turn_on_usage(&claude, exe, &data, &Shell::Posix).unwrap());
+        assert_eq!(mode(&data.join(ORIGINAL_FILE)), 0o600);
+        assert_eq!(mode(&data.join(STATUSLINE_SAVED_FILE)), 0o600);
+        // So is a saved status line, as soon as the settings change again.
+        fs::set_permissions(
+            data.join(STATUSLINE_SAVED_FILE),
+            fs::Permissions::from_mode(0o644),
+        )
+        .unwrap();
+        assert!(turn_off_waiting(&claude, &data).unwrap());
+        assert_eq!(mode(&data.join(STATUSLINE_SAVED_FILE)), 0o600);
         assert_eq!(mode(&data.join(ORIGINAL_FILE)), 0o600);
         assert_eq!(mode(&data.join(BACKUP_FILE)), 0o600);
         assert_eq!(mode(&data.join(STATUSLINE_SAVED_FILE)), 0o600);

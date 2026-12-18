@@ -67,6 +67,8 @@ pub fn should_self_install() -> bool {
 /// user's), so not on a disk image, not translocated and not in Downloads.
 pub fn runs_installed_copy() -> Result<bool, InstallError> {
     let exe = std::env::current_exe()?;
+    // Where the file really is: a link in Applications to an app elsewhere does not count.
+    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     let home = home.filter(|home| home.is_absolute());
     Ok(translocation::is_in_applications(&exe, home.as_deref()))
