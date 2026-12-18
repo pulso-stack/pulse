@@ -89,10 +89,6 @@ impl AiPanel {
     }
 }
 
-fn this_exe() -> Option<PathBuf> {
-    std::env::current_exe().ok()
-}
-
 /// Said when "Allow and turn on" or "Update" is pressed in a Pulso that is not the installed
 /// copy.
 const NOT_INSTALLED: &str = match cfg!(windows) {
@@ -104,24 +100,22 @@ const NOT_INSTALLED: &str = match cfg!(windows) {
     }
 };
 
-/// The program Pulso's entries are compared with ("on" or "outdated"): this file when it is
-/// the installed copy. Any other copy (a disk image, a build folder) cannot write entries, so
-/// it must not call the installed copy's entries outdated and offer "Update": for it every
-/// Pulso entry counts as on.
-fn compared_program(exe: Option<PathBuf>, installed: Option<bool>) -> Option<PathBuf> {
-    exe.filter(|_| installed == Some(true))
+/// The installed copy of Pulso when this program is it (`pulso_install::installed_copy`: the
+/// fixed install path on Windows, the running program with links resolved on macOS); `None`
+/// for any other copy.
+fn installed_program() -> Result<Option<PathBuf>, String> {
+    pulso_install::installed_copy().map_err(|error| error.to_string())
 }
 
-/// The program to name in Claude Code's settings: Pulso's own file, and only when it is the
-/// installed copy. The entry holds the full path and Claude Code starts it at every event; a
+/// The program to name in Claude Code's settings: the installed copy, and only when this
+/// program is it. The entry holds the full path and Claude Code starts it at every event; a
 /// copy in Downloads, on a disk image or in a build folder may be gone tomorrow, and another
 /// file put at that path would then be started.
-fn entry_program(exe: Option<PathBuf>, installed: Result<bool, String>) -> Result<PathBuf, String> {
-    match (exe, installed) {
-        (None, _) => Err("Pulso could not find its own file".to_string()),
-        (Some(exe), Ok(true)) => Ok(exe),
-        (Some(_), Ok(false)) => Err(NOT_INSTALLED.to_string()),
-        (Some(_), Err(error)) => Err(format!(
+fn entry_program(installed: Result<Option<PathBuf>, String>) -> Result<PathBuf, String> {
+    match installed {
+        Ok(Some(exe)) => Ok(exe),
+        Ok(None) => Err(NOT_INSTALLED.to_string()),
+        Err(error) => Err(format!(
             "Pulso could not check that it is the installed copy ({error})"
         )),
     }
@@ -152,7 +146,10 @@ pub fn view(core: &AppCore) -> AiView {
         .as_ref()
         .is_some_and(|cached| cached.key == key && cached.at.elapsed() < CACHE_FOR);
     if !fresh {
-        let exe = compared_program(this_exe(), pulso_install::runs_installed_copy().ok());
+        // A copy that is not the installed one cannot write entries, so it must not call the
+        // installed copy's entries outdated and offer "Update": with no program to compare
+        // with, every Pulso entry counts as on.
+        let exe = installed_program().ok().flatten();
         let status = claude::status(&dir, exe.as_deref()).map_err(|error| error.to_string());
         *cache = Some(Cached {
             key,
@@ -192,8 +189,7 @@ type TurnOn = fn(&Path, &Path, &Path, &Shell) -> Result<bool, SettingsError>;
 
 /// Writes Pulso's entry with `change`; true when it worked.
 fn write_entry(core: &AppCore, what: &str, change: TurnOn) -> bool {
-    let installed = pulso_install::runs_installed_copy().map_err(|error| error.to_string());
-    let result = match (claude::config_dir(), entry_program(this_exe(), installed)) {
+    let result = match (claude::config_dir(), entry_program(installed_program())) {
         (None, _) => Err("Claude Code's folder was not found".to_string()),
         (_, Err(problem)) => Err(problem),
         (Some(dir), Ok(exe)) => change(&dir, &exe, &core.paths.data_dir, &shell::detect())
@@ -292,34 +288,19 @@ mod tests {
     #[test]
     fn only_the_installed_copy_is_written_into_claude_codes_settings() {
         let exe = PathBuf::from("pulso");
-        assert_eq!(entry_program(Some(exe.clone()), Ok(true)), Ok(exe.clone()));
-        assert_eq!(
-            entry_program(Some(exe.clone()), Ok(false)),
-            Err(NOT_INSTALLED.to_string())
-        );
-        let unknown = entry_program(Some(exe), Err("no folder".to_string())).unwrap_err();
+        assert_eq!(entry_program(Ok(Some(exe.clone()))), Ok(exe));
+        assert_eq!(entry_program(Ok(None)), Err(NOT_INSTALLED.to_string()));
+        let unknown = entry_program(Err("no folder".to_string())).unwrap_err();
         assert!(unknown.contains("no folder"), "{unknown}");
-        assert!(entry_program(None, Ok(true)).is_err());
-    }
-
-    #[test]
-    fn a_copy_that_is_not_installed_calls_no_entry_outdated() {
-        let exe = PathBuf::from("pulso");
-        assert_eq!(
-            compared_program(Some(exe.clone()), Some(true)),
-            Some(exe.clone())
-        );
-        assert_eq!(compared_program(Some(exe.clone()), Some(false)), None);
-        assert_eq!(compared_program(Some(exe), None), None);
-        assert_eq!(compared_program(None, Some(true)), None);
     }
 
     #[test]
     fn a_test_program_would_not_be_written() {
-        // The test binary runs from the build folder, like a copy in Downloads would.
-        let installed = pulso_install::runs_installed_copy().map_err(|error| error.to_string());
+        // The test binary runs from the build folder, like a copy in Downloads would. It has
+        // no program to compare entries with either, so it calls none of them outdated.
+        assert_eq!(installed_program(), Ok(None));
         assert_eq!(
-            entry_program(this_exe(), installed),
+            entry_program(installed_program()),
             Err(NOT_INSTALLED.to_string())
         );
     }

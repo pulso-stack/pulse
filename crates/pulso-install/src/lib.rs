@@ -3,7 +3,7 @@
 //! `listener_owner`) so another packaging (Inno, MSI, MSIX) only replaces this crate. M7 adds
 //! two functions next to it: [`uninstall_with`] (the `--quiet` flag of `ci-hooks` builds)
 //! and [`should_self_install`] (a plain launch of a Setup exe installs). The AI coding tools
-//! add [`runs_installed_copy`].
+//! add [`installed_copy`].
 //!
 //! `unsafe` is allowed only under `src/windows` and `src/macos`, each block with a
 //! `// SAFETY:` comment. Because this crate has a module called `windows`, code at the crate
@@ -97,13 +97,14 @@ pub fn should_self_install() -> bool {
     os::should_self_install()
 }
 
-/// True when the running program is the installed copy: on Windows the exe in the install
-/// folder, on macOS an app in an Applications folder (not a disk image, not a translocated
-/// copy). Only from there does Pulso write its own path into another program's settings (the
-/// entries in Claude Code's settings): a path in Downloads, on a disk image or in a build
-/// folder may hold another file later.
-pub fn runs_installed_copy() -> Result<bool, InstallError> {
-    os::runs_installed_copy()
+/// The installed copy of Pulso, when the running program is it; `None` for any other copy
+/// (Downloads, a disk image, a build folder). On Windows it is `pulso.exe` in the install
+/// folder, given when the running program is that same file; on macOS the running program,
+/// links resolved, when it is inside an Applications folder (not translocated). Pulso writes
+/// only this path into another program's settings (the entries in Claude Code's settings):
+/// another path may hold another file later.
+pub fn installed_copy() -> Result<Option<std::path::PathBuf>, InstallError> {
+    os::installed_copy()
 }
 
 /// Returns the lookup for "which process owns this TCP port" on this OS.
@@ -130,14 +131,14 @@ mod tests {
         assert!(autostart::is_enabled().is_err());
         assert!(migrate().is_err());
         assert!(!should_self_install());
-        assert!(runs_installed_copy().is_err());
+        assert!(installed_copy().is_err());
     }
 
     #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn a_test_program_is_not_the_installed_copy() {
         // The test binary runs from the build folder.
-        assert!(!runs_installed_copy().unwrap());
+        assert_eq!(installed_copy().unwrap(), None);
     }
 
     #[cfg(any(windows, target_os = "macos"))]

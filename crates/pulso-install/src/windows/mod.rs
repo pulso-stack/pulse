@@ -69,9 +69,13 @@ pub fn should_self_install() -> bool {
     }
 }
 
-/// True when the running exe is `%LOCALAPPDATA%\Programs\Pulso\pulso.exe`.
-pub fn runs_installed_copy() -> Result<bool, InstallError> {
-    paths::running_from_install_dir()
+/// `%LOCALAPPDATA%\Programs\Pulso\pulso.exe` when the running exe is that same file (also
+/// when it was started through a link), else `None`.
+pub fn installed_copy() -> Result<Option<std::path::PathBuf>, InstallError> {
+    Ok(match paths::running_from_install_dir()? {
+        true => Some(paths::installed_exe()?),
+        false => None,
+    })
 }
 
 pub fn listener_owner() -> Box<dyn ListenerOwner> {

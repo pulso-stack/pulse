@@ -63,15 +63,16 @@ pub fn should_self_install() -> bool {
     false
 }
 
-/// True when the running program is inside an Applications folder (the computer's or the
-/// user's), so not on a disk image, not translocated and not in Downloads.
-pub fn runs_installed_copy() -> Result<bool, InstallError> {
-    let exe = std::env::current_exe()?;
-    // Where the file really is: a link in Applications to an app elsewhere does not count.
-    let exe = std::fs::canonicalize(&exe).unwrap_or(exe);
+/// The running program, with links resolved, when it is inside an Applications folder (the
+/// computer's or the user's), so not on a disk image, not translocated and not in Downloads;
+/// else `None`.
+pub fn installed_copy() -> Result<Option<std::path::PathBuf>, InstallError> {
+    // Where the file really is: a link in Applications to an app elsewhere does not count,
+    // and a link elsewhere to the app in Applications gives the app's own path.
+    let exe = std::fs::canonicalize(std::env::current_exe()?)?;
     let home = std::env::var_os("HOME").map(std::path::PathBuf::from);
     let home = home.filter(|home| home.is_absolute());
-    Ok(translocation::is_in_applications(&exe, home.as_deref()))
+    Ok(translocation::is_in_applications(&exe, home.as_deref()).then_some(exe))
 }
 
 pub fn listener_owner() -> Box<dyn ListenerOwner> {
