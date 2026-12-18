@@ -184,7 +184,7 @@ Code 2.1.335 or later, and older versions show a warning such as `Unknown hook e
 - **Windows needs Git for Windows.** Claude Code runs hooks with Git Bash when Git for Windows
   is installed, and with PowerShell otherwise. Pulso's entries are written for bash, so without
   Git Bash Pulso does not turn them on and the window says why. Pulso looks for Git Bash where
-  Claude Code does: `CLAUDE_CODE_GIT_BASH_PATH`, then `Gitinash.exe` under Program Files,
+  Claude Code does: `CLAUDE_CODE_GIT_BASH_PATH`, then `Git\bin\bash.exe` under Program Files,
   then beside the first `git.exe` on `PATH`. Set `CLAUDE_CODE_GIT_BASH_PATH` in the Windows user
   environment variables, not only in a terminal profile, or Pulso does not see it.
 - **What is kept:** for each session, one small file in `%LOCALAPPDATA%\Pulso\ai` with the state

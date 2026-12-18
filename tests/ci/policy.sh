@@ -206,6 +206,16 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "Text files: no control characters"
+
+# A backslash sequence expanded by a tool on the way into a file (`\b` in `Git\bin\bash.exe`
+# became two backspaces in the README) is invisible in a rendered page and in most diffs.
+# Tab, line feed and carriage return are the only control characters a text file may hold.
+while IFS=: read -r f n _; do
+  [ -n "$f" ] && fail "$f" "$n" "control character in a text file (a backslash sequence was probably expanded)"
+done < <(LC_ALL=C git grep -n -I -P --untracked --exclude-standard '[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]' -- . 2>/dev/null)
+
+# ---------------------------------------------------------------------------
 echo
 if [ "$failures" -gt 0 ]; then
   echo "Policy: $failures violation(s)."
