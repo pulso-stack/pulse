@@ -2,18 +2,21 @@
 
 - **To:** `support@signpath.io` (the address SignPath lists for "first interactions or single
   requests" on https://about.signpath.io/support; the Foundation site publishes no separate
-  address. Checked 2026-12-07.)
-- **From:** the owner, from the address he will later use in the application form. **Decide
-  which name and address to use before sending:** this email shows that address to SignPath, and
-  the application form requires First Name, Last Name and Email. The project rule is to keep the
-  personal identity separate from `pulso-stack`, so this is the owner's choice, not a detail.
+  address. Checked 2026-12-07 and again 2026-12-17.)
+- **From:** the owner, from a dedicated project address (decided 2026-12-11), the same one he
+  will later use in the application form; never a personal address. **Decide which name to use
+  before sending:** the application form requires First Name, Last Name and Email. The project
+  rule is to keep the personal identity separate from `pulso-stack`, so this is the owner's
+  choice, not a detail.
 - **When:** now. It does not need a release to exist. Before sending, check that the two links
-  below open.
+  below open (both opened on 2026-12-17).
 - Fill in the two placeholders in the signature, written as **[NAME: ...]** and
   **[EMAIL: ...]** (square brackets, so they stay visible in GitHub's rendered view). Nothing
   else in the text is personal.
-- Question 1 says multi-factor authentication is enabled on the GitHub account: confirm that it
-  really is on for `pulso-stack` before sending (it is an open item in the M0 repo settings).
+- Question 1 says multi-factor authentication is enabled on the GitHub account: the owner
+  confirmed on 2026-12-09 that it is on for `pulso-stack`.
+- Question 3 names `v0.1.0-beta.3`, the latest pre-release on 2026-12-17. If a newer beta is
+  published before the email goes out, name that one.
 
 ---
 
@@ -39,6 +42,12 @@ and no cloud service. Pulso is a Rust tray application for non-technical users, 
 GitHub Actions on GitHub-hosted runners, from tags, with SLSA provenance and an SBOM for each
 release. (An older PowerShell script version stays in the repository for developers; it is not
 what would be signed.)
+
+One optional feature, off by default, goes beyond hardware values: the page can show whether an
+AI coding tool (Claude Code) is waiting for the user and how much of its usage limits is used.
+Only after the user turns it on in the Pulso window, Pulso adds its own entries to that tool's
+settings file; turning it off or uninstalling removes them. It uses only what that tool writes
+on the computer and makes no network request.
 
 The code signing policy linked above describes the Rust application, and my questions are about
 it.
@@ -104,8 +113,13 @@ Maintainer of Pulso - https://github.com/pulso-stack/pulse
   (https://docs.signpath.io/pipeline-policies, read 2026-12-07). No repository path is mandated.
   Who sets it for Foundation projects is not documented; ask only after acceptance, during
   onboarding.
-- Question 4 claims one network request for Pulso's **own code** only. What the WebView2 runtime
-  and `adb` transfer on their own is not measured yet (the Privacy section of `CODE_SIGNING.md`
-  says a measurement is planned before `0.1.0`).
+- Question 4 claims one network request for Pulso's **own code** only. A first measurement
+  showed the WebView2 runtime contacting Microsoft while the window was open; Pulso now starts
+  it with that background traffic switched off. The measurement on a clean machine with a build
+  that has this change is still open (issue 8; the Privacy section of `CODE_SIGNING.md` says it
+  is planned before `0.1.0`).
+- The paragraph about the optional AI coding tools card was added on 2026-12-17: it is the one
+  place where Pulso changes a file of another program, so the email says it before SignPath
+  finds it. `CODE_SIGNING.md` describes it under Privacy and "What Pulso changes".
 - Question 2 matches plan 6.4: the artifact configuration is
   `<zip-file><pe-file .../></zip-file>` because `github-artifact-id` submits a zip.
