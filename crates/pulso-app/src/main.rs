@@ -423,7 +423,7 @@ mod desktop {
             config,
             sampler: cards::with_cards(
                 pulso_core::ai::with_reader(
-                    pulso_metrics::system_sampler(),
+                    pulso_metrics::system_sampler(&card_switches),
                     AiReader::new(paths.ai_dir())
                         .with_switches(ai_switches)
                         .with_codex(codex::home()),

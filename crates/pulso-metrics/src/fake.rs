@@ -1,7 +1,7 @@
 //! Deterministic sampler: the same tick always gives the same sample. Used by the tests, by
 //! `pulso-headless --fake-metrics` and as the sampler on Linux.
 
-use pulso_core::model::{Cpu, Disk, Gpu, Net, Ram, Stats, round1};
+use pulso_core::model::{Cpu, Disk, Gpu, Net, Program, Ram, Stats, round1};
 use pulso_core::sampler::Sampler;
 
 const MIB: u64 = 1024 * 1024;
@@ -60,9 +60,27 @@ impl Sampler for FakeSampler {
             gpu: Some(gpu),
             error: None,
             ai: None,
+            processes: Some(programs()),
             hidden: Vec::new(),
         }
     }
+}
+
+/// Five made-up programs, busiest first.
+fn programs() -> Vec<Program> {
+    let list = [
+        ("example-browser", 12.5, 1843),
+        ("example-editor", 6.0, 912),
+        ("example-game", 3.4, 640),
+        ("example-music", 1.2, 210),
+        ("example-chat", 0.3, 180),
+    ];
+    list.map(|(name, cpu, mib)| Program {
+        name: name.to_string(),
+        cpu,
+        ram: mib * MIB,
+    })
+    .to_vec()
 }
 
 #[cfg(test)]

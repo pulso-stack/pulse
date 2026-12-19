@@ -152,9 +152,10 @@ app_classes() {
 }
 
 # check_hidden <name> <cards turned off, with commas> <classes wanted> <classes not wanted>
+#              [more options of pulso-headless]
 check_hidden() {
   local name="$1" list="$2" wanted="$3" unwanted="$4" stats found classes card class
-  start_server "server-$name" --hide-cards "$list"
+  start_server "server-$name" --hide-cards "$list" "${@:5}"
   stats="$(curl -s "${url}api/stats")"
   if ! printf '%s' "$stats" | grep -q -F "\"hidden\":[\"${list//,/\",\"}\"]"; then
     echo "::error title=Page cards ($name)::/api/stats does not list the hidden cards: $stats"
@@ -172,7 +173,7 @@ check_hidden() {
     echo "$found"
     failed=1
   fi
-  for card in clock ai cpu ram gpu net disks; do
+  for card in clock ai cpu ram gpu net processes disks; do
     case ",$list," in
       *",$card,"*)
         if ! grep -q -F "data-card=\"$card\" hidden" "$out/$name.html"; then
@@ -200,9 +201,13 @@ check_hidden() {
   done
 }
 
-# Clock, GPU and Network off: three cards and the AI card are left.
-check_hidden some clock,gpu,net "m3 has-ai" "has-top m5"
+# Clock, GPU, Network and Top processes off: three cards and the AI card are left.
+check_hidden some clock,gpu,net,processes "m3 has-ai" "has-top m5"
 some_stats="$(curl -s "${url}api/stats")"
+if printf '%s' "$some_stats" | grep -q -F '"processes":'; then
+  echo "::error title=Page cards (some)::/api/stats names programs although their card is off."
+  failed=1
+fi
 for want in '"host":""' '"gpu":null' '"net":{"down":0,"up":0}'; do
   if ! printf '%s' "$some_stats" | grep -q -F "$want"; then
     echo "::error title=Page cards (some)::/api/stats still has data of a hidden card (expected $want)."
@@ -218,8 +223,15 @@ if ! grep -q -F 'id="gpuValue">--<' "$out/some.html"; then
   failed=1
 fi
 
+# Top processes on (it is off in a new installation): six cards, and one line for each program.
+check_hidden busy clock "m6 has-ai" "has-top m5" --top-processes
+if [ "$(grep -o 'class="process-row"' "$out/busy.html" | wc -l | tr -d '[:space:]')" != 5 ] || ! grep -q -F '>example-browser<' "$out/busy.html"; then
+  echo "::error title=Page cards (busy)::The Top processes card does not list the five programs."
+  failed=1
+fi
+
 # Every card off: the page says so instead of staying empty.
-check_hidden none clock,ai,cpu,ram,gpu,net,disks "m0" "has-top has-ai m5"
+check_hidden none clock,ai,cpu,ram,gpu,net,processes,disks "m0" "has-top has-ai m5"
 if ! grep -q -F '<p id="empty">Every card is turned off' "$out/none.html"; then
   echo "::error title=Page cards (none)::The page does not say that every card is turned off."
   failed=1

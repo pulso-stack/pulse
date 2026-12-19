@@ -14,6 +14,8 @@ pub mod host_clock;
 pub mod net;
 pub mod parse;
 #[cfg(windows)]
+pub mod programs;
+#[cfg(windows)]
 pub mod sampler;
 #[cfg(windows)]
 pub mod trust;

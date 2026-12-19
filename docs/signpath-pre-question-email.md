@@ -52,6 +52,9 @@ or uninstalls Pulso. For Codex it only reads that tool's log files on the comput
 makes no network request and keeps nothing from the conversations. The code signing policy
 describes it under "Privacy" and "What Pulso changes".
 
+Another optional card, also off by default, lists the names of the five programs that use the most
+processor time and memory. Pulso asks Windows for its list of processes and opens none of them.
+
 The code signing policy linked above describes the Rust application, and my questions are about
 it.
 

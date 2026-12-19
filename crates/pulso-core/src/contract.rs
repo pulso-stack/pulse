@@ -19,7 +19,7 @@ use serde_json::{Map, Value};
 
 use crate::cards;
 use crate::http::client::{self, LoopbackUrl};
-use crate::model::{Card, Stats, round1};
+use crate::model::{Card, MAX_PROGRAMS, Stats, round1};
 
 /// Schema for every server, v0 included.
 pub const V0_COMPAT_SCHEMA: &str = include_str!("../tests/golden/stats.v0-compat.schema.json");
@@ -374,6 +374,10 @@ fn strict_rules(json: &str, problems: &mut Vec<String>) {
         problems.push("$.ram.used: more than ram.total".to_string());
     }
     hidden_rules(&stats, problems);
+    let programs = stats.processes.as_deref().unwrap_or_default();
+    if programs.len() > MAX_PROGRAMS {
+        problems.push(format!("$.processes: more than {MAX_PROGRAMS} programs"));
+    }
     let gpu_usage = stats.gpu.as_ref().and_then(|gpu| gpu.usage);
     let mut percentages: Vec<(&str, f64)> = Vec::new();
     percentages.extend(stats.cpu.total.map(|total| ("$.cpu.total", total)));
@@ -383,6 +387,9 @@ fn strict_rules(json: &str, problems: &mut Vec<String>) {
     }
     for disk in &stats.disks {
         percentages.push(("$.disks[].usage", disk.usage));
+    }
+    for program in programs {
+        percentages.push(("$.processes[].cpu", program.cpu));
     }
     let usage = stats.ai.iter().flat_map(|ai| ai.usage.iter());
     for window in usage

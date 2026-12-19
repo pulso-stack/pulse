@@ -36,8 +36,8 @@
   [hidden] { display: none !important; }
   /* ---------- Layout ----------
      The user chooses the cards in the Pulso window, so any of them can be missing. The script
-     sets these classes on #app: has-top (clock shown), has-ai (AI card shown) and m0 to m5
-     (how many of CPU, Memory, GPU, Network and Disks are shown). */
+     sets these classes on #app: has-top (clock shown), has-ai (AI card shown) and m0 to m6
+     (how many of CPU, Memory, GPU, Network, Top processes and Disks are shown). */
   #app {
     height: 100%;
     display: grid;
@@ -61,10 +61,10 @@
     /* No other card: the clock (or, without it, the AI card) fills the screen. */
     #app.m0 { grid-template-rows: 1fr; }
     #app.m0.has-top.has-ai { grid-template-rows: 1fr auto; }
-    /* Up to three cards are stacked. Four or five go in two columns; Disks, and a card that
-       is alone in its row (.wide), take the full width. */
-    .m4 #metrics, .m5 #metrics { grid-template-columns: 1fr 1fr; }
-    .m4 #disks, .m5 #disks, .m4 .wide { grid-column: 1 / -1; }
+    /* Up to three cards are stacked. Four to six go in two columns. With four or five, Disks and
+       a card that is alone in its row (.wide) take the full width. */
+    .m4 #metrics, .m5 #metrics, .m6 #metrics { grid-template-columns: 1fr 1fr; }
+    .m4 #disks, .m5 #disks, .m4 .wide, .m5 .wide { grid-column: 1 / -1; }
   }
   /* Landscape: clock on the left, the other cards beside it in up to 3 columns, the AI card
      in a row below. */
@@ -81,8 +81,8 @@
     #app.m0:not(.has-top) { grid-template-rows: 1fr; }
     #ai { order: 1; grid-column: 1 / -1; }
     .m2 #metrics, .m4 #metrics { grid-template-columns: 1fr 1fr; }
-    .m3 #metrics, .m5 #metrics { grid-template-columns: repeat(3, 1fr); }
-    .m5 #disks { grid-column: span 2; }
+    .m3 #metrics, .m5 #metrics, .m6 #metrics { grid-template-columns: repeat(3, 1fr); }
+    .m5 .last { grid-column: span 2; }
   }
 
   .card {
@@ -135,6 +135,12 @@
   .bar { height: 10px; background: #0b0e14; border-radius: 5px; overflow: hidden; margin-top: 3px; }
   .bar div { height: 100%; background: var(--gpu); border-radius: 5px; }
   .bar div.full { background: var(--alert); }
+
+  /* Top processes: the rows that do not fit wrap into a second column, out of sight */
+  #processList { display: flex; flex-flow: column wrap; flex: 1; min-height: 0; overflow: hidden; margin-top: 4px; }
+  .process-row { display: flex; align-items: baseline; gap: 6px; width: 100%; font-size: 15px; line-height: 21px; white-space: nowrap; }
+  .process-row .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .process-row .size { min-width: 45px; text-align: right; font-size: 12px; color: var(--muted); }
 
   /* AI coding agents: a full-width row, shown only while some session is recent */
   #ai { gap: 4px; }
@@ -246,6 +252,11 @@
       <div class="value" style="color:var(--up)" id="upValue">--</div>
     </div>
     <canvas class="chart" id="netChart"></canvas>
+  </section>
+
+  <section class="card" id="processes" data-card="processes" hidden>
+    <div class="title">Top processes</div>
+    <div id="processList"></div>
   </section>
 
   <section class="card" id="disks" data-card="disks">
@@ -362,10 +373,10 @@ window.addEventListener('resize', () => { fitClock(); charts.forEach(c => c.draw
 /* ================= Cards ================= */
 // The user chooses the cards in the Pulso window. Each sample lists the cards that are off in
 // s.hidden (absent while every card is shown, and on older servers) and carries no data for
-// them. The names are the data-card attributes: clock, ai, cpu, ram, gpu, net, disks.
-const METRICS = ['cpu', 'ram', 'gpu', 'net', 'disks'];   // also the ids of their elements
+// them. The names are the data-card attributes: clock, ai, cpu, ram, gpu, net, processes, disks.
+const METRICS = ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks'];   // also the ids of their elements
 const CHART_OF = { cpu: cpuChart, ram: ramChart, gpu: gpuChart, net: netChart };
-let hiddenCards = [];
+let hiddenCards = ['processes'];   // off until the user turns it on; the first sample says the rest
 let aiShown = false;   // the AI card is on and has something to show
 const isShown = (name) => hiddenCards.indexOf(name) < 0;
 // Keeps the clock on one line and inside its card, whatever the screen, the font and the 12-hour or
@@ -390,11 +401,14 @@ function layout() {
   $('top').hidden = !top;
   $('ai').hidden = !aiShown;
   $('metrics').hidden = count === 0;
-  // Portrait, four cards with Disks: the third small card is alone in its row.
-  const alone = count === 4 && isShown('disks') ? metrics[2] : null;
+  // Portrait, four or five cards: Disks has its own row, and with an odd number of other cards the
+  // last of them is alone in its row. Landscape, five cards: the last one is two columns wide.
+  const small = metrics.filter(name => name !== 'disks');
+  const alone = (count === 4 || count === 5) && small.length % 2 === 1 ? small[small.length - 1] : null;
   METRICS.forEach(name => {
     $(name).hidden = !isShown(name);
     $(name).classList.toggle('wide', name === alone);
+    $(name).classList.toggle('last', name === metrics[count - 1]);
   });
   app.classList.toggle('has-top', top);
   app.classList.toggle('has-ai', aiShown);
@@ -406,8 +420,10 @@ function layout() {
     : 'Every card is turned off. Turn one on in the Pulso window.';
   charts.forEach(c => c.draw());
 }
-function setCards(hidden) {
+function setCards(hidden, programs) {
   const next = Array.isArray(hidden) ? hidden.map(String) : [];
+  // No list of programs, no card: older servers never send one, and the first one takes seconds.
+  if (!Array.isArray(programs) && next.indexOf('processes') < 0) next.push('processes');
   if (next.join() === hiddenCards.join()) return;
   hiddenCards = next;
   METRICS.forEach(name => { if (!isShown(name) && CHART_OF[name]) CHART_OF[name].clear(); });
@@ -417,13 +433,14 @@ layout();
 
 /* ================= Data update ================= */
 function render(s) {
-  setCards(s.hidden);
+  setCards(s.hidden, s.processes);
   if (isShown('clock')) $('host').textContent = s.host || '';
   if (isShown('cpu')) renderCpu(s.cpu);
   if (isShown('ram')) renderRam(s.ram);
   if (isShown('gpu')) renderGpu(s.gpu);
   if (isShown('net')) renderNet(s.net);
   renderAi(isShown('ai') ? s.ai : null);
+  if (isShown('processes')) renderProcesses(s.processes);
   if (isShown('disks')) renderDisks(s);
 }
 
@@ -468,6 +485,17 @@ function renderNet(net) {
 }
 
 // The Disks card also shows the time since the PC started.
+// Busiest first.
+function renderProcesses(list) {
+  const box = $('processList');
+  box.textContent = '';
+  list.forEach(p => {
+    const row = el('div', 'process-row');
+    row.append(el('span', 'name', String(p.name)), el('b', null, Math.round(p.cpu) + '%'), el('span', 'size', formatBytes(p.ram)));
+    box.appendChild(row);
+  });
+}
+
 function renderDisks(s) {
   $('uptime').textContent = s.uptime ? formatUptime(s.uptime) : '';
   // Text is set with textContent: volume names never become HTML.
