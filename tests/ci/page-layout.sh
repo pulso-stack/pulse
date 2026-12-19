@@ -127,6 +127,17 @@ setTimeout(function () {
   });
   var rows = document.querySelectorAll('#aiList .ai-row, #aiList .bar');
   rows.forEach(function (el, i) { check(el, 'ai' + (i + 1)); });
+  // A text that does not fit its line ends in dots, or runs out of its box.
+  document.querySelectorAll('#aiList .name, #aiList .pill, #aiList .label, #aiList .reset').forEach(function (el, i) {
+    if (el.scrollWidth > el.clientWidth + 1) cut.push('aiText' + (i + 1));
+  });
+  // The label of a working session keeps its colour when another session waits.
+  var card = document.getElementById('ai'), pill = document.querySelector('#aiList .working .pill');
+  var colour = function () { return pill ? getComputedStyle(pill).backgroundColor : 'none'; };
+  var calm = colour();
+  card.classList.add('waiting');
+  if (calm === 'none' || colour() !== calm) cut.push('aiLabelColour');
+  card.classList.remove('waiting');
   var ai = document.getElementById('ai').getBoundingClientRect();
   var app = document.getElementById('app').getBoundingClientRect();
   var clock = document.getElementById('clock');

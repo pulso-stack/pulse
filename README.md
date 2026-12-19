@@ -250,8 +250,9 @@ Code 2.1.335 or later, and older versions show a warning such as `Unknown hook e
 
 The same card can show, for each tool, two bars: how much of the **5-hour** and of the **weekly**
 limit of your plan is used, when each one resets, and whether you are ahead of pace (used share
-above the elapsed share of the window). The card appears only when a tool reported numbers in the
-last 24 hours, and says "as of ..." when the numbers are more than an hour old. No account, no
+above the elapsed share of the window). The white mark on a bar shows how much of the window has
+passed: a bar that reaches far beyond it is ahead of pace. The card appears only when a tool reported
+numbers in the last 24 hours, and says "as of ..." when they are more than an hour old. No account, no
 sign-in, no network: Pulso only reads what the tools write on this PC. No cost estimate is shown.
 Both are off until you turn them on in the Pulso window.
 
