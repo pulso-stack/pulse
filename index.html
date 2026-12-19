@@ -143,6 +143,13 @@
     #app.has-ai .net-row { gap: 0 14px; }
     #app.has-ai .net-row .value { font-size: clamp(20px, 3vw, 44px); }
   }
+  /* A phone in portrait: a full AI card takes a third of the height, so the clock stays on one line
+     and the network values get smaller, to leave room for the cards below */
+  @media (orientation: portrait) and (max-height: 1000px) {
+    #app.has-ai:not(.m0) #clock { font-size: clamp(40px, 16vw, 130px); white-space: nowrap; }
+    #app.has-ai:not(.m0) .net-row { gap: 0 14px; }
+    #app.has-ai:not(.m0) .net-row .value { font-size: clamp(20px, 6vw, 44px); }
+  }
   /* A small phone in landscape: no room for the session ids beside the state */
   @media (orientation: landscape) and (max-width: 700px) { .ai-row .tag { display: none; } }
   #ai.waiting { border-color: var(--wait); background: #2a2110; }
