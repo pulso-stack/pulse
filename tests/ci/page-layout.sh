@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# page.yml, job `csp`: the layout of the dashboard page on a phone that lies in landscape, with
-# a full AI card (six sessions and the two usage bars of Claude Code), a 12-hour clock and a
-# long date. Fails when the clock, the date, the status, a card's value or a row of the AI card
-# is cut off, or when the AI card takes more than half of the height.
+# page.yml, job `csp`: the layout of the dashboard page on a phone, in landscape and in
+# portrait, with a full AI card (six sessions and the two usage bars of Claude Code), a 12-hour
+# clock and a long date. Fails when the clock, the date, the status, a card's value or a row of
+# the AI card is cut off, or when the AI card takes more than half of the height in landscape.
 #
-# Not checked, because a screen this low has no room for them in this state: the charts, the
+# Not checked, because a screen this small has no room for them in this state: the charts, the
 # small info lines, the list of disks, and the end of the AI card when Codex's usage is shown
 # as well.
 #
@@ -15,8 +15,8 @@
 # elements and writes the result into the DOM, which Chrome then dumps. The served page cannot
 # be measured this way: its Content-Security-Policy allows no added script.
 #
-# First a control: the same page with the old grid rules must be reported as cut off, so a
-# measurement that sees nothing cannot make this check pass by accident.
+# Each direction has a control first: the same page with the old rules must be reported as cut
+# off, so a measurement that sees nothing cannot make this check pass by accident.
 set -euo pipefail
 
 bin="$1"
@@ -200,45 +200,82 @@ measure() {
 
 value() { sed -n "s/^$2=//p" "$out/$1.txt" | head -n 1; }
 
-# The screen of the Mi MIX 2 in landscape and in full screen: 2160 x 1080 pixels at 2.75.
-width=785
-height=393
+# check_control <name>
+# The page with the old rules must be reported as cut off.
+check_control() {
+  local name="$1"
+  if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" landscape)" != "$landscape" ] || [ "$(value "$name" ai-rows)" != 9 ] || [ "$(value "$name" cut)" = none ] || [ -z "$(value "$name" cut)" ]; then
+    echo "::error title=Page layout::Control failed ($name): the page with the old rules was not reported as cut off, so this check cannot see a broken layout."
+    tail -n 20 "$out/$name.log"
+    exit 1
+  fi
+  echo "Control ($name): a cut-off layout is reported."
+}
 
-# --- Control ---------------------------------------------------------------------------------
+# check_page <name>
+# The page as it is must show everything. Sets failed=1 when it does not.
+check_page() {
+  local name="$1"
+  if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" landscape)" != "$landscape" ] || [ "$(value "$name" status)" != connected ] || [ "$(value "$name" ai-rows)" != 9 ]; then
+    echo "::error title=Page layout::The page did not render the six sessions and the usage bars ($name)."
+    tail -n 20 "$out/$name.log"
+    failed=1
+  fi
+  if [ "$(value "$name" cut)" != none ]; then
+    echo "::error title=Page layout::Cut off in $name: $(value "$name" cut)"
+    failed=1
+  fi
+}
+
 cat > "$out/old-rules.html" <<'EOF'
 <style>
   @media (orientation: landscape) {
     #app.has-ai { grid-template-rows: 1fr auto; }
     #aiList { column-count: 1; }
   }
+  @media (orientation: portrait) {
+    #app.has-ai:not(.m0) #clock { font-size: clamp(64px, 22vw, 130px); white-space: normal; }
+    #app.has-ai:not(.m0) .net-row { gap: 14px; }
+    #app.has-ai:not(.m0) .net-row .value { font-size: clamp(24px, 7vw, 44px); }
+  }
 </style>
 EOF
+failed=0
+
+# --- Landscape -------------------------------------------------------------------------------
+# The screen of the Mi MIX 2 in landscape and in full screen: 2160 x 1080 pixels at 2.75.
+width=785
+height=393
+landscape=true
 make_page control "$out/old-rules.html"
 measure control
-if [ "$(value control viewport)" != "${width}x$height" ] || [ "$(value control landscape)" != true ] || [ "$(value control ai-rows)" != 9 ] || [ "$(value control cut)" = none ] || [ -z "$(value control cut)" ]; then
-  echo "::error title=Page layout::Control failed: the page with the old grid rules was not reported as cut off, so this check cannot see a broken layout."
-  tail -n 20 "$out/control.log"
-  exit 1
-fi
-echo "Control: a cut-off layout is reported."
-
-# --- The page --------------------------------------------------------------------------------
-failed=0
+check_control control
 make_page landscape
 measure landscape
-if [ "$(value landscape viewport)" != "${width}x$height" ] || [ "$(value landscape landscape)" != true ] || [ "$(value landscape status)" != connected ] || [ "$(value landscape ai-rows)" != 9 ]; then
-  echo "::error title=Page layout::The page did not render the six sessions and the usage bars in landscape."
-  tail -n 20 "$out/landscape.log"
-  failed=1
-fi
-if [ "$(value landscape cut)" != none ]; then
-  echo "::error title=Page layout::Cut off in landscape: $(value landscape cut)"
-  failed=1
-fi
+check_page landscape
 share="$(value landscape ai-share)"
 if ! [[ "$share" =~ ^[0-9]+$ ]] || [ "$share" -gt 50 ]; then
   echo "::error title=Page layout::The AI card takes ${share:-?} % of the height in landscape (at most 50)."
   failed=1
 fi
-[ "$failed" -eq 0 ] && echo "landscape: nothing is cut off, the AI card takes $share % of the height."
+
+# --- Portrait --------------------------------------------------------------------------------
+# The same screen, upright.
+width=393
+height=785
+landscape=false
+make_page control-portrait "$out/old-rules.html"
+measure control-portrait
+check_control control-portrait
+make_page portrait
+measure portrait
+check_page portrait
+# A taller phone: the rules for portrait must still apply to it.
+width=412
+height=915
+make_page portrait-tall
+measure portrait-tall
+check_page portrait-tall
+
+[ "$failed" -eq 0 ] && echo "Nothing is cut off in landscape (the AI card takes $share % of the height) or in portrait."
 exit "$failed"
