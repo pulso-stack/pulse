@@ -1,0 +1,244 @@
+#!/usr/bin/env bash
+# page.yml, job `csp`: the layout of the dashboard page on a phone that lies in landscape, with
+# a full AI card (six sessions and the two usage bars of Claude Code), a 12-hour clock and a
+# long date. Fails when the clock, the date, the status, a card's value or a row of the AI card
+# is cut off, or when the AI card takes more than half of the height.
+#
+# Not checked, because a screen this low has no room for them in this state: the charts, the
+# small info lines, the list of disks, and the end of the AI card when Codex's usage is shown
+# as well.
+#
+#   bash tests/ci/page-layout.sh <pulso-headless binary> <output dir>
+#
+# The page is measured from a copy of index.html (a `file:` page) with two scripts added: one
+# answers the page's requests with the JSON that pulso-headless served, one measures the
+# elements and writes the result into the DOM, which Chrome then dumps. The served page cannot
+# be measured this way: its Content-Security-Policy allows no added script.
+#
+# First a control: the same page with the old grid rules must be reported as cut off, so a
+# measurement that sees nothing cannot make this check pass by accident.
+set -euo pipefail
+
+bin="$1"
+out="$2"
+mkdir -p "$out"
+out="$(cd "$out" && pwd)"
+page="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/index.html"
+
+chrome="$(command -v google-chrome || command -v google-chrome-stable || command -v chromium || true)"
+if [ -z "$chrome" ]; then
+  echo "::error title=Page layout::No Chrome or Chromium found on the runner."
+  exit 1
+fi
+echo "Chrome: $("$chrome" --version)"
+
+# --- Server ----------------------------------------------------------------------------------
+# Six sessions (the most the server reports) and Claude Code's plan usage.
+ai_dir="$out/ai"
+mkdir -p "$ai_dir"
+now="$(date +%s)"
+for n in 1 2 3 4 5 6; do
+  printf '{"tool":"claude","session":"s%s-layout","state":"working","since":%s}' "$n" "$((now - n * 60))" \
+    > "$ai_dir/session-claude-s$n-layout.json"
+done
+printf '{"tool":"claude","time":%s,"model":"Opus","fiveHour":{"used":62.0,"length":18000,"resetsAt":%s},"week":{"used":41.0,"length":604800,"resetsAt":%s}}' \
+  "$now" "$((now + 3600))" "$((now + 86400))" > "$ai_dir/usage-claude.json"
+"$bin" --fake-metrics --ai-dir "$ai_dir" --port auto > "$out/server.out" 2> "$out/server.log" &
+server=$!
+trap 'kill "$server" 2>/dev/null || true' EXIT
+port=""
+for _ in $(seq 1 100); do
+  port="$(sed -n 's|^Pulso: server at http://localhost:\([0-9]*\)/$|\1|p' "$out/server.out" | head -n 1)"
+  [ -n "$port" ] && break
+  sleep 0.1
+done
+if [ -z "$port" ]; then
+  echo "::error title=Page layout::pulso-headless did not start."
+  cat "$out/server.log"
+  exit 1
+fi
+
+# The fake sampler reports ready only after its first tick (about one second).
+ready=false
+for _ in $(seq 1 100); do
+  if curl -s "http://localhost:$port/api/stats" -o "$out/stats.json" && grep -q '"ready":true' "$out/stats.json"; then
+    ready=true
+    break
+  fi
+  sleep 0.1
+done
+if [ "$ready" != true ]; then
+  echo "::error title=Page layout::/api/stats never reported ready."
+  exit 1
+fi
+sessions="$(grep -o '"state":"working"' "$out/stats.json" | wc -l | tr -d '[:space:]' || true)"
+if [ "$sessions" != 6 ] || ! grep -q '"fiveHour"' "$out/stats.json" || ! grep -q '"week"' "$out/stats.json"; then
+  echo "::error title=Page layout::/api/stats does not hold the six sessions and the two usage windows."
+  cat "$out/stats.json"
+  exit 1
+fi
+if grep -q -i '</script' "$out/stats.json"; then
+  echo "::error title=Page layout::The JSON cannot be put into a script element."
+  exit 1
+fi
+
+# --- The two added scripts -------------------------------------------------------------------
+# Before the page script: every request of the page gets the saved JSON, with a new time, so
+# the page keeps showing "connected". The time is a fixed evening with a long date, and the
+# clock and the date are written the en-US way whatever the language of this Chrome is, so the
+# top card always holds its widest text ("10:28 PM", "Wednesday, September 30").
+{
+  printf '<script type="application/json" id="layoutStats">'
+  cat "$out/stats.json"
+  printf '</script>\n'
+  cat <<'EOF'
+<script>
+(function () {
+  var stats = JSON.parse(document.getElementById('layoutStats').textContent);
+  var time = Date.prototype.toLocaleTimeString, date = Date.prototype.toLocaleDateString;
+  Date.prototype.toLocaleTimeString = function (locales, options) { return time.call(this, 'en-US', options); };
+  Date.prototype.toLocaleDateString = function (locales, options) { return date.call(this, 'en-US', options); };
+  var polls = 0;
+  window.fetch = function () {
+    polls += 1;
+    stats.time = '2026-09-30T22:28:' + (polls < 10 ? '0' : '') + polls;
+    return Promise.resolve({ ok: true, status: 200, json: function () { return Promise.resolve(stats); } });
+  };
+})();
+</script>
+EOF
+} > "$out/before.html"
+
+# After the page script: an element is cut off when it has no height or reaches outside its
+# card (cards hide what does not fit).
+cat > "$out/after.html" <<'EOF'
+<script>
+setTimeout(function () {
+  var cut = [];
+  var check = function (el, name) {
+    var a = el.getBoundingClientRect(), b = el.closest('.card').getBoundingClientRect();
+    var inside = a.height > 0 && a.width > 0 && a.top >= b.top - 0.5 && a.bottom <= b.bottom + 0.5 &&
+      a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
+    if (!inside) cut.push(name);
+  };
+  ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue', 'aiTitle'].forEach(function (id) {
+    check(document.getElementById(id), id);
+  });
+  var rows = document.querySelectorAll('#aiList .ai-row, #aiList .bar');
+  rows.forEach(function (el, i) { check(el, 'ai' + (i + 1)); });
+  var ai = document.getElementById('ai').getBoundingClientRect();
+  var app = document.getElementById('app').getBoundingClientRect();
+  window.parent.postMessage([
+    'viewport=' + window.innerWidth + 'x' + window.innerHeight,
+    'landscape=' + window.matchMedia('(orientation: landscape)').matches,
+    'status=' + document.getElementById('status').textContent,
+    'clock=' + document.getElementById('clock').textContent,
+    'date=' + document.getElementById('date').textContent,
+    'ai-rows=' + rows.length,
+    'ai-share=' + Math.round(100 * ai.height / app.height),
+    'cut=' + (cut.length ? cut.join(',') : 'none'),
+    ''
+  ].join('\n'), '*');
+}, 3000);
+</script>
+EOF
+
+# The page asks for the system font, which is another one on every machine. The copy names one:
+# Liberation Sans comes with Chrome on Linux and is as wide as Arial.
+cat > "$out/font.html" <<'EOF'
+<style>
+  body { font-family: "Liberation Sans", Arial, sans-serif; }
+</style>
+EOF
+
+# make_page <name> [extra file put before </head>]
+# Writes <name>-page.html, the copy of index.html with the font and the two scripts, and
+# <name>-frame.html, which shows that copy in a frame of the size of the phone screen and
+# writes the lines the copy sends into its own DOM. A frame, because Chrome does not make
+# every window size. The page script starts at the only line that is exactly "<script>".
+make_page() {
+  awk -v before="$out/before.html" -v after="$out/after.html" -v font="$out/font.html" -v head="${2:-}" '
+    $0 == "</head>" { while ((getline line < font) > 0) print line }
+    $0 == "</head>" && head != "" { while ((getline line < head) > 0) print line }
+    $0 == "<script>" { while ((getline line < before) > 0) print line }
+    { print }
+    $0 == "</script>" { while ((getline line < after) > 0) print line }
+  ' "$page" > "$out/$1-page.html"
+  if [ "$(grep -c 'id="layoutStats"' "$out/$1-page.html")" != 1 ] || [ "$(grep -c 'window.parent.postMessage' "$out/$1-page.html")" != 1 ] ||
+     [ "$(grep -c '"Liberation Sans"' "$out/$1-page.html")" != 1 ]; then
+    echo "::error title=Page layout::index.html changed shape: the font and the two test scripts were not added exactly once."
+    exit 1
+  fi
+  cat > "$out/$1-frame.html" <<EOF
+<!DOCTYPE html>
+<meta charset="utf-8">
+<body style="margin:0">
+<iframe src="$1-page.html" style="display:block;border:0;width:${width}px;height:${height}px"></iframe>
+<script>
+window.addEventListener('message', function (event) {
+  var result = document.createElement('pre');
+  result.id = 'layout';
+  result.textContent = String(event.data);
+  document.body.appendChild(result);
+});
+</script>
+EOF
+}
+
+# measure <name>
+# Lets the page run for 6 s of virtual time and writes the measured lines to <name>.txt.
+measure() {
+  local name="$1"
+  "$chrome" --headless=new --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
+    --disable-extensions --enable-logging=stderr --v=0 --virtual-time-budget=6000 \
+    --user-data-dir="$out/profile-$name" --window-size=1000,700 \
+    --dump-dom "file://$out/$name-frame.html" > "$out/$name.html" 2> "$out/$name.log" || true
+  sed -n '/<pre id="layout"/,/<\/pre>/p' "$out/$name.html" | sed -e 's/<[^>]*>//g' -e '/^$/d' > "$out/$name.txt"
+  echo "--- $name"
+  cat "$out/$name.txt"
+}
+
+value() { sed -n "s/^$2=//p" "$out/$1.txt" | head -n 1; }
+
+# The screen of the Mi MIX 2 in landscape and in full screen: 2160 x 1080 pixels at 2.75.
+width=785
+height=393
+
+# --- Control ---------------------------------------------------------------------------------
+cat > "$out/old-rules.html" <<'EOF'
+<style>
+  @media (orientation: landscape) {
+    #app.has-ai { grid-template-rows: 1fr 1fr auto; }
+    #aiList { column-count: 1; }
+  }
+</style>
+EOF
+make_page control "$out/old-rules.html"
+measure control
+if [ "$(value control viewport)" != "${width}x$height" ] || [ "$(value control landscape)" != true ] || [ "$(value control ai-rows)" != 9 ] || [ "$(value control cut)" = none ] || [ -z "$(value control cut)" ]; then
+  echo "::error title=Page layout::Control failed: the page with the old grid rules was not reported as cut off, so this check cannot see a broken layout."
+  tail -n 20 "$out/control.log"
+  exit 1
+fi
+echo "Control: a cut-off layout is reported."
+
+# --- The page --------------------------------------------------------------------------------
+failed=0
+make_page landscape
+measure landscape
+if [ "$(value landscape viewport)" != "${width}x$height" ] || [ "$(value landscape landscape)" != true ] || [ "$(value landscape status)" != connected ] || [ "$(value landscape ai-rows)" != 9 ]; then
+  echo "::error title=Page layout::The page did not render the six sessions and the usage bars in landscape."
+  tail -n 20 "$out/landscape.log"
+  failed=1
+fi
+if [ "$(value landscape cut)" != none ]; then
+  echo "::error title=Page layout::Cut off in landscape: $(value landscape cut)"
+  failed=1
+fi
+share="$(value landscape ai-share)"
+if ! [[ "$share" =~ ^[0-9]+$ ]] || [ "$share" -gt 50 ]; then
+  echo "::error title=Page layout::The AI card takes ${share:-?} % of the height in landscape (at most 50)."
+  failed=1
+fi
+[ "$failed" -eq 0 ] && echo "landscape: nothing is cut off, the AI card takes $share % of the height."
+exit "$failed"
