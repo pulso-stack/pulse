@@ -89,7 +89,7 @@ impl AiSwitches {
         self.usage.store(on, Ordering::SeqCst);
     }
 
-    /// "Show Codex's usage limits" is on: only then is Codex's folder read.
+    /// "Show Codex's usage limits" is on: only then are usage events parsed.
     pub fn codex(&self) -> bool {
         self.codex.load(Ordering::SeqCst)
     }
@@ -127,7 +127,7 @@ pub struct AiReader {
 }
 
 impl AiReader {
-    /// A reader of `dir` (the folder does not need to exist) with every feature on and no
+    /// A reader of `dir` (the folder does not need to exist) with the default reader switches and no
     /// Codex folder.
     pub fn new(dir: impl Into<PathBuf>) -> Self {
         Self {
@@ -145,7 +145,7 @@ impl AiReader {
         self
     }
 
-    /// Reads Codex's usage from `home` (see [`codex::home`]) while the Codex switch is on.
+    /// Reads usage and task events from `home` (see [`codex::home`]) under separate switches.
     pub fn with_codex(mut self, home: Option<PathBuf>) -> Self {
         self.codex_home = home;
         self

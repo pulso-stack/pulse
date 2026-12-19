@@ -299,9 +299,11 @@ Both are off until you turn them on in the Pulso window.
 Pulso follow the newest of Codex's own logs, every 2 seconds. Nothing is written to Codex's files or
 settings.
 
-- **What is read:** the lines that say when a task started, ended or was stopped. When a task ends,
+- **What is read:** Pulso checks the log header to exclude subagents, then looks for events that
+  say when a task started, ended or was stopped. When a task ends,
   Pulso looks at whether the last paragraph of Codex's answer asks a question, as it does for Claude
-  Code, and keeps only the state, when it began and the last part of the session id.
+  Code. The card shows the state, how long it has lasted and up to 8 characters from the final
+  part of the session id.
 - **Limits:** Codex does not note that it waits for a permission, so such a session shows "working".
   The sessions of Codex's subagents are not shown. A working session whose log does not grow for 30
   minutes leaves the card. This is not an official interface: if Codex changes it, its sessions are

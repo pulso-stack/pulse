@@ -8,12 +8,12 @@
 //! that yes or no is kept. Codex does not write down that it waits for a permission, so such a
 //! session shows as working. This is not an official format: what cannot be read is not shown.
 //!
-//! Each log is read once from near its end, and from then on only what was added. The log of a
-//! subagent is left out: its parent session is on the card.
+//! After checking the header, read from near the end and follow new lines. An incomplete line
+//! is read again when it grows. Subagents are left out because their parent is on the card.
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read, Seek, SeekFrom};
+use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -94,31 +94,41 @@ fn short_id(path: &Path) -> Option<String> {
     is_valid_session(id).then(|| id.to_string())
 }
 
-/// True when the first line of the log says that a subagent wrote it.
-fn is_subagent(path: &Path) -> bool {
-    let first_line = || -> io::Result<Vec<u8>> {
-        let mut start = Vec::new();
-        let file = fs::File::open(path)?;
-        file.take(MAX_FIRST_LINE_BYTES).read_to_end(&mut start)?;
-        let end = start.iter().position(|byte| *byte == b'\n');
-        start.truncate(end.unwrap_or(start.len()));
-        Ok(start)
+/// Wait for a complete header before deciding. Count buffered reads against the same budget
+/// as task events. A malformed or oversized header cannot identify a main session.
+fn skip_log(file: &mut fs::File, budget: &mut u64) -> io::Result<Option<bool>> {
+    #[derive(Deserialize)]
+    struct Header {
+        payload: Metadata,
+    }
+    #[derive(Deserialize)]
+    struct Metadata {
+        source: Option<Value>,
+    }
+
+    let limit = MAX_FIRST_LINE_BYTES.min(*budget);
+    let mut line = Vec::new();
+    BufReader::new(file.take(limit)).read_until(b'\n', &mut line)?;
+    *budget -= file.stream_position()?;
+    if !line.ends_with(b"\n") {
+        return Ok((line.len() as u64 == MAX_FIRST_LINE_BYTES).then_some(true));
+    }
+    let Ok(header) = serde_json::from_slice::<Header>(&line) else {
+        return Ok(Some(true));
     };
-    let meta: Option<Value> = first_line()
-        .ok()
-        .and_then(|line| serde_json::from_slice(&line).ok());
-    meta.is_some_and(|meta| !meta["payload"]["source"]["subagent"].is_null())
+    let source = header.payload.source.unwrap_or_default();
+    Ok(Some(!source["subagent"].is_null()))
 }
 
 /// One log and how far it was read.
 #[derive(Debug)]
 struct Log {
     id: String,
-    subagent: bool,
+    ignored: bool,
     /// Where to go on reading; `None` before the first read.
     offset: Option<u64>,
-    /// The start of a line whose end is not there yet.
-    carry: Vec<u8>,
+    /// Length at the previous read. Never keep partial conversation text between reads.
+    length: u64,
     /// True until the next line break: the bytes before it are the rest of a line.
     skipping: bool,
     last: Option<(AiState, u64)>,
@@ -128,9 +138,9 @@ impl Log {
     fn new(path: &Path) -> Option<Self> {
         Some(Self {
             id: short_id(path)?,
-            subagent: is_subagent(path),
+            ignored: false,
             offset: None,
-            carry: Vec::new(),
+            length: 0,
             skipping: false,
             last: None,
         })
@@ -140,18 +150,29 @@ impl Log {
     fn follow(&mut self, path: &Path, modified: u64, budget: &mut u64) -> io::Result<()> {
         let mut file = fs::File::open(path)?;
         let length = file.metadata()?.len();
-        if self.offset.is_some_and(|offset| offset > length) {
+        if self.length > length {
             // The log was replaced by a shorter one.
             self.offset = None;
-            self.carry.clear();
+            self.ignored = false;
             self.last = None;
+        }
+        if self.ignored || (self.offset.is_some() && self.length == length) || *budget == 0 {
+            return Ok(());
         }
         let from = match self.offset {
             Some(offset) => offset,
             None => {
-                let start = length.saturating_sub(FIRST_READ_BYTES);
-                self.skipping = start > 0;
-                start
+                let Some(ignore) = skip_log(&mut file, budget)? else {
+                    return Ok(());
+                };
+                if ignore {
+                    self.ignored = true;
+                    self.length = length;
+                    return Ok(());
+                }
+                // Include the preceding byte so we keep a line starting right at the boundary.
+                self.skipping = length > FIRST_READ_BYTES;
+                length.saturating_sub(FIRST_READ_BYTES + 1)
             }
         };
         let size = (length - from).min(*budget);
@@ -162,36 +183,31 @@ impl Log {
         let mut added = Vec::new();
         let read = file.take(size).read_to_end(&mut added)? as u64;
         *budget = budget.saturating_sub(read);
-        self.offset = Some(from + read);
-        self.take_in(&added, modified);
+        self.length = from + read;
+        let consumed = self.take_in(&added, modified);
+        self.offset = Some(from + consumed as u64);
         Ok(())
     }
 
-    fn take_in(&mut self, added: &[u8], modified: u64) {
+    fn take_in(&mut self, added: &[u8], modified: u64) -> usize {
         let Some(end) = added.iter().rposition(|byte| *byte == b'\n') else {
-            if !self.skipping {
-                self.carry.extend_from_slice(added);
-            }
-            if self.carry.len() as u64 > FIRST_READ_BYTES {
-                self.carry.clear();
+            if self.skipping || added.len() as u64 > FIRST_READ_BYTES {
                 self.skipping = true;
+                return added.len();
             }
-            return;
+            return 0;
         };
-        let (complete, rest) = added.split_at(end + 1);
-        let mut text = std::mem::take(&mut self.carry);
-        match (
-            self.skipping,
-            complete.iter().position(|byte| *byte == b'\n'),
-        ) {
-            (true, Some(first)) => text.extend_from_slice(&complete[first + 1..]),
-            _ => text.extend_from_slice(complete),
+        let mut complete = &added[..=end];
+        if self.skipping
+            && let Some(first) = complete.iter().position(|byte| *byte == b'\n')
+        {
+            complete = &complete[first + 1..];
         }
         self.skipping = false;
-        let text = String::from_utf8_lossy(&text);
+        let text = String::from_utf8_lossy(complete);
         let newest = text.lines().rev().find_map(|one| parse_task(one, modified));
         self.last = newest.or(self.last);
-        self.carry = rest.to_vec();
+        end + 1
     }
 }
 
@@ -215,7 +231,7 @@ impl CodexSessions {
                 .logs
                 .entry(path.clone())
                 .or_insert_with(|| Log::new(&path));
-            let Some(log) = log.as_mut().filter(|log| !log.subagent) else {
+            let Some(log) = log.as_mut() else {
                 continue;
             };
             // A log that cannot be read now keeps its last state.
@@ -371,6 +387,44 @@ mod tests {
         append(&path, &format!("\n{STARTED}\n"));
         let expected = [("bbbbbbbbbbbb".to_string(), AiState::Working)];
         assert_eq!(states(&mut reader, &home), expected);
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_task_on_the_tail_boundary_survives_a_short_read() {
+        let home = scratch("boundary");
+        let path = log_path(&home, "ffffffffffff");
+        let filler = "x".repeat(FIRST_READ_BYTES as usize - STARTED.len() - 2);
+        append(&path, &format!("{STARTED}\n{STARTED}\n{filler}\n"));
+        let mut log = Log::new(&path).unwrap();
+        let mut budget = 16;
+        log.follow(&path, 0, &mut budget).unwrap();
+        assert_eq!(budget, 0);
+        assert_eq!(log.last, None);
+        let mut budget = MAX_STEP_BYTES;
+        log.follow(&path, 0, &mut budget).unwrap();
+        assert_eq!(log.last, parse_task(STARTED, 0));
+        // Only a file offset is needed to resume a partial line.
+        let offset = log.offset;
+        append(&path, "partial text");
+        log.follow(&path, 0, &mut budget).unwrap();
+        assert_eq!(log.offset, offset);
+        append(&path, &format!("\n{}\n", complete("Done.")));
+        log.follow(&path, 0, &mut budget).unwrap();
+        assert_eq!(log.last, parse_task(&complete("Done."), 0));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
+    fn a_partial_header_does_not_turn_a_subagent_into_a_main_session() {
+        let home = scratch("partial-header");
+        let path = log_path(&home, "eeeeeeeeeeee");
+        let mut reader = CodexSessions::default();
+        append(&path, r#"{"type":"session_meta","payload":{"source":"#);
+        assert!(states(&mut reader, &home).is_empty());
+        append(&path, r#"{"subagent":{"thread_spawn":{}}}}}"#);
+        append(&path, &format!("\n{STARTED}\n"));
+        assert!(states(&mut reader, &home).is_empty());
         let _ = fs::remove_dir_all(&home);
     }
 

@@ -238,7 +238,7 @@ pub struct AiWindow {
 pub struct AiSession {
     /// Which agent.
     pub tool: AiTool,
-    /// The first characters of the session id, to tell sessions apart.
+    /// A short part of the session id, to tell sessions apart.
     pub id: String,
     /// What the session is doing.
     pub state: AiState,
