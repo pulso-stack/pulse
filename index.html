@@ -178,6 +178,7 @@
   .ai-row.waiting .pill { background: var(--wait); color: #231900; font-weight: 700; }
   /* Plan usage of one tool: 5 hours and week side by side */
   .ai-usage { margin-top: 4px; }
+  .ai-hint { margin-top: 4px; font-size: 12px; line-height: 15px; color: var(--muted); break-inside: avoid; }
   .ai-windows { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 16px; }
   .ai-window { min-width: 0; font-size: 12px; line-height: 15px; color: var(--muted); white-space: nowrap; }
   .ai-window .label { display: flex; align-items: baseline; gap: 6px; }
@@ -586,7 +587,10 @@ function usageWindow(label, w) {
 const usable = (w) => w && typeof w.used === 'number' && isFinite(w.used);
 function renderAi(ai) {
   const sessions = (ai && Array.isArray(ai.sessions)) ? ai.sessions : [];
-  const usage = ((ai && Array.isArray(ai.usage)) ? ai.usage : []).filter(u => usable(u.fiveHour) || usable(u.week));
+  const reported = (ai && Array.isArray(ai.usage)) ? ai.usage : [];
+  const usage = reported.filter(u => usable(u.fiveHour) || usable(u.week));
+  // Claude Code tells its limits only in a terminal; without windows its entry asks for this line.
+  const noClaudeUsage = reported.some(u => u.tool === 'claude' && !usable(u.fiveHour) && !usable(u.week));
   const card = $('ai');
   const show = sessions.length > 0 || usage.length > 0;
   if (show !== aiShown) {
@@ -621,6 +625,7 @@ function renderAi(ai) {
     box.appendChild(windows);
     list.appendChild(box);
   });
+  if (noClaudeUsage) list.appendChild(el('div', 'ai-hint', 'Claude plan usage shows after an answer in a terminal.'));
 }
 
 function setConnected(ok) {

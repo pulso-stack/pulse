@@ -263,8 +263,10 @@ sign-in, no network: Pulso only reads what the tools write on this PC. No cost e
 Both are off until you turn them on in the Pulso window.
 
 - **Claude Code** tells its limits (Pro and Max plans, after the first answer of a session) only
-  to its status line command. **AI coding tools > Show Claude Code's usage limits > Allow and turn
-  on** makes `pulso.exe --statusline` the status line; it keeps only the two percentages, the
+  to its status line command, and runs that command only in a terminal. Sessions in the desktop
+  app, for example, do not pass the numbers on. When a session is on the card but there are no
+  numbers, the card says so: run `claude` in a terminal and wait for one answer to get them.
+  **AI coding tools > Show Claude Code's usage limits > Allow and turn on** makes `pulso.exe --statusline` the status line; it keeps only the two percentages, the
   reset times and the model name in `%LOCALAPPDATA%\Pulso\ai\usage-claude.json`, and prints a
   short line (`Opus · 5h 23% · week 41%`). If you already have a status line command, Pulso
   wraps it instead of replacing it:
