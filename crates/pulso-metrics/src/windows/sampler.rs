@@ -122,6 +122,7 @@ impl Sampler for WindowsSampler {
             gpu: self.gpu.latest(),
             error: (!errors.is_empty()).then(|| errors.join("; ")),
             ai: None,
+            processes: None,
             hidden: Vec::new(),
         }
     }

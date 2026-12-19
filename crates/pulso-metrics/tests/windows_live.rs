@@ -3,9 +3,10 @@
 #![cfg(windows)]
 
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use pulso_core::model::Stats;
+use pulso_core::cards::{CardSwitches, Cards};
+use pulso_core::model::{Card, MAX_PROGRAMS, Stats};
 use pulso_metrics::system_sampler;
 
 fn assert_contract(stats: &Stats) {
@@ -43,7 +44,7 @@ fn assert_contract(stats: &Stats) {
 
 #[test]
 fn real_metrics_follow_the_contract() {
-    let mut sampler = system_sampler();
+    let mut sampler = system_sampler(&CardSwitches::new(&Cards::default()));
     let first = sampler.sample(0);
     assert!(!first.ready, "ready only from the second tick");
     assert_eq!(first.cpu.total, None);
@@ -68,6 +69,33 @@ fn real_metrics_follow_the_contract() {
 
     println!("sample: {}", summary(&second));
     println!("gpu on this machine: {:?}", second.gpu);
+}
+
+#[test]
+fn the_programs_are_read_only_while_their_card_is_shown() {
+    let switches = CardSwitches::new(&Cards::default());
+    let mut sampler = system_sampler(&switches);
+    assert_eq!(sampler.sample(0).processes, None, "off by default");
+    switches.set(Card::Processes, true);
+    let first = sampler.sample(1).processes;
+    assert_eq!(first, None, "processor time needs two reads");
+    thread::sleep(Duration::from_millis(1100));
+    let started = Instant::now();
+    let list = sampler.sample(2).processes.unwrap();
+    println!("sample with programs in {:?}: {list:?}", started.elapsed());
+    assert!(!list.is_empty() && list.len() <= MAX_PROGRAMS, "{list:?}");
+    for program in &list {
+        assert!(!program.name.is_empty(), "{program:?}");
+        assert!(!program.name.contains(['\\', '/', ':']), "{program:?}");
+        assert!(
+            !program.name.to_lowercase().ends_with(".exe"),
+            "{program:?}"
+        );
+        assert!((0.0..=100.0).contains(&program.cpu), "{program:?}");
+    }
+    assert!(list.iter().any(|program| program.ram > 0), "{list:?}");
+    switches.set(Card::Processes, false);
+    assert_eq!(sampler.sample(3).processes, None);
 }
 
 /// A readable one-line summary without a JSON dependency.

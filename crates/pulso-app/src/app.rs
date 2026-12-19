@@ -340,7 +340,7 @@ pub fn start_services(core: &Arc<AppCore>) {
                 let parts = HeadlessParts {
                     sampler: cards::with_cards(
                         pulso_core::ai::with_reader(
-                            pulso_metrics::system_sampler(),
+                            pulso_metrics::system_sampler(&core.cards),
                             AiReader::new(core.paths.ai_dir())
                                 .with_switches(Arc::clone(&core.ai.switches))
                                 .with_codex(codex::home()),

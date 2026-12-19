@@ -181,6 +181,7 @@ mod tests {
                 gpu: None,
                 error: None,
                 ai: None,
+                processes: None,
                 hidden: Vec::new(),
             }
         }

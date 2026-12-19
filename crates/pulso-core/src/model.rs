@@ -38,6 +38,10 @@ pub struct Stats {
     /// agent has reported anything, so a document without it keeps the contract.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<Ai>,
+    /// The programs that use the most processor time and memory, busiest first. Optional and
+    /// added after v0: absent while the Top processes card is off, which is the default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub processes: Option<Vec<Program>>,
     /// Cards the user turned off in the Pulso window (`pulso_core::cards`). Optional and added
     /// after v0: absent (not empty) while every card is shown. The section of a hidden card
     /// carries no data: an empty `host`, zeros, an empty list, null or no `ai` at all.
@@ -91,6 +95,24 @@ pub struct Net {
     pub up: u64,
 }
 
+/// Most programs in `processes`.
+pub const MAX_PROGRAMS: usize = 5;
+
+/// Longest program name, in characters.
+pub const MAX_PROGRAM_NAME_CHARS: usize = 40;
+
+/// One program, all its processes added up. Only its name: no path, no command line.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Program {
+    /// Name of the executable without `.exe`.
+    pub name: String,
+    /// Share of the whole processor in percent, 0..=100 with one decimal.
+    pub cpu: f64,
+    /// Memory in use, bytes.
+    pub ram: u64,
+}
+
 /// Graphics adapter; every field is nullable because each source knows only some of them.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -126,19 +148,22 @@ pub enum Card {
     Gpu,
     /// Network.
     Net,
+    /// The programs that use the most processor time and memory (off until turned on).
+    Processes,
     /// Disks and the time since boot.
     Disks,
 }
 
 impl Card {
     /// Every card, in the order the page shows them.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Clock,
         Self::Ai,
         Self::Cpu,
         Self::Ram,
         Self::Gpu,
         Self::Net,
+        Self::Processes,
         Self::Disks,
     ];
 
@@ -151,6 +176,7 @@ impl Card {
             Self::Ram => "ram",
             Self::Gpu => "gpu",
             Self::Net => "net",
+            Self::Processes => "processes",
             Self::Disks => "disks",
         }
     }
@@ -300,6 +326,7 @@ mod tests {
             gpu: Some(gpu),
             error: None,
             ai: None,
+            processes: None,
             hidden: Vec::new(),
         }
     }

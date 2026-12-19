@@ -10,7 +10,7 @@ implemented yet. The claims and the tests that check them are listed in
 
 | Asset | Why it matters |
 |---|---|
-| The PC's metrics (`/api/stats`: host name, uptime, CPU, RAM, disks, network rates, GPU) | Low value, but it is information about the machine and its use |
+| The PC's metrics (`/api/stats`: host name, uptime, CPU, RAM, disks, network rates, GPU; the names of the busiest programs only while the Top processes card is on, off by default) | Low value, but it is information about the machine and its use |
 | The phone's state (USB forwarding, stay-awake setting and, only with "Keep the phone in landscape" on, the two rotation settings) | Pulso changes it; it must be put back and must not be abused |
 | The adb connection to the phone | Whoever drives adb can install apps, read files and type on the phone |
 | The Pulso program file and its install folder | A replaced or planted file runs with the user's rights at every sign-in |

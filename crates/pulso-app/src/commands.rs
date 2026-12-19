@@ -91,7 +91,7 @@ pub enum ActionId {
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 38] = [
+pub const ACTIONS: [(ActionId, &str); 39] = [
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
     (ActionId::TryAgain, "try_again"),
@@ -129,6 +129,7 @@ pub const ACTIONS: [(ActionId, &str); 38] = [
     (ActionId::SetCard(Card::Ram), "set_card_ram"),
     (ActionId::SetCard(Card::Gpu), "set_card_gpu"),
     (ActionId::SetCard(Card::Net), "set_card_net"),
+    (ActionId::SetCard(Card::Processes), "set_card_processes"),
     (ActionId::SetCard(Card::Disks), "set_card_disks"),
 ];
 

@@ -15,10 +15,13 @@ pulso-headless: the Pulso server, collector and phone loop without any UI (CI to
 Serve the dashboard until the process is stopped:
   pulso-headless [--port auto|N] [--serial S] [--browser PACKAGE] [--keep-phone]
                  [--allow-emulator] [--fake-metrics] [--ai-dir DIR] [--hide-cards LIST]
+                 [--top-processes]
   --ai-dir DIR adds the AI agent sessions found in DIR (the state files written by
   pulso --ai-hook) to /api/stats.
   --hide-cards LIST hides dashboard cards, as the switches of the Pulso window do. LIST is
-  card names with commas between them: clock, ai, cpu, ram, gpu, net, disks.
+  card names with commas between them: clock, ai, cpu, ram, gpu, net, processes, disks.
+  --top-processes shows the card with the names of the busiest programs. It is hidden without
+  this option, as in a new installation.
 
 Other modes:
   pulso-headless --check-contract URL [--strict]
@@ -68,6 +71,8 @@ pub struct ServeOptions {
     pub ai_dir: Option<PathBuf>,
     /// `--hide-cards LIST`: the dashboard cards that are not shown.
     pub hidden: Vec<Card>,
+    /// `--top-processes`: show the card of the busiest programs (off otherwise).
+    pub top_processes: bool,
 }
 
 /// Parses the arguments after the program name.
@@ -88,6 +93,7 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
             "--keep-phone" => options.keep_phone = true,
             "--allow-emulator" => options.allow_emulator = true,
             "--fake-metrics" => options.fake_metrics = true,
+            "--top-processes" => options.top_processes = true,
             "--port" => options.port = port_setting(&value_of(arg, &mut rest)?)?,
             "--serial" => options.serial = Some(serial(value_of(arg, &mut rest)?)?),
             "--browser" => options.browser = Some(package(value_of(arg, &mut rest)?)?),
@@ -125,6 +131,7 @@ fn is_serving_flag(arg: &str) -> bool {
         "--fake-metrics",
         "--ai-dir",
         "--hide-cards",
+        "--top-processes",
     ];
     flags.contains(&arg)
 }
@@ -204,6 +211,7 @@ mod tests {
             "ai-state",
             "--hide-cards",
             "disks,clock",
+            "--top-processes",
         ];
         let expected = ServeOptions {
             port: PortSetting::Fixed(9090),
@@ -214,6 +222,7 @@ mod tests {
             fake_metrics: true,
             ai_dir: Some(PathBuf::from("ai-state")),
             hidden: vec![Card::Disks, Card::Clock],
+            top_processes: true,
         };
         assert_eq!(parse_words(&words), Ok(Mode::Serve(expected)));
         let auto = parse_words(&["--port", "auto"]);

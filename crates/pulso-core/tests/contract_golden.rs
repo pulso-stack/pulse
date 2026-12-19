@@ -62,6 +62,7 @@ fn sample() -> Stats {
         gpu: Some(gpu),
         error: None,
         ai: None,
+        processes: None,
         hidden: Vec::new(),
     }
 }
@@ -342,6 +343,44 @@ fn hidden_cards_are_optional_and_keep_both_schemas() {
     cards::hide(&mut all, &Card::ALL);
     assert_clean(&json_of(&all), Level::V0Compat);
     assert_clean(&json_of(&all), Level::Strict);
+}
+
+#[test]
+fn programs_are_optional_and_checked() {
+    assert!(!json_of(&sample()).contains("\"processes\""));
+    let program = |name: &str, cpu: f64| pulso_core::model::Program {
+        name: name.to_string(),
+        cpu,
+        ram: 1024,
+    };
+    let with = |list: Vec<pulso_core::model::Program>| {
+        let mut stats = sample();
+        stats.processes = Some(list);
+        stats
+    };
+    let good = json_of(&with(vec![
+        program("editor", 12.5),
+        program("browser", 0.0),
+    ]));
+    assert_clean(&good, Level::V0Compat);
+    assert_clean(&good, Level::Strict);
+    assert_clean(&json_of(&with(Vec::new())), Level::Strict);
+    let decimals = with(vec![program("editor", 12.25)]);
+    let expected = ["$.processes[].cpu: 12.25 has more than one decimal"];
+    assert_eq!(strict_problems(&decimals), expected);
+    let many = with(vec![program("editor", 1.0); 6]);
+    assert_eq!(
+        strict_problems(&many),
+        ["$.processes: more than 5 programs"]
+    );
+    // Only these three values: a path or a command line can never be added unnoticed.
+    let path = good.replace("\"ram\":1024}", "\"ram\":1024,\"path\":\"C:/x\"}");
+    let problems = check_document(&path, Level::V0Compat);
+    let named = "$.processes[0]: key \"path\" is not part of the contract".to_string();
+    assert!(problems.contains(&named), "{problems:#?}");
+    let long = with(vec![program(&"x".repeat(41), 1.0)]);
+    let expected = ["$.processes[0].name: length 41 is above 40"];
+    assert_eq!(strict_problems(&long), expected);
 }
 
 #[test]

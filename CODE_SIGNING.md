@@ -70,7 +70,10 @@ In detail:
 - The dashboard is served only on this computer (`127.0.0.1` / `[::1]`, name `localhost`). The
   phone reaches it through the USB cable (`adb reverse`), not through the network. The page shows
   the computer's name, clock, CPU, memory, GPU, network speed and disk usage; these values never
-  leave the computer and the phone connected to it.
+  leave the computer and the phone connected to it. The optional **Top processes** card, off by
+  default, adds the names of the five programs that use the most processor time and memory: the
+  name only, no path, command line or window title. Pulso asks Windows for its list of processes
+  and opens none of them; while the card is off, it does not ask.
 - **AI coding tools (optional, each switch off by default).** If the user turns them on, the
   page also shows whether Claude Code is working, waiting for the user or done, and how much of
   the plan limits of Claude Code and Codex is used. Pulso reads this only from what those tools

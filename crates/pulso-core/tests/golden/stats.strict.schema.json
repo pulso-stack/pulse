@@ -123,6 +123,19 @@
 
       }
     },
+    "processes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "cpu", "ram"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+          "cpu": { "type": "number", "minimum": 0, "maximum": 100 },
+          "ram": { "type": "integer", "minimum": 0 }
+        }
+      }
+    },
     "hidden": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 }

@@ -181,10 +181,16 @@ GPU card shows usage and memory in use only; the GPU name and total memory for o
 planned.
 
 **You choose the cards.** Open the Pulso window and look under **Dashboard cards**. Each card
-(Clock, AI agents, CPU, Memory, GPU, Network, Disks) has a switch, and all of them are on at
-first. Turn a card off and it disappears from the phone within two seconds; the cards that are
-left share the screen. Turn it on to get it back. While a card is off, Pulso does not send its
-data to the page (for the clock card, that is the computer name).
+(Clock, AI agents, CPU, Memory, GPU, Network, Top processes, Disks) has a switch, and all of them
+but Top processes are on at first. Turn a card off and it disappears from the phone within two
+seconds; the cards that are left share the screen. Turn it on to get it back. While a card is off,
+Pulso does not send its data to the page (for the clock card, that is the computer name).
+
+**Top processes** lists up to five programs that use the most processor time and memory, with all
+processes of a program added up. It is off at first, because the names of your programs can then be
+read by anyone who sees the phone. Only the name is shown: no path, no window title, no document.
+Pulso asks Windows for its list of processes and opens none of them. While the card is off, it does
+not ask. The memory is the part that belongs to the program alone, as in Task Manager.
 
 ## AI coding agents (optional)
 
@@ -355,9 +361,10 @@ Tools and versions are pinned in `mise.toml` / `mise.lock` and `rust-toolchain.t
 them with `jdx/mise-action`. Compiler errors show up as public annotations on the workflow run.
 The `/api/stats` contract and `index.html` are the same as in the script version, and
 `tests/smoke.ps1` runs unchanged against both. One optional key is newer: `hidden` lists the
-cards the user turned off. A program that reads `/api/stats` should look at it first, because
+cards that are off. A program that reads `/api/stats` should look at it first, because
 the section of a hidden card is empty: zeros for CPU, memory and network, an empty `host`
-without the clock, no GPU, and no disks and no `uptime` without the Disks card.
+without the clock, no GPU, and no disks and no `uptime` without the Disks card. Another optional key,
+`processes`, is there only while the Top processes card is on.
 
 ### The older PowerShell / Perl version
 

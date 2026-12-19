@@ -149,6 +149,7 @@ setTimeout(function () {
     'clock-size=' + Math.round(parseFloat(getComputedStyle(clock).fontSize)),
     'clock-lines=' + Math.round(clock.getBoundingClientRect().height / parseFloat(getComputedStyle(clock).fontSize)),
     'date=' + document.getElementById('date').textContent,
+    'programs=' + (document.getElementById('processes').hidden ? 'hidden' : 'shown'),
     'ai-rows=' + rows.length,
     'ai-share=' + Math.round(100 * ai.height / app.height),
     'cut=' + (cut.length ? cut.join(',') : 'none'),
@@ -166,13 +167,16 @@ cat > "$out/font.html" <<'EOF'
 </style>
 EOF
 
+# What the page gets to see; a case can put another file here.
+before="$out/before.html"
+
 # make_page <name> [extra file put before </head>]
 # Writes <name>-page.html, the copy of index.html with the font and the two scripts, and
 # <name>-frame.html, which shows that copy in a frame of the size of the phone screen and
 # writes the lines the copy sends into its own DOM. A frame, because Chrome does not make
 # every window size. The page script starts at the only line that is exactly "<script>".
 make_page() {
-  awk -v before="$out/before.html" -v after="$out/after.html" -v font="$out/font.html" -v head="${2:-}" '
+  awk -v before="$before" -v after="$out/after.html" -v font="$out/font.html" -v head="${2:-}" '
     $0 == "</head>" { while ((getline line < font) > 0) print line }
     $0 == "</head>" && head != "" { while ((getline line < head) > 0) print line }
     $0 == "<script>" { while ((getline line < before) > 0) print line }
@@ -322,6 +326,22 @@ height=915
 make_page portrait-tall
 measure portrait-tall
 check_page portrait-tall
+# The page of an older server (the script version in windows/ and macos/ serves this same file): it
+# sends neither the list of hidden cards nor programs, so there must be no empty card for them.
+sed -e 's/,"hidden":\[[^]]*\]//' -e 's/,"processes":\[[^]]*\]//' "$out/before.html" > "$out/before-old.html"
+if grep -q -E '"(hidden|processes)":' "$out/before-old.html"; then
+  echo "::error title=Page layout::The sample of an older server still names cards."
+  exit 1
+fi
+before="$out/before-old.html"
+make_page old-server
+measure old-server
+check_page old-server
+if [ "$(value old-server programs)" != hidden ]; then
+  echo "::error title=Page layout::The page shows an empty Top processes card for an older server."
+  failed=1
+fi
+before="$out/before.html"
 # A narrow phone. It has no room for all the cards, but every text of the AI card must fit its line.
 width=320
 height=640

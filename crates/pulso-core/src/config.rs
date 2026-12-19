@@ -111,7 +111,7 @@ pub struct Config {
     pub ai_usage: bool,
     /// "Show Codex's usage limits" is on: only then does Pulso read Codex's session logs.
     pub ai_codex: bool,
-    /// Which cards the dashboard shows; every card is shown unless the user turned it off.
+    /// Which cards the dashboard shows (`Cards`: all but Top processes until the user changes it).
     pub cards: Cards,
 }
 
@@ -243,7 +243,7 @@ mod tests {
             \"keep_phone\": false,\n  \
             \"autostart\": true,\n  \"adb_consent_version\": null,\n  \"ai_waiting\": false,\n  \"ai_usage\": false,\n  \"ai_codex\": false,\n  \
             \"cards\": {\n    \"clock\": true,\n    \"ai\": true,\n    \"cpu\": true,\n    \
-            \"ram\": true,\n    \"gpu\": true,\n    \"net\": true,\n    \"disks\": true\n  }\n}\n";
+            \"ram\": true,\n    \"gpu\": true,\n    \"net\": true,\n    \"processes\": false,\n    \"disks\": true\n  }\n}\n";
         assert_eq!(text, expected);
         assert_eq!(Config::from_json(&text).unwrap(), Config::default());
     }
@@ -295,12 +295,12 @@ mod tests {
     }
 
     #[test]
-    fn every_card_is_shown_unless_its_key_is_false() {
+    fn a_card_without_a_key_takes_its_default() {
         // A settings file written before the cards could be hidden.
         let old = "{\"keep_awake\": false, \"ai_usage\": true}";
         assert_eq!(Config::from_json(old).unwrap().cards, Cards::default());
         let some = Config::from_json("{\"cards\": {\"gpu\": false, \"net\": false}}").unwrap();
-        assert_eq!(some.cards.hidden(), [Card::Gpu, Card::Net]);
+        assert_eq!(some.cards.hidden(), [Card::Gpu, Card::Net, Card::Processes]);
         assert!(some.cards.shows(Card::Cpu));
         let empty = Config::from_json("{\"cards\": {}}").unwrap();
         assert_eq!(empty, Config::default());

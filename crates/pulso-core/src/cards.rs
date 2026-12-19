@@ -17,7 +17,8 @@ use crate::model::{Card, Net, Ram, Stats};
 use crate::sampler::Sampler;
 
 /// The `cards` object of the settings file: one key per card, true while the card is shown.
-/// A missing key is true, so a new card is shown until the user hides it.
+/// A missing key takes its default: shown, except for the Top processes card, which names the
+/// programs the user runs and so waits until it is turned on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Cards {
@@ -33,6 +34,8 @@ pub struct Cards {
     pub gpu: bool,
     /// Network.
     pub net: bool,
+    /// The programs that use the most processor time and memory.
+    pub processes: bool,
     /// Disks and the time since boot.
     pub disks: bool,
 }
@@ -46,17 +49,18 @@ impl Default for Cards {
             ram: true,
             gpu: true,
             net: true,
+            processes: false,
             disks: true,
         }
     }
 }
 
 impl Cards {
-    /// Settings with exactly the cards of `hidden` turned off.
+    /// Settings with exactly the cards of `hidden` turned off, whatever the defaults are.
     pub fn without(hidden: &[Card]) -> Self {
         let mut cards = Self::default();
-        for card in hidden {
-            cards.set(*card, false);
+        for card in Card::ALL {
+            cards.set(card, !hidden.contains(&card));
         }
         cards
     }
@@ -69,6 +73,7 @@ impl Cards {
             Card::Ram => &mut self.ram,
             Card::Gpu => &mut self.gpu,
             Card::Net => &mut self.net,
+            Card::Processes => &mut self.processes,
             Card::Disks => &mut self.disks,
         }
     }
@@ -97,6 +102,9 @@ pub struct CardSwitches {
     hidden: AtomicU8,
 }
 
+// One bit for each card.
+const _: () = assert!(Card::ALL.len() <= u8::BITS as usize);
+
 fn bit(card: Card) -> u8 {
     1 << (card as u8)
 }
@@ -121,6 +129,11 @@ impl CardSwitches {
         };
     }
 
+    /// True while `card` is shown.
+    pub fn shows(&self, card: Card) -> bool {
+        self.hidden.load(Ordering::SeqCst) & bit(card) == 0
+    }
+
     /// The hidden cards, in page order.
     pub fn hidden(&self) -> Vec<Card> {
         let bits = self.hidden.load(Ordering::SeqCst);
@@ -130,9 +143,9 @@ impl CardSwitches {
 }
 
 /// Lists `hidden` in the sample and empties the section of each hidden card: no computer name
-/// without the clock, no AI section, zeros for processor, memory and network, no GPU, no disks
-/// and no uptime (the page shows it on the Disks card). `time`, `ready` and `error` stay: the
-/// page needs them to know that the PC still answers.
+/// without the clock, no AI section, zeros for processor, memory and network, no GPU, no
+/// programs, no disks and no uptime (the page shows it on the Disks card). `time`, `ready` and
+/// `error` stay: the page needs them to know that the PC still answers.
 pub fn hide(stats: &mut Stats, hidden: &[Card]) {
     for card in hidden {
         match card {
@@ -146,6 +159,7 @@ pub fn hide(stats: &mut Stats, hidden: &[Card]) {
             Card::Ram => stats.ram = Ram { used: 0, total: 0 },
             Card::Gpu => stats.gpu = None,
             Card::Net => stats.net = Net { down: 0, up: 0 },
+            Card::Processes => stats.processes = None,
             Card::Disks => {
                 stats.disks.clear();
                 stats.uptime = None;
@@ -179,7 +193,7 @@ pub fn with_cards(inner: Box<dyn Sampler>, switches: Arc<CardSwitches>) -> Box<d
 mod tests {
     use super::*;
     use crate::contract::{Level, check_document};
-    use crate::model::{Ai, AiSession, AiState, AiTool, Cpu, Disk, Gpu};
+    use crate::model::{Ai, AiSession, AiState, AiTool, Cpu, Disk, Gpu, Program};
 
     fn full() -> Stats {
         let session = AiSession {
@@ -220,6 +234,11 @@ mod tests {
                 sessions: vec![session],
                 usage: Vec::new(),
             }),
+            processes: Some(vec![Program {
+                name: "example".to_string(),
+                cpu: 1.5,
+                ram: 9,
+            }]),
             hidden: Vec::new(),
         }
     }
@@ -233,17 +252,20 @@ mod tests {
     }
 
     #[test]
-    fn every_card_is_shown_by_default() {
+    fn every_card_but_the_programs_is_shown_by_default() {
         let cards = Cards::default();
-        assert!(Card::ALL.iter().all(|card| cards.shows(*card)));
-        assert!(cards.hidden().is_empty());
-        assert!(CardSwitches::new(&cards).hidden().is_empty());
+        assert_eq!(cards.hidden(), [Card::Processes]);
+        let switches = CardSwitches::new(&cards);
+        assert_eq!(switches.hidden(), [Card::Processes]);
+        assert!(!switches.shows(Card::Processes));
+        assert!(switches.shows(Card::Cpu));
+        assert!(Cards::without(&[]).hidden().is_empty());
     }
 
     #[test]
     fn each_card_has_its_own_setting() {
         for card in Card::ALL {
-            let mut cards = Cards::default();
+            let mut cards = Cards::without(&[]);
             cards.set(card, false);
             assert_eq!(cards.hidden(), [card]);
             assert_eq!(cards, Cards::without(&[card]));
@@ -251,14 +273,16 @@ mod tests {
             assert!(text.contains(&format!("\"{}\":false", card.as_str())));
             assert_eq!(serde_json::from_str::<Cards>(&text).unwrap(), cards);
             cards.set(card, true);
-            assert_eq!(cards, Cards::default());
+            assert_eq!(cards, Cards::without(&[]));
         }
     }
 
     #[test]
-    fn a_missing_card_key_is_shown_and_an_unknown_one_is_refused() {
+    fn a_missing_card_key_takes_its_default_and_an_unknown_one_is_refused() {
         let cards: Cards = serde_json::from_str("{\"gpu\":false}").unwrap();
-        assert_eq!(cards.hidden(), [Card::Gpu]);
+        assert_eq!(cards.hidden(), [Card::Gpu, Card::Processes]);
+        let on: Cards = serde_json::from_str("{\"processes\":true}").unwrap();
+        assert_eq!(on, Cards::without(&[]));
         assert!(serde_json::from_str::<Cards>("{\"battery\":false}").is_err());
         assert!(serde_json::from_str::<Cards>("{\"gpu\":0}").is_err());
     }
@@ -307,7 +331,7 @@ mod tests {
             r#"{"ready":true,"time":"2026-01-01T00:00:01","host":"","uptime":null,"#,
             r#""cpu":{"total":0.0,"cores":[]},"ram":{"used":0,"total":0},"disks":[],"#,
             r#""net":{"down":0,"up":0},"gpu":null,"error":null,"#,
-            r#""hidden":["clock","ai","cpu","ram","gpu","net","disks"]}"#
+            r#""hidden":["clock","ai","cpu","ram","gpu","net","processes","disks"]}"#
         );
         assert_eq!(text, expected);
     }
@@ -340,7 +364,7 @@ mod tests {
 
     #[test]
     fn the_wrapper_follows_the_switches_on_the_next_sample() {
-        let switches = CardSwitches::new(&Cards::default());
+        let switches = CardSwitches::new(&Cards::without(&[]));
         let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
         assert_eq!(sampler.sample(0), full());
         switches.set(Card::Ai, false);

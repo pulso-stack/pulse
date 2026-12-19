@@ -23,6 +23,7 @@ use pulso_core::config::Config;
 use pulso_core::contract::{self, Level};
 use pulso_core::headless::{self, HeadlessParts, PhoneService, StopFlag};
 use pulso_core::logging;
+use pulso_core::model::Card;
 use pulso_core::sampler::Sampler;
 use pulso_core::status::{StatusReceiver, status_channel};
 use pulso_metrics::fake::FakeSampler;
@@ -109,15 +110,21 @@ fn serve(options: ServeOptions) -> ExitCode {
         }
     };
     let phone = phone_service(&options);
+    // The cards of a new installation, changed by the two options.
+    let mut shown = Cards::default();
+    shown.set(Card::Processes, options.top_processes);
+    for card in &options.hidden {
+        shown.set(*card, false);
+    }
+    let switches = CardSwitches::new(&shown);
     let mut sampler: Box<dyn Sampler> = match options.fake_metrics {
         true => Box::new(FakeSampler),
-        false => pulso_metrics::system_sampler(),
+        false => pulso_metrics::system_sampler(&switches),
     };
     if let Some(dir) = options.ai_dir {
         sampler = pulso_core::ai::with_ai(sampler, dir);
     }
-    let shown = Cards::without(&options.hidden);
-    sampler = cards::with_cards(sampler, CardSwitches::new(&shown));
+    sampler = cards::with_cards(sampler, switches);
     let config = Config {
         port: options.port,
         serial: options.serial,
