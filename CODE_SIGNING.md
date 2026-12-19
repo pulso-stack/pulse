@@ -121,9 +121,10 @@ install dialog says what will be done before it does it:
   tools in `%LOCALAPPDATA%\Pulso\`; the window's WebView2 profile is in
   `%LOCALAPPDATA%\io.github.pulso-stack.pulso\`.
 
-While it runs, Pulso changes two things on the connected phone and puts both back when it quits:
-a USB port forwarding for the dashboard (`adb reverse`) and, if "Keep the phone screen on while
-plugged in" is on, the phone's stay-awake setting. It also opens one browser tab on the phone.
+While it runs, Pulso changes up to three things on the connected phone and puts them back when it
+quits: a USB port forwarding for the dashboard (`adb reverse`), if "Keep the phone screen on while
+plugged in" is on, the phone's stay-awake setting, and, if "Keep the phone in landscape" is on
+(off by default), the phone's two rotation settings. It also opens one browser tab on the phone.
 The README lists the details under
 [What Pulso changes on your phone](README.md#what-pulso-changes-on-your-phone-and-how-it-is-undone).
 
@@ -147,7 +148,8 @@ If the user turned on the Claude Code switches, it also removes its entries from
 settings file and puts the user's status line back; if that file cannot be changed, the final
 message says so.
 If the phone is not connected, Pulso asks the user to plug it in or to continue anyway; in the
-second case the user turns off **Stay awake** in the phone's Developer options.
+second case the user turns off **Stay awake** in the phone's Developer options and, if the
+landscape option was used, turns auto-rotate back on.
 
 **To uninstall on macOS** (when the macOS app is released): in Pulso choose
 **Help > Uninstall Pulso**, confirm, then move **Pulso** from Applications to the Trash. This

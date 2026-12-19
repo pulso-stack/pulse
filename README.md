@@ -82,7 +82,7 @@ statement.
 
 ## What Pulso changes on your phone, and how it is undone
 
-Pulso changes at most three things on the phone. It writes down the first two before making them
+Pulso changes at most four things on the phone. It writes down the first three before making them
 and puts them back when you quit Pulso, when you uninstall it, and when it starts again after a
 crash.
 
@@ -90,6 +90,7 @@ crash.
 |---|---|---|
 | A USB port forwarding (`adb reverse`) so that the phone's `localhost` reaches the PC | The dashboard travels over the cable, not over Wi-Fi | Removed when Pulso quits, and by itself when the cable is unplugged. A forwarding made by another tool is left alone. |
 | "Stay awake while charging over USB", only if **Keep the phone screen on while plugged in** is on (the default) | The screen does not turn off while the dashboard shows | The original setting is put back when Pulso quits, but only if nobody changed it in the meantime. If the phone is not plugged in at that moment, Pulso does it the next time that phone is connected (for up to 30 days). |
+| The screen rotation: auto-rotate off and the screen turned to landscape, only if **Keep the phone in landscape** is on (off by default) | The dashboard stays in landscape while the phone lies flat or stands on its side, also on a phone whose rotation sensor does not work | The two original settings are put back when Pulso quits and when you turn the option off, each one only if nobody changed it in the meantime. If the phone is not plugged in at that moment, Pulso does it the next time that phone is connected (for up to 30 days). |
 | One browser tab with the dashboard | To show it | Not undone (a tab is harmless). Close it like any tab. |
 
 If you want Pulso to leave the phone as it is when it quits, turn on **Leave the phone as it is
@@ -97,6 +98,11 @@ when Pulso quits** in the window's Advanced section.
 
 To turn "Stay awake" off by hand (for example after the older script version): on the phone open
 **Developer options** and turn off **Stay awake**.
+
+To undo the landscape lock by hand: turn auto-rotate on in the phone's quick settings; the phone
+then turns with its sensor again. Over adb, `adb shell settings put system user_rotation 0` turns
+the screen upright and `adb shell settings put system accelerometer_rotation 1` turns auto-rotate
+on. While the option is on, the whole phone stays in landscape, not only the dashboard.
 
 ## Updates
 
@@ -111,7 +117,8 @@ the installed version.
 confirm (or, in the Pulso window, **Help > Uninstall Pulso**). Pulso quits, puts the phone's screen setting back if the phone is plugged in, and
 removes the program, its Start Menu shortcut, its start-up entry, its settings and logs and the
 Android tools it downloaded. If the phone is not plugged in, Pulso asks you to plug it in or to
-continue anyway; in that case turn off **Stay awake** in the phone's Developer options yourself.
+continue anyway; in that case turn off **Stay awake** in the phone's Developer options yourself
+and, if you used **Keep the phone in landscape**, turn auto-rotate back on.
 
 **macOS:** planned with the macOS app (**Help > Uninstall Pulso**). If the app was moved to the
 Trash first, delete `~/Library/Application Support/Pulso`, `~/Library/Logs/Pulso` and
@@ -280,6 +287,13 @@ malicious websites). Use `http://localhost:8080`, or **Preview on this PC**.
 **The phone screen still turns off**
 Check that **Keep the phone screen on while plugged in** is on. Some phones (MIUI, for example)
 also need the browser's battery saver turned off in the phone's app settings.
+
+**The page does not turn when I turn the phone**
+The page turns only when Android itself turns the screen. For that, auto-rotate must be on in the
+phone's quick settings and the phone's rotation sensor must work. Try another app: if nothing
+turns there either, the cause is the phone, not Pulso. To get the dashboard in landscape anyway,
+turn on **Keep the phone in landscape** in the Pulso window. It turns the screen over the USB
+cable and needs no sensor. Pulso puts the phone's rotation settings back when it quits.
 
 ## Security
 

@@ -5,7 +5,8 @@
 //!    copy, a trusted copy on this PC, or (after the user accepted Google's terms) the pinned
 //!    download is started (plan 5.1 - 5.3).
 //! 2. Once a second: the device list, the phone to use (5.4), and the phone state machine of
-//!    `pulso_adb::phone` (reverse, stay awake, open the page; re-checked every 30 s).
+//!    `pulso_adb::phone` (reverse, stay awake, landscape, open the page; re-checked every
+//!    30 s).
 //! 3. On stop (Quit, quit channel, uninstall): what the journal says Pulso changed is put back,
 //!    bounded by [`RESTORE_BUDGET`], and Pulso's own adb server is stopped (5.3, 5.5).
 //!
@@ -44,7 +45,7 @@ const TICK: Duration = Duration::from_secs(1);
 /// How often the stop flag is looked at while waiting.
 const STOP_POLL: Duration = Duration::from_millis(100);
 
-/// Re-check of the reverse rule and stay awake (plan 5.5).
+/// Re-check of the reverse rule, stay awake and landscape (plan 5.5).
 const RECHECK: Duration = Duration::from_secs(30);
 
 /// Wait after a (re)connect before a tab is opened: a page left open retries by itself
@@ -96,6 +97,8 @@ pub enum PhoneCommand {
     Choose(Option<String>),
     /// "Keep the phone screen on while plugged in".
     SetKeepAwake(bool),
+    /// "Keep the phone in landscape".
+    SetKeepLandscape(bool),
     /// "Leave the phone as it is when Pulso quits".
     SetKeepPhone(bool),
 }
@@ -132,6 +135,8 @@ pub struct PhoneSettings {
     pub browser: Option<String>,
     /// Keep the screen on while plugged in.
     pub keep_awake: bool,
+    /// Keep the phone in landscape.
+    pub keep_landscape: bool,
     /// Leave the phone as it is on quit.
     pub keep_phone: bool,
     /// Google's terms were accepted for the pinned version.
@@ -199,6 +204,8 @@ enum Effect {
     Reselect,
     /// Keep awake was switched.
     KeepAwake(bool),
+    /// Keep in landscape was switched.
+    KeepLandscape(bool),
 }
 
 /// The real phone loop.
@@ -357,6 +364,10 @@ impl AdbPhoneLoop {
                 self.settings.keep_awake = on;
                 Effect::KeepAwake(on)
             }
+            PhoneCommand::SetKeepLandscape(on) => {
+                self.settings.keep_landscape = on;
+                Effect::KeepLandscape(on)
+            }
             PhoneCommand::SetKeepPhone(on) => {
                 self.settings.keep_phone = on;
                 Effect::Nothing
@@ -503,6 +514,7 @@ impl AdbPhoneLoop {
         PhoneOptions {
             port,
             keep_awake: self.settings.keep_awake,
+            keep_landscape: self.settings.keep_landscape,
             browser: self.settings.browser.clone(),
         }
     }
@@ -539,7 +551,7 @@ impl AdbPhoneLoop {
 
             if let Some(command) = self.wait(TICK, stop) {
                 // Put the phone back before the tools go: without them nothing can restore
-                // stay awake, not even Quit.
+                // stay awake or the rotation, not even Quit.
                 if command == PhoneCommand::RemoveTools
                     && let Some(mut old) = link.phone.take()
                 {
@@ -567,6 +579,21 @@ impl AdbPhoneLoop {
                                 Ok(_) => {}
                                 Err(error) => {
                                     log::warn!("keep awake could not be changed: {error}")
+                                }
+                            }
+                        }
+                    }
+                    Effect::KeepLandscape(on) => {
+                        if let Some(phone) = link.phone.as_mut() {
+                            let now = journal::unix_now();
+                            match phone.set_keep_landscape(on, &mut client, journal, now) {
+                                // The next look at the phone (every 30 s) tries again.
+                                Ok(RestoreOutcome::RotationStuck) => {
+                                    log::warn!("the phone did not take its rotation back yet")
+                                }
+                                Ok(_) => {}
+                                Err(error) => {
+                                    log::warn!("landscape could not be changed: {error}")
                                 }
                             }
                         }
@@ -724,7 +751,8 @@ impl AdbPhoneLoop {
         }
     }
 
-    /// The phone in use went away; true when its stay-awake value still has to be put back.
+    /// The phone in use went away; true when one of its settings (stay awake, the rotation)
+    /// still has to be put back.
     fn lost(&self, link: &mut Connection, journal: &Journal) -> bool {
         let serial = link.phone.as_ref().map(|phone| phone.serial().to_string());
         if let Some(phone) = link.phone.as_mut() {
@@ -743,7 +771,7 @@ impl AdbPhoneLoop {
         serial
             .as_deref()
             .and_then(|serial| journal.get(serial))
-            .is_some_and(|entry| entry.written_stayon.is_some())
+            .is_some_and(|entry| entry.has_setting_to_restore())
     }
 
     /// Puts back what the journal says Pulso changed, within [`RESTORE_BUDGET`].
@@ -778,6 +806,14 @@ impl AdbPhoneLoop {
                         .any(|(_, result)| *result == RestoreOutcome::StayAwakeStuck);
                     if stuck {
                         out.send(AppStatus::RestoreFailed);
+                    }
+                    let turned = outcomes
+                        .iter()
+                        .any(|(_, result)| *result == RestoreOutcome::RotationStuck);
+                    if turned {
+                        log::warn!(
+                            "quit: a phone did not take its rotation back; the journal keeps it"
+                        );
                     }
                 }
                 Err(_) => log::warn!(

@@ -231,6 +231,7 @@
 
     setChecked('set_autostart', next.settings.autostart);
     setChecked('set_keep_awake', next.settings.keepAwake);
+    setChecked('set_keep_landscape', next.settings.keepLandscape);
     setChecked('set_keep_phone', next.settings.keepPhone);
     var chosen = next.settings.serialTail ? next.settings.serialTail : null;
     setText(byId('value-phone'), next.phone ? phoneText(next.phone) : (chosen || t('value.automatic')));

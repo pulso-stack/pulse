@@ -11,7 +11,7 @@ implemented yet. The claims and the tests that check them are listed in
 | Asset | Why it matters |
 |---|---|
 | The PC's metrics (`/api/stats`: host name, uptime, CPU, RAM, disks, network rates, GPU) | Low value, but it is information about the machine and its use |
-| The phone's state (USB forwarding, stay-awake setting) | Pulso changes it; it must be put back and must not be abused |
+| The phone's state (USB forwarding, stay-awake setting and, only with "Keep the phone in landscape" on, the two rotation settings) | Pulso changes it; it must be put back and must not be abused |
 | The adb connection to the phone | Whoever drives adb can install apps, read files and type on the phone |
 | The Pulso program file and its install folder | A replaced or planted file runs with the user's rights at every sign-in |
 | The user's trust in the signed release | The SignPath signature vouches for what this repository builds |
@@ -71,7 +71,7 @@ implemented yet. The claims and the tests that check them are listed in
 | T12 | Pulso leaves the phone changed, or undoes a change the user made | Each change journaled before it is applied; undone only if the current value still equals what Pulso wrote; only phones in the journal are touched; pending entries survive restarts and expire after 30 days | implemented |
 | T13 | A fake `nvidia-smi` runs with the user's rights | Fixed System32 path; `WinVerifyTrust` must accept NVIDIA's embedded signature or the driver catalog signed by "Microsoft Windows Hardware Compatibility Publisher"; cache-only revocation; timeout kills a hung process | implemented |
 | T14 | Web content in the window calls privileged commands | The window loads only bundled assets (CSP: no inline, no `eval`); exactly four commands, each needing an explicit permission granted only to the window labelled `main`, re-checked in Rust; actions validated into a closed enum; device- and log-derived text written with `textContent`; the window cannot navigate to the dashboard, and the dashboard gets no IPC. Self-test proves a second webview is denied | implemented (Windows self-test in CI; macOS self-test not yet run) |
-| T15 | Shell injection through phone commands | Fixed command templates; port, serial and package validated by grammar before they reach a template | implemented |
+| T15 | Shell injection through phone commands | Fixed command templates; port, serial and package validated by grammar before they reach a template; the stay-awake and rotation values are single digits checked against their range (0 to 7, 0 to 1, 0 to 3) | implemented |
 | T16 | DLL planting next to the exe (Downloads, `%TEMP%` copy of the uninstaller) | `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` first in `main`; linked with `/DEPENDENTLOADFLAG:0x800`; `powrprof.dll` and `advapi32.dll` delay-loaded, because their own imports (`umpdc.dll`, the `cryptbase.dll` forwarder) searched the exe's folder; CI checks one PE file with System32-only imports and both delay-loads. Canary DLLs beside the Setup exe and the uninstall copy, all at once and one name at a time | implemented |
 | T17 | Uninstall deletes the wrong files (reparse points, path arguments) | Stage 2 takes no path argument, recomputes the fixed install folder, deletes a fixed list of names there and refuses reparse points, then removes Pulso's settings, data, log and WebView2 folders the same way. `tests/install-windows.ps1` puts junctions and symbolic links in place of the install, settings, data and WebView2 folders. The one file it changes outside Pulso's folders is Claude Code's settings file (T23), where a symbolic link is followed on purpose | implemented (Windows; the macOS in-app uninstall is not tested in CI) |
 
@@ -96,6 +96,9 @@ implemented yet. The claims and the tests that check them are listed in
   phone.
 - With "Keep the phone screen on" enabled, the phone screen does not turn off or lock while it is
   on USB.
+- With "Keep the phone in landscape" enabled (off by default), the whole phone is held in
+  landscape with auto-rotate off until Pulso quits or the option is turned off; a phone unplugged
+  before that stays so until it is plugged into this PC again.
 - With the AI coding tools card on, its data is part of `/api/stats`: the other accounts on the PC
   and apps on the phone can also read, for up to 6 sessions, the tool, the first 8 characters of
   the session id, the state (working, waiting, done, ready) and for how long; and for each tool

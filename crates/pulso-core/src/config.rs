@@ -93,6 +93,8 @@ pub struct Config {
     pub browser: Option<String>,
     /// Keep the phone screen on while plugged in.
     pub keep_awake: bool,
+    /// Keep the phone in landscape while Pulso uses it (auto-rotate off, one quarter turn).
+    pub keep_landscape: bool,
     /// Leave the phone as it is on quit (no restore).
     pub keep_phone: bool,
     /// Start Pulso when the user signs in.
@@ -118,6 +120,7 @@ impl Default for Config {
             serial: None,
             browser: None,
             keep_awake: true,
+            keep_landscape: false,
             keep_phone: false,
             autostart: true,
             adb_consent_version: None,
@@ -227,7 +230,8 @@ mod tests {
     fn the_default_file_has_every_key() {
         let text = Config::default().to_json().unwrap();
         let expected = "{\n  \"port\": \"auto\",\n  \"last_port\": null,\n  \"serial\": null,\n  \
-            \"browser\": null,\n  \"keep_awake\": true,\n  \"keep_phone\": false,\n  \
+            \"browser\": null,\n  \"keep_awake\": true,\n  \"keep_landscape\": false,\n  \
+            \"keep_phone\": false,\n  \
             \"autostart\": true,\n  \"adb_consent_version\": null,\n  \"ai_waiting\": false,\n  \"ai_usage\": false,\n  \"ai_codex\": false\n}\n";
         assert_eq!(text, expected);
         assert_eq!(Config::from_json(&text).unwrap(), Config::default());
@@ -241,6 +245,7 @@ mod tests {
             serial: Some("a1b2c3d4".to_string()),
             browser: Some("com.android.chrome".to_string()),
             keep_awake: false,
+            keep_landscape: true,
             keep_phone: true,
             autostart: false,
             adb_consent_version: Some("37.0.3".to_string()),
@@ -259,7 +264,10 @@ mod tests {
         assert!(config.keep_phone);
         assert_eq!(config.port, PortSetting::Auto);
         assert!(config.keep_awake);
+        assert!(!config.keep_landscape);
         assert_eq!(Config::from_json("{}").unwrap(), Config::default());
+        let landscape = Config::from_json("{\"keep_landscape\": true}").unwrap();
+        assert!(landscape.keep_landscape);
         let with_mark = Config::from_json("\u{feff}{}").unwrap();
         assert_eq!(with_mark, Config::default());
     }
@@ -281,6 +289,7 @@ mod tests {
             "{\"port\": null}",
             "{\"last_port\": \"8080\"}",
             "{\"keep_awake\": 1}",
+            "{\"keep_landscape\": \"on\"}",
             "{\"port\": \"auto\"",
             "",
         ];

@@ -1,8 +1,8 @@
 //! Fixed `shell:` templates; each ends with an exit-status marker because legacy shell has none.
 //!
 //! Nothing here takes free text. The only variable parts are a port (a `u16`), a stay-awake
-//! value (0..=7) and a package name that already passed [`is_valid_package`], so no value can
-//! change the shape of a command (plan 3.6 item 11).
+//! value (0..=7), a rotation value (0..=1 or 0..=3) and a package name that already passed
+//! [`is_valid_package`], so no value can change the shape of a command (plan 3.6 item 11).
 
 use std::fmt;
 
@@ -117,6 +117,51 @@ pub fn svc_stay_on(mode: SvcStayOn) -> ShellCommand {
     ShellCommand::from_template(&body)
 }
 
+/// The two Android settings that decide which way the screen is turned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RotationSetting {
+    /// `accelerometer_rotation`: 1 = the screen follows the sensor (auto-rotate), 0 = it is
+    /// held at `user_rotation`.
+    Auto,
+    /// `user_rotation`: where the screen is held while auto-rotate is off, in quarter turns
+    /// (0 = upright, 1 = landscape, 2 = upside down, 3 = the other landscape).
+    User,
+}
+
+impl RotationSetting {
+    /// The name of the setting in Android's `system` table.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Auto => "accelerometer_rotation",
+            Self::User => "user_rotation",
+        }
+    }
+
+    /// The largest value the setting can hold; the smallest is 0.
+    pub fn max_value(self) -> u8 {
+        match self {
+            Self::Auto => 1,
+            Self::User => 3,
+        }
+    }
+}
+
+/// `settings get system <accelerometer_rotation|user_rotation>`.
+pub fn get_rotation(setting: RotationSetting) -> ShellCommand {
+    let body = format!("settings get system {}", setting.name());
+    ShellCommand::from_template(&body)
+}
+
+/// `settings put system <accelerometer_rotation|user_rotation> <value>`; `None` when `value`
+/// is above [`RotationSetting::max_value`].
+pub fn put_rotation(setting: RotationSetting, value: u8) -> Option<ShellCommand> {
+    if value > setting.max_value() {
+        return None;
+    }
+    let body = format!("settings put system {} {value}", setting.name());
+    Some(ShellCommand::from_template(&body))
+}
+
 /// `input keyevent KEYCODE_WAKEUP`.
 pub fn wake_up() -> ShellCommand {
     ShellCommand::from_template("input keyevent KEYCODE_WAKEUP")
@@ -193,6 +238,10 @@ mod tests {
             put_stay_on(7).expect("7 is valid"),
             svc_stay_on(SvcStayOn::Usb),
             svc_stay_on(SvcStayOn::Off),
+            get_rotation(RotationSetting::Auto),
+            get_rotation(RotationSetting::User),
+            put_rotation(RotationSetting::Auto, 1).expect("1 is valid"),
+            put_rotation(RotationSetting::User, 3).expect("3 is valid"),
             wake_up(),
             list_enabled_packages(),
             open_page(8080, None).expect("valid port"),
@@ -219,6 +268,20 @@ mod tests {
         let expected = "svc power stayon false; echo __pulso_rc=$?";
         assert_eq!(svc_stay_on(SvcStayOn::Off).as_str(), expected);
 
+        let expected = "settings get system accelerometer_rotation; echo __pulso_rc=$?";
+        assert_eq!(get_rotation(RotationSetting::Auto).as_str(), expected);
+
+        let expected = "settings get system user_rotation; echo __pulso_rc=$?";
+        assert_eq!(get_rotation(RotationSetting::User).as_str(), expected);
+
+        let expected = "settings put system accelerometer_rotation 0; echo __pulso_rc=$?";
+        let command = put_rotation(RotationSetting::Auto, 0).expect("valid");
+        assert_eq!(command.as_str(), expected);
+
+        let expected = "settings put system user_rotation 1; echo __pulso_rc=$?";
+        let command = put_rotation(RotationSetting::User, 1).expect("valid");
+        assert_eq!(command.as_str(), expected);
+
         let intent = "am start -a android.intent.action.VIEW -d http://localhost";
         let expected = format!("{intent}:8081 -p org.mozilla.firefox; echo __pulso_rc=$?");
         let command = open_page(8081, Some("org.mozilla.firefox")).expect("valid");
@@ -232,9 +295,28 @@ mod tests {
     #[test]
     fn invalid_inputs_build_nothing() {
         assert!(put_stay_on(8).is_none());
+        assert!(put_rotation(RotationSetting::Auto, 2).is_none());
+        assert!(put_rotation(RotationSetting::User, 4).is_none());
+        assert!(put_rotation(RotationSetting::User, u8::MAX).is_none());
         assert!(open_page(0, None).is_none());
         assert!(open_page(8080, Some("a b")).is_none());
         assert!(open_page(8080, Some("x; rm -rf /")).is_none());
+    }
+
+    #[test]
+    fn rotation_values() {
+        for value in 0..=1 {
+            let command = put_rotation(RotationSetting::Auto, value);
+            assert!(command.is_some(), "{value}");
+        }
+        for value in 0..=3 {
+            let command = put_rotation(RotationSetting::User, value);
+            assert!(command.is_some(), "{value}");
+        }
+        assert_eq!(RotationSetting::Auto.max_value(), 1);
+        assert_eq!(RotationSetting::User.max_value(), 3);
+        assert_eq!(RotationSetting::Auto.name(), "accelerometer_rotation");
+        assert_eq!(RotationSetting::User.name(), "user_rotation");
     }
 
     #[test]
