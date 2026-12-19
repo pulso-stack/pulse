@@ -73,7 +73,9 @@ pub fn line(snapshot: Option<&Snapshot>) -> String {
 
 /// Reads the status line input from `input`, writes the status line (or, with `pass_through`,
 /// the unchanged input) to `output` and flushes it, and only then keeps the numbers in `dir`,
-/// when `enabled` (the switch in Pulso's settings). Never fails.
+/// when `enabled` (the switch in Pulso's settings). Never fails. With `pass_through` the input
+/// is handed on before Pulso looks at it, so nothing Pulso does with it can hold back the
+/// user's own status line.
 pub fn run(
     mut input: impl Read,
     mut output: impl Write,
@@ -85,18 +87,20 @@ pub fn run(
     let mut bytes = Vec::new();
     let read = input.by_ref().take(MAX_INPUT_BYTES).read_to_end(&mut bytes);
     let complete = read.is_ok() && (bytes.len() as u64) < MAX_INPUT_BYTES;
+    if pass_through {
+        let _ = output.write_all(&bytes);
+        let _ = io::copy(&mut input, &mut output);
+        let _ = output.flush();
+    }
     let snapshot = match complete {
         true => parse(&bytes, now),
         false => None,
     };
-    if pass_through {
-        let _ = output.write_all(&bytes);
-        let _ = io::copy(&mut input, &mut output);
-    } else {
+    if !pass_through {
         let _ = io::copy(&mut input, &mut io::sink());
         let _ = writeln!(output, "{}", line(snapshot.as_ref()));
+        let _ = output.flush();
     }
-    let _ = output.flush();
     drop(output);
     if let Some(snapshot) = snapshot.as_ref().filter(|s| enabled && s.has_windows()) {
         let _ = usage::write_claude(dir, snapshot, now);

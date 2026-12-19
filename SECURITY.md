@@ -76,9 +76,11 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   into a closed list. The localhost dashboard has no access to these commands, and the window
   cannot be navigated to it. Device- and log-derived text is written with `textContent` only.
   The tray menu runs inside the same process. A second start of Pulso reaches the running one
-  only through the single-instance mechanism, which knows three outcomes: quit (`--quit`), show
-  the window, or ignore (a second start at sign-in). A dedicated quit channel for the installer
-  and uninstaller is planned with the installer.
+  in two ways only. One is the single-instance mechanism, which knows three outcomes: quit, show
+  the window, or ignore (a second start at sign-in). The other is a quit channel that carries no
+  data: on Windows a named event that only the same user (and administrators) can signal, used
+  by `--quit`, the installer and the uninstaller; on macOS a request file in Pulso's own data
+  folder, used by `--quit`. The caller waits up to 15 seconds for the running Pulso to end.
 - **Phone changes are journaled.** The port forwarding and the stay-awake setting are written to
   a journal before they are applied and undone only if they are still Pulso's own (see the
   [README](README.md#what-pulso-changes-on-your-phone-and-how-it-is-undone)).
@@ -92,26 +94,37 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   data. The hook keeps only the event name, the session id (1 to 128 letters, digits, `-`, `_`,
   so it can never name another path), the notification type and whether a subagent sent the
   event; big fields are skipped while parsing, never buffered. It writes `{tool, session, state,
-  since}` atomically to the AI folder, prints nothing, always exits 0, and records nothing while
-  the feature is off in Pulso's own settings. The collector reads that folder only while the
+  since}` atomically to the AI folder, prints nothing, ends with exit code 0 (errors are
+  ignored, and a panic is silent and stops inside the program; only a crash that cannot be
+  caught, such as a stack overflow, ends it with an error) and records nothing while the
+  feature is off in Pulso's own settings. The collector reads that folder only while the
   feature is on; files that are too large, invalid or unknown are ignored, and leftover temporary
   files are swept. Claude Code's `settings.json` is changed only after the user presses **Allow
   and turn on**, and only where Claude Code runs the hook with bash (Git Bash on Windows; without
-  it Pulso refuses, since PowerShell would not run the entry as written). Pulso adds and removes
-  only entries whose command runs `pulso`/`pulso.exe --ai-hook`, keeps everything else (key
+  it Pulso refuses, since PowerShell would not run the entry as written). The entry holds the
+  full path of the Pulso program, so Pulso writes it only when it runs from its installed copy
+  (the install folder on Windows, an Applications folder on macOS), never from Downloads, a disk
+  image or a build folder; the path must be one bash can take in double quotes (a `"`, `$`,
+  backquote, `!` or control character is refused, and on macOS a backslash too). Pulso adds and
+  removes only entries whose command runs `pulso`/`pulso.exe --ai-hook`, keeps everything else (key
   order included), refuses a file it cannot write back exactly apart from its own entries
   (duplicate keys, other spellings of numbers or escapes) and a file that is not a JSON object,
   follows a symbolic link instead of replacing it (a dangling link is refused), re-reads the file
   just before the atomic rename and starts over if it changed. The backups it keeps
   (`claude-settings.orig.json`, the first original, and `claude-settings.backup.json`, the latest)
   are full copies of the settings file and may hold secrets the user put there (environment
-  tokens); they sit in Pulso's per-user data folder, readable only by that user like the settings
-  file itself, and the uninstaller removes them with the folder.
+  tokens). They sit in Pulso's per-user data folder. On macOS Pulso creates them readable and
+  writable by their owner only; on Windows they take the access list of that folder, which by
+  default other standard users cannot read. They stay after **Turn off**, and the uninstaller
+  removes them with the folder.
 - **AI plan usage (opt-in, each tool separately).** `pulso --statusline` keeps only the 5-hour
   and weekly percentages, their reset times and the model name (no paths, session, cost or
   context), prints its line first and stores afterwards, and stores nothing while the switch is
-  off. Pulso starts no process for it: when it wraps the user's own status line, the shell
-  Claude Code started runs `{ pulso --statusline --pass-through || cat; } | (<user command>)`.
+  off. Wrapping the user's own status line, it hands the input on before it looks at it, and
+  after a panic it hands on what is left of it. Like the hook it ends with exit code 0, also
+  after an error or a panic that can be caught. Pulso starts no process for it: when it wraps
+  the user's own status line, the shell Claude Code started runs
+  `{ pulso --statusline --pass-through || cat; } | (<user command>)`.
   "Turn off" takes the user's command out of the wrapper; a wrapper edited by hand is never
   rewritten, only replaced by the saved copy of the user's line, or refused. Codex's session logs,
   which hold whole conversations, are read only while "Show Codex's usage limits" is on (off by
@@ -162,8 +175,8 @@ requests. Test names are Rust test functions unless noted.
 | One PE file, System32-only imports, `DependentLoadFlags 0x800` | `pulso-app/build.rs`, `src/main.rs` | `tests/ci/build-windows.ps1` PE inventory gate (`App` workflow) | implemented |
 | DLL canaries beside the Setup exe and the uninstall copy are never loaded | `pulso-install`, `pulso-app/build.rs` (`DependentLoadFlags 0x800`), `src/main.rs` (search-order lock) | `tests/install-windows.ps1` phase "DLL canaries beside Setup and the uninstall copy" (`Install` workflow; canary source `tests/canary/canary.rs`) | implemented |
 | Install and uninstall leave nothing behind, refuse reparse points | `pulso-install` (`fsutil.rs`, `windows/paths.rs`, `windows/uninstall.rs`) | `tests/install-windows.ps1` phases "uninstall", "uninstall while Pulso is running", "junction in place of the install directory", "symbolic link in place of the install directory", "links in place of the settings, data and WebView2 folders", "junction inside the data folder" (`Install` workflow) | implemented |
-| AI hook keeps only state and time, nothing from the conversation; ids never name a path | `pulso-core/src/ai/hook.rs`, `state.rs`, `reader.rs` | `nothing_from_the_conversation_reaches_the_file`, `bad_inputs_record_nothing`, `invalid_files_are_refused`, `session_ids_follow_the_grammar`, `names_are_built_only_from_valid_ids`, `oversized_and_foreign_files_are_ignored`; `a_subagent_tool_does_not_answer_the_user`, `an_interrupted_tool_ends_the_turn`, `nothing_is_recorded_while_turned_off`, `nothing_is_shown_while_turned_off`, `a_large_input_is_parsed_without_keeping_its_big_fields`, `leftovers_and_all_sessions_can_be_removed`; `a_hook_event_reaches_the_page_within_two_seconds` (`pulso-cli`); `tests/ui-windows.ps1` phase "Claude Code hook under Git Bash" (`App` workflow) | implemented |
-| Claude Code settings: changed only on request, only Pulso's entries, atomically, user content kept | `pulso-core/src/ai/claude.rs`, `json.rs`, `pulso-app/src/ai_setup.rs` | `turning_on_keeps_the_users_hooks_and_unknown_keys`, `turning_on_twice_changes_nothing`, `turning_off_gives_back_the_original_file`, `turning_off_removes_only_pulso_handlers`, `unexpected_shapes_are_refused_without_a_change`, `a_broken_file_is_reported_and_left_alone`, `a_change_made_meanwhile_is_not_overwritten`, `the_file_is_edited_atomically_with_a_backup`, `a_linked_settings_file_stays_a_link` and `a_dangling_link_is_refused` (Unix), `files_that_cannot_be_written_back_exactly_are_refused`, `the_users_empty_containers_stay_after_on_and_off`, `the_setup_is_on_off_or_outdated`, `the_first_original_and_the_latest_backup_are_kept`, `without_git_bash_nothing_is_written`, `program_files_come_before_the_path`, `only_the_first_git_on_the_path_counts`, `turn_off_leaves_files_without_pulso_entries_alone`, `a_missing_original_is_recorded_as_absent`, `the_record_belongs_to_one_settings_file` | implemented |
+| AI hook keeps only state and time, nothing from the conversation; ids never name a path | `pulso-core/src/ai/hook.rs`, `state.rs`, `reader.rs` | `nothing_from_the_conversation_reaches_the_file`, `bad_inputs_record_nothing`, `invalid_files_are_refused`, `session_ids_follow_the_grammar`, `names_are_built_only_from_valid_ids`, `oversized_and_foreign_files_are_ignored`; `a_subagent_tool_does_not_answer_the_user`, `an_interrupted_tool_ends_the_turn`, `nothing_is_recorded_while_turned_off`, `nothing_is_shown_while_turned_off`, `a_large_input_is_parsed_without_keeping_its_big_fields`, `leftovers_and_all_sessions_can_be_removed`; `a_panic_is_contained` (`pulso-app`); `a_hook_event_reaches_the_page_within_two_seconds` (`pulso-cli`); `tests/ui-windows.ps1` phase "Claude Code hook under Git Bash" (`App` workflow) | implemented |
+| Claude Code settings: changed only on request, only Pulso's entries, atomically, user content kept | `pulso-core/src/ai/claude.rs`, `json.rs`, `atomic.rs`, `pulso-app/src/ai_setup.rs`, `pulso-install` (`windows/paths.rs`, `macos/translocation.rs`) | `turning_on_keeps_the_users_hooks_and_unknown_keys`, `turning_on_twice_changes_nothing`, `turning_off_gives_back_the_original_file`, `turning_off_removes_only_pulso_handlers`, `unexpected_shapes_are_refused_without_a_change`, `a_broken_file_is_reported_and_left_alone`, `a_change_made_meanwhile_is_not_overwritten`, `the_file_is_edited_atomically_with_a_backup`, `a_linked_settings_file_stays_a_link` and `a_dangling_link_is_refused` (Unix), `files_that_cannot_be_written_back_exactly_are_refused`, `the_users_empty_containers_stay_after_on_and_off`, `the_setup_is_on_off_or_outdated`, `the_first_original_and_the_latest_backup_are_kept`, `the_copies_of_the_settings_are_readable_by_the_owner_only` (Unix), `program_paths_are_made_shell_safe`, `a_backslash_in_a_name_is_refused_where_it_is_no_separator`, `an_existing_temporary_file_does_not_keep_its_wider_mode` (Unix), `only_the_installed_copy_is_written_into_claude_codes_settings` and `a_test_program_would_not_be_written` (`pulso-app`), `only_an_applications_folder_counts_as_installed` (`pulso-install`; macOS code is not built in CI yet), `without_git_bash_nothing_is_written`, `program_files_come_before_the_path`, `only_the_first_git_on_the_path_counts`, `turn_off_leaves_files_without_pulso_entries_alone`, `a_missing_original_is_recorded_as_absent`, `the_record_belongs_to_one_settings_file` | implemented |
 | AI plan usage: opt-in per tool, only percentages, reset times and model name; missing is no data, never zero; the user's status line is wrapped, unwrapped in place, never rewritten when edited by hand | `pulso-core/src/ai/statusline.rs`, `usage.rs`, `codex.rs`, `reader.rs`, `claude.rs` | `only_the_counters_and_the_model_are_kept`, `missing_limits_are_no_data`, `odd_values_are_dropped`, `pass_through_hands_the_input_on_unchanged`, `nothing_is_stored_while_turned_off`, `an_idle_session_does_not_lower_fresh_numbers`, `resets_are_counted_down_and_passed_windows_dropped`, `other_lines_are_no_data`, `windows_are_sorted_by_their_length`, `codex_is_read_only_while_its_switch_is_on`, `the_users_status_line_is_wrapped_and_unwrapped_in_place`, `a_wrapper_edited_by_hand_is_never_rewritten`, `the_saved_copy_is_deleted_only_once_used_or_empty`, `turning_usage_on_and_off_restores_the_file`, `only_one_pulso_program_word_unwraps`, `commands_that_break_inside_the_wrapper_are_not_wrapped`, `this_exe_is_pulso_under_any_name`, `a_plan_upgrade_lowers_the_use_once_it_holds`, `another_account_with_an_earlier_reset_is_taken_once_it_holds`, `without_reset_times_the_new_value_wins`, `steady_numbers_get_a_fresh_time_once_a_minute`, `fractional_resets_are_rounded`; `claude_usage_from_the_status_line_reaches_the_page` (`pulso-cli`); `tests/ui-windows.ps1` phase "Claude Code hook under Git Bash" | implemented |
 | Support report redaction | `pulso-app/src/actions.rs` | `reports_hide_serials` | implemented |
 | No `unsafe` in the server and adb crates | `pulso-core`, `pulso-adb` | `#![forbid(unsafe_code)]` (compiler) | implemented |
