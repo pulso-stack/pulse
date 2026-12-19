@@ -104,9 +104,10 @@
 
   /* ---------- Top: clock, date, status ---------- */
   #top { align-items: center; text-align: center; }
-  /* Centred while it fits; when it does not, the clock stays whole and the last lines are cut */
+  /* Centred while it fits; when not even the smallest clock fits, the last lines are cut */
   #top::before, #top::after { content: ""; flex: 1; }
-  #clock { font-size: clamp(64px, 22vw, 130px); font-weight: 200; line-height: 1; letter-spacing: -.02em; }
+  /* The largest size of the clock; the script makes it smaller when the card has less room (fitClock) */
+  #clock { font-size: clamp(64px, 22vw, 130px); font-weight: 200; line-height: 1; letter-spacing: -.02em; white-space: nowrap; }
   @media (orientation: landscape) { #clock { font-size: clamp(48px, 8.5vw, 150px); } }
   #date { font-size: 20px; color: var(--muted); margin-top: 4px; }
   #host { font-size: 15px; color: var(--muted); margin-top: 8px; }
@@ -137,18 +138,23 @@
 
   /* AI coding agents: a full-width row, shown only while some session is recent */
   #ai { gap: 4px; }
-  /* A phone in landscape: the cards above are low, so the clock and the network values get smaller */
+  /* A phone in landscape: the cards above are low, so the network values get smaller */
   @media (orientation: landscape) and (max-height: 500px) {
-    #app.has-ai #clock { font-size: max(36px, min(6vw, 13vh)); white-space: nowrap; }
     #app.has-ai .net-row { gap: 0 14px; }
     #app.has-ai .net-row .value { font-size: clamp(20px, 3vw, 44px); }
   }
   /* A phone in portrait: a full AI card takes a third of the height, so the clock stays on one line
      and the network values get smaller, to leave room for the cards below */
   @media (orientation: portrait) and (max-height: 1000px) {
-    #app.has-ai:not(.m0) #clock { font-size: clamp(40px, 16vw, 130px); white-space: nowrap; }
+    #app.has-ai:not(.m0) #clock { font-size: clamp(40px, 16vw, 130px); }
     #app.has-ai:not(.m0) .net-row { gap: 0 14px; }
     #app.has-ai:not(.m0) .net-row .value { font-size: clamp(20px, 6vw, 44px); }
+  }
+  /* A low phone in landscape, or one with the bars of the browser on the screen: the clock, the
+     date and the status come first */
+  @media (orientation: landscape) and (max-height: 380px) {
+    #app.has-ai #host, #app.has-ai #hint { display: none; }
+    #app.has-ai #date { font-size: 15px; }
   }
   /* A small phone in landscape: no room for the session ids beside the state */
   @media (orientation: landscape) and (max-width: 700px) { .ai-row .tag { display: none; } }
@@ -272,6 +278,7 @@ function updateClock() {
   $('clock').textContent = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const d = now.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' });
   $('date').textContent = d.charAt(0).toUpperCase() + d.slice(1);
+  fitClock();
 }
 updateClock();
 setInterval(updateClock, 1000);
@@ -336,7 +343,7 @@ const ramChart = new Chart($('ramChart'), [{ color: cssVar('--ram') }], 100);
 const gpuChart = new Chart($('gpuChart'), [{ color: cssVar('--gpu') }], 100);
 const netChart = new Chart($('netChart'), [{ color: cssVar('--down') }, { color: cssVar('--up') }], null);
 const charts = [cpuChart, ramChart, gpuChart, netChart];
-window.addEventListener('resize', () => charts.forEach(c => c.draw()));
+window.addEventListener('resize', () => { fitClock(); charts.forEach(c => c.draw()); });
 
 /* ================= Cards ================= */
 // The user chooses the cards in the Pulso window. Each sample lists the cards that are off in
@@ -347,6 +354,19 @@ const CHART_OF = { cpu: cpuChart, ram: ramChart, gpu: gpuChart, net: netChart };
 let hiddenCards = [];
 let aiShown = false;   // the AI card is on and has something to show
 const isShown = (name) => hiddenCards.indexOf(name) < 0;
+// Keeps the clock on one line and inside its card, whatever the screen, the font and the 12-hour or
+// 24-hour format: starts from the size in the style sheet and takes off what does not fit.
+function fitClock() {
+  const card = $('top'), clock = $('clock');
+  clock.style.fontSize = '';
+  if (card.hidden) return;
+  const size = parseFloat(getComputedStyle(clock).fontSize);
+  const box = getComputedStyle(card);
+  const room = card.clientWidth - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight);
+  const tooTall = card.scrollHeight - card.clientHeight;   // the clock is one line as high as its font
+  const fit = Math.min(size * room / clock.offsetWidth, size - tooTall);
+  if (fit < size) clock.style.fontSize = Math.max(28, Math.floor(fit)) + 'px';
+}
 // Shows and hides the cards and tells the style sheet what is left (see "Layout" there).
 function layout() {
   const app = $('app');
@@ -577,6 +597,7 @@ async function poll() {
     setConnected(false);
   } finally {
     clearTimeout(timer);
+    fitClock();   // the AI card may have grown or shrunk, which changes the room for the clock
     setTimeout(poll, 1000);
   }
 }
@@ -633,6 +654,7 @@ document.addEventListener('click', event => {
   showTurnButton();
   $('hint').style.display = 'none';
   if (!wakeLock) keepScreenOn();
+  fitClock();   // the hint is gone
 });
 keepScreenOn();
 </script>
