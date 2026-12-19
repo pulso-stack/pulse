@@ -97,7 +97,7 @@ fn main() -> ExitCode {
 #[cfg(not(any(windows, target_os = "macos")))]
 fn main() -> ExitCode {
     eprintln!("pulso: the desktop app is built for Windows and macOS only");
-    ExitCode::from(2)
+    ExitCode::FAILURE
 }
 
 #[cfg(any(windows, target_os = "macos"))]
@@ -130,18 +130,28 @@ mod desktop {
             .collect()
     }
 
+    /// A command line that is not understood. Claude Code's hook must not notice even that (a
+    /// later Pulso may have written an entry with more arguments): it stays silent, takes its
+    /// input and ends with exit code 0.
+    fn bad_usage(message: &str) -> u8 {
+        if std::env::args_os().skip(1).any(|arg| arg == "--ai-hook") {
+            crate::panic::contained(|| {
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            });
+            return EXIT_OK;
+        }
+        eprintln!("pulso: {message}");
+        EXIT_USAGE
+    }
+
     /// Runs the mode of this command line and returns the exit code.
     pub fn run() -> u8 {
         let Some(args) = arguments() else {
-            eprintln!("pulso: arguments must be valid Unicode");
-            return EXIT_USAGE;
+            return bad_usage("arguments must be valid Unicode");
         };
         let mode = match mode::parse(&args) {
             Ok(mode) => mode,
-            Err(message) => {
-                eprintln!("pulso: {message}");
-                return EXIT_USAGE;
-            }
+            Err(message) => return bad_usage(&message),
         };
         match mode {
             Mode::AiHook => return ai_hook(),

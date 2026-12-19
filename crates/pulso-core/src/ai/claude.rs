@@ -8,6 +8,8 @@
 //! - Pulso adds its own matcher groups next to the user's; it never edits, moves or removes an
 //!   entry it did not write. An entry is Pulso's when its command runs a program named `pulso`
 //!   or `pulso.exe` with Pulso's flag (`--ai-hook`).
+//! - The hook command always ends with exit code 0 and prints no error, also when the program is
+//!   gone or is an older Pulso that does not know the flag ([`hook_command`]).
 //! - "Turn off" (and the uninstaller) removes only those entries, and the lists and the `hooks`
 //!   object that Pulso itself created and that become empty because of it. Lists the user had
 //!   before, even empty ones, stay.
@@ -197,9 +199,16 @@ fn program_text_for(exe: &Path, windows_paths: bool) -> Result<String, SettingsE
     })
 }
 
-/// The hook command for `exe`: `<program> --ai-hook`.
+/// What follows the flag in the hook command. The entry stays in the settings when the program
+/// behind it is deleted, or replaced by an older Pulso that does not know the flag and ends with
+/// exit code 2, which tells Claude Code to block the prompt. With this ending neither can stop or
+/// disturb a session: its exit code is always 0 and it prints nothing (what some hooks print
+/// becomes text for the model).
+const HOOK_GUARD: &str = ">/dev/null 2>&1 || true";
+
+/// The hook command for `exe`: `<program> --ai-hook >/dev/null 2>&1 || true`.
 pub fn hook_command(exe: &Path) -> Result<String, SettingsError> {
-    Ok(format!("{} {HOOK_FLAG}", program_text(exe)?))
+    Ok(format!("{} {HOOK_FLAG} {HOOK_GUARD}", program_text(exe)?))
 }
 
 /// Splits a command into its first word (quotes removed) and the rest.
@@ -947,8 +956,23 @@ mod tests {
         let exe = Path::new("C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe");
         assert_eq!(
             hook_command(exe).unwrap(),
-            "C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe --ai-hook"
+            "C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe --ai-hook >/dev/null 2>&1 || true"
         );
+    }
+
+    #[test]
+    fn an_entry_without_the_guard_is_updated_and_removed() {
+        let exe = Path::new("C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe");
+        let command = hook_command(exe).unwrap();
+        assert!(is_pulso_command(&command, HOOK_FLAG));
+        let mut settings = parse("{}").unwrap();
+        // COMMAND is the form of earlier builds, without the guard.
+        add_hooks(&mut settings, COMMAND).unwrap();
+        assert_eq!(hooks_setup(&settings, &command), Setup::Outdated);
+        assert!(add_hooks(&mut settings, &command).unwrap().changed);
+        assert_eq!(hooks_setup(&settings, &command), Setup::On);
+        assert!(remove_hooks(&mut settings, None));
+        assert!(!has_hooks(&settings));
     }
 
     #[test]

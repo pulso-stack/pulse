@@ -13,7 +13,8 @@ pub const EXIT_OK: u8 = 0;
 /// Exit code: the mode ran and failed (self-test failed, install cancelled, ...).
 pub const EXIT_FAILURE: u8 = 1;
 /// Exit code: the command line is invalid.
-pub const EXIT_USAGE: u8 = 2;
+/// Never 2: to Claude Code that code of a hook means "block this prompt".
+pub const EXIT_USAGE: u8 = 64;
 /// Exit code: the mode exists but its milestone has not landed yet.
 pub const EXIT_NOT_IMPLEMENTED: u8 = 3;
 
