@@ -380,7 +380,7 @@ if ($ShippedExe) {
         $shipped = Join-Path $downloads 'Pulso-shipped-Setup.exe'
         Copy-Item -LiteralPath (Resolve-Path -LiteralPath $ShippedExe).ProviderPath -Destination $shipped -Force
         $code = Invoke-Pulso $shipped @('--install', '--quiet') 30
-        Assert-That ($code -eq 2) "exe built without ci-hooks rejects --quiet (exit code $code, expected 2)"
+        Assert-That ($code -eq 64) "exe built without ci-hooks rejects --quiet (exit code $code, expected 64)"
         Assert-NothingInstalled 'after the rejected --quiet'
     }
 }
@@ -455,6 +455,55 @@ Invoke-Phase 'quit' {
     if ($script:Results['port'] -gt 0) {
         Assert-That (-not (Test-PortAnswers $script:Results['port'])) "port $($script:Results['port']) is closed after --quit"
     }
+}
+
+# The entries Pulso writes into Claude Code's settings run the installed copy with Git Bash. For
+# every registered event (HOOK_EVENTS in pulso-core/src/ai/claude.rs) it must end with exit code 0
+# and print nothing: exit code 2 blocks the user's prompt, and output of some events becomes text
+# for the model. The exe runs without the `|| true` of the entry, which would hide a failure. The
+# feature is switched on for this phase, so that every event is really handled: each one must
+# leave the expected state behind.
+Invoke-Phase 'Claude Code hook of the installed copy' {
+    $bash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
+    Assert-That (Test-Path -LiteralPath $bash) "Git Bash: $bash"
+    $hookScript = Join-Path $work 'installed-hook.sh'
+    $program = $P.InstalledExe.Replace('\', '/')
+    [IO.File]::WriteAllText($hookScript, "`"$program`" --ai-hook`n", (New-Object Text.UTF8Encoding($false)))
+    $events = [ordered]@{
+        SessionStart       = '"source":"resume"'
+        UserPromptSubmit   = '"prompt":"hello"'
+        Notification       = '"notification_type":"permission_prompt","message":"x"'
+        PostToolUse        = '"tool_name":"Bash","tool_input":{"command":"ls"},"tool_response":{}'
+        PostToolUseFailure = '"tool_name":"Bash","error":"x","is_interrupt":false'
+        Stop               = '"stop_hook_active":false,"last_assistant_message":"Shall I go on?"'
+        Interrupt          = '"reason":"x"'
+        SessionEnd         = '"reason":"other"'
+    }
+    $states = @{
+        SessionStart = 'idle'; UserPromptSubmit = 'working'; Notification = 'waiting'; PostToolUse = 'working'
+        PostToolUseFailure = 'working'; Stop = 'waiting'; Interrupt = 'done'; SessionEnd = 'no file'
+    }
+    $stateFile = Join-Path $P.DataDir 'ai\session-claude-install-hook-check.json'
+    $configFile = Join-Path $P.ConfigDir 'config.json'
+    $configBefore = [IO.File]::ReadAllBytes($configFile)
+    $config = Read-SharedText $configFile | ConvertFrom-Json
+    $config | Add-Member -NotePropertyName 'ai_waiting' -NotePropertyValue $true -Force
+    [IO.File]::WriteAllText($configFile, ($config | ConvertTo-Json -Depth 5), (New-Object Text.UTF8Encoding($false)))
+    $inputs = [ordered]@{ 'not JSON' = 'this is not JSON'; 'an empty line' = '' }
+    foreach ($name in $events.Keys) {
+        $inputs[$name] = '{"session_id":"install-hook-check","cwd":"C:\\x","hook_event_name":"' + $name + '",' + $events[$name] + '}'
+    }
+    foreach ($name in $inputs.Keys) {
+        $output = $inputs[$name] | & $bash $hookScript.Replace('\', '/') 2>&1
+        $code = $LASTEXITCODE
+        Assert-That (($code -eq 0) -and -not "$output") "hook with ${name}: exit code $code (expected 0), output [$output] (expected none)"
+        if ($states.ContainsKey($name)) {
+            $state = 'no file'
+            if (Test-Path -LiteralPath $stateFile) { $state = "$(([IO.File]::ReadAllText($stateFile) | ConvertFrom-Json).state)" }
+            Assert-That ($state -eq $states[$name]) "hook with ${name}: state $state (expected $($states[$name]))"
+        }
+    }
+    [IO.File]::WriteAllBytes($configFile, $configBefore)
 }
 
 Invoke-Phase 'same version opened again' {

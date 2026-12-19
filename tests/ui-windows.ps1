@@ -14,7 +14,8 @@
 #     puts the phone back (reverse removed, stay awake restored) and ends within 10 s.
 #  5. Quit with a hung adb server (accepts, never answers) also ends within 10 s.
 #  6. The Claude Code hook under Git Bash, from a path with a space: the GUI-subsystem exe gets
-#     its standard input and bash waits for it (the state file exists when bash returns); the
+#     its standard input and bash waits for it (the state file exists when bash returns); a
+#     missing program or one that does not know the flag neither blocks nor prints; the
 #     status line bridge prints its line, and its wrapper hands the input on to the user's
 #     command, also when pulso.exe is missing.
 #
@@ -471,7 +472,9 @@ if (-not (Test-Path -LiteralPath $gitBash)) {
     [IO.File]::WriteAllText($configFile, ($config | ConvertTo-Json -Depth 4), $utf8)
     $program = (Join-Path $hookDir 'pulso.exe').Replace('\', '/')
     $script = Join-Path $OutDir 'hook-command.sh'
-    [IO.File]::WriteAllText($script, "`"$program`" --ai-hook`n", $utf8)
+    # The entry as Pulso writes it (hook_command in pulso-core/src/ai/claude.rs).
+    $guard = '>/dev/null 2>&1 || true'
+    [IO.File]::WriteAllText($script, "`"$program`" --ai-hook $guard`n", $utf8)
     $session = 'ui-windows-hook-check'
     $hookEvent = '{"session_id":"' + $session + '","hook_event_name":"Notification","notification_type":"permission_prompt","message":"x"}'
     $stateFile = Join-Path $dataDir "ai\session-claude-$session.json"
@@ -488,6 +491,26 @@ if (-not (Test-Path -LiteralPath $gitBash)) {
     if ($facts['hook_output']) { Add-Failure "the hook printed something: $($facts['hook_output'])" }
     if ($facts['hook_state'] -ne 'waiting') {
         Add-Failure 'the hook under Git Bash did not write the waiting state before bash returned'
+    }
+    # Nothing behind the entry may block Claude Code (exit code 2) or print: the program is gone,
+    # it is another version that does not know the flag, or it gets arguments it does not know.
+    # "alone" is the real hook without the ending of the entry, which would hide a failure.
+    $gone = "$($hookDir.Replace('\', '/'))/gone.exe"
+    $hookCases = @(
+        @{ Name = 'alone'; Command = "`"$program`" --ai-hook"; Exit = 0 },
+        @{ Name = 'missing'; Command = "`"$gone`" --ai-hook $guard"; Exit = 0 },
+        @{ Name = 'other_version'; Command = "`"$program`" --no-such-flag $guard"; Exit = 0 },
+        @{ Name = 'more_arguments'; Command = "`"$program`" --ai-hook --no-such-flag"; Exit = 0 },
+        @{ Name = 'unknown_flag'; Command = "`"$program`" --no-such-flag 2>/dev/null"; Exit = 64 }
+    )
+    foreach ($case in $hookCases) {
+        $caseScript = Join-Path $OutDir "hook-$($case.Name).sh"
+        [IO.File]::WriteAllText($caseScript, "$($case.Command)`n", $utf8)
+        $caseOutput = $hookEvent | & $gitBash $caseScript.Replace('\', '/') 2>&1
+        $caseExit = $LASTEXITCODE
+        $facts["hook_$($case.Name)_exit"] = $caseExit
+        if ($caseExit -ne $case.Exit) { Add-Failure "the hook case $($case.Name) exited with $caseExit (expected $($case.Exit))" }
+        if ("$caseOutput") { Add-Failure "the hook case $($case.Name) printed: $caseOutput" }
     }
     # The status line bridge: alone it prints Pulso's line; wrapping the user's command (here
     # `cat`) it hands the input on unchanged, also when pulso.exe is missing (`|| cat`).

@@ -225,6 +225,10 @@ Code 2.1.335 or later, and older versions show a warning such as `Unknown hook e
   Pulso keeps two copies in its data folder: the file as it was before Pulso's first change
   (`claude-settings.orig.json`, never overwritten) and before its latest change
   (`claude-settings.backup.json`).
+- **If Pulso is missing or older:** the entries end with `>/dev/null 2>&1 || true`, so they
+  never block or disturb Claude Code, also when `pulso.exe` is gone or is a version that does not know
+  them. `0.1.0-beta.3` and older neither know nor remove these entries: press **Turn off** before
+  you go back to one of them.
 - **How it is undone:** **Turn off** first stops the hook from recording anything (Claude Code
   sessions that are already running may keep calling it), removes the recorded sessions, then
   removes only Pulso's entries; lists that you had before, even empty ones, stay. Uninstalling
