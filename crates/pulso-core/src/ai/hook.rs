@@ -2,12 +2,12 @@
 //!
 //! Claude Code starts it once per event with the event's JSON on standard input. The hook
 //! reads only `hook_event_name`, `session_id`, `notification_type`, `source`, `is_interrupt`,
-//! whether `agent_id` is present and whether `last_assistant_message` ends with a question
-//! mark. The parser reads that last message whole into memory, the hook looks at its end, and
-//! the memory is freed when parsing ends: only the yes or no leaves the parser. Every other
-//! field (the prompt, tool input, the folder) is skipped by the parser without being buffered.
-//! Nothing of any field is stored except the session id. The hook then writes the session's
-//! state file, or removes it when the session ends:
+//! whether `agent_id` is present and whether the last paragraph of `last_assistant_message`
+//! asks a question. The parser reads that last message whole into memory, the hook looks at its
+//! last paragraph, and the memory is freed when parsing ends: only the yes or no leaves the
+//! parser. Every other field (the prompt, tool input, the folder) is skipped by the parser
+//! without being buffered. Nothing of any field is stored except the session id. The hook then
+//! writes the session's state file, or removes it when the session ends:
 //!
 //! | Event | State |
 //! |---|---|
@@ -15,7 +15,7 @@
 //! | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure` | `working` |
 //! | `Notification` `permission_prompt`, `idle_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input` | `waiting` |
 //! | `Notification` `elicitation_complete`, `elicitation_response` | `working` |
-//! | `Stop` when the last message ends with a question mark | `waiting` |
+//! | `Stop` when the last paragraph of the last message asks a question | `waiting` |
 //! | `Stop` otherwise, `Interrupt` (Esc), `PostToolUseFailure` with `is_interrupt` | `done` |
 //! | `SessionEnd` | file removed |
 //!
@@ -24,11 +24,12 @@
 //! agent's tool finishing does not answer the question the user was asked.
 //!
 //! Claude Code does not say when a turn ends with a question to the user: `Stop` looks the
-//! same as for a finished task. Pulso goes by one sign, a question mark at the end of the last
-//! message, so a question written without one, or followed by more text, shows as `done`, and
-//! a closing remark that happens to end with one shows as `waiting`. If Claude Code then goes
-//! on by itself (a background task finished), the session shows `waiting` until the main
-//! agent's next tool finishes.
+//! same as for a finished task. Pulso goes by one sign, a question mark at the end of a sentence
+//! in the last paragraph of the last message. So a question written without one, or followed by
+//! another paragraph, shows as `done`, and a paragraph that asks and answers its own question
+//! shows as `waiting`: a needless "waiting" costs a look, a missed one leaves the user waiting
+//! for an agent that waits for them. If Claude Code then goes on by itself (a background task
+//! finished), the session shows `waiting` until the main agent's next tool finishes.
 //!
 //! A last message the parser cannot read as text (an unpaired `\ud83d` escape, bytes that are
 //! not UTF-8) fails the whole parse: that `Stop` records nothing and the session keeps its
@@ -71,24 +72,43 @@ pub const WAITING_NOTIFICATIONS: [&str; 5] = [
 /// Notification types that mean "the user answered, the agent goes on".
 pub const ANSWERED_NOTIFICATIONS: [&str; 2] = ["elicitation_complete", "elicitation_response"];
 
-/// Marks that may follow the question mark at the end of a message: Markdown emphasis and
+/// Marks that may stand between a question mark and the space after it: Markdown emphasis and
 /// code, quotes and closing brackets (the last three are the CJK ones).
 const AFTER_QUESTION: [char; 13] = [
     '*', '_', '`', '"', '\'', ')', ']', '\u{201d}', '\u{2019}', '\u{bb}', '\u{300d}', '\u{300f}',
     '\u{ff09}',
 ];
 
-/// Question marks: the usual one, the full-width one and the Arabic one.
-const QUESTION_MARKS: [char; 3] = ['?', '\u{ff1f}', '\u{61f}'];
-
-/// True when `text` ends with a question mark, not counting white space and closing marks
-/// after it.
-pub fn ends_with_question(text: &str) -> bool {
-    let closing = |c: char| c.is_whitespace() || AFTER_QUESTION.contains(&c);
-    text.trim_end_matches(closing).ends_with(QUESTION_MARKS)
+/// The text after the last blank line, not counting blank lines at the end.
+fn last_paragraph(text: &str) -> &str {
+    let text = text.trim_end();
+    let mut start = text.len();
+    for line in text.split_inclusive('\n').rev() {
+        if line.trim().is_empty() {
+            break;
+        }
+        start -= line.len();
+    }
+    &text[start..]
 }
 
-/// Whether the last message of a turn ends with a question. The message is looked at while
+/// True when a sentence in the last paragraph of `text` ends with a question mark: the usual or
+/// the Arabic one before white space or the end (so the `?` of a web address does not count), or
+/// the full-width one anywhere, because no space follows it in Chinese and Japanese.
+pub fn last_paragraph_asks(text: &str) -> bool {
+    let paragraph = last_paragraph(text);
+    paragraph.char_indices().any(|(at, mark)| match mark {
+        '\u{ff1f}' => true,
+        '?' | '\u{61f}' => paragraph[at + mark.len_utf8()..]
+            .trim_start_matches(AFTER_QUESTION)
+            .chars()
+            .next()
+            .is_none_or(char::is_whitespace),
+        _ => false,
+    })
+}
+
+/// Whether the last message of a turn asks the user something. The message is looked at while
 /// parsing and dropped: only this yes or no leaves the parser. A value that is not a text is
 /// no question, and does not fail the parse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -105,7 +125,7 @@ impl<'de> Deserialize<'de> for Asks {
             }
 
             fn visit_str<E>(self, text: &str) -> Result<Asks, E> {
-                Ok(Asks(ends_with_question(text)))
+                Ok(Asks(last_paragraph_asks(text)))
             }
 
             fn visit_bool<E>(self, _: bool) -> Result<Asks, E> {
@@ -368,6 +388,14 @@ mod tests {
             "Run `cargo test` first?)",
             "Quer que eu continue? \u{201d}",
             "\u{4f60}\u{597d}\u{5417}\u{ff1f}",
+            // More text after the question, in the same paragraph.
+            "Which map do you like most, and why? Answer in one full sentence.",
+            "**Can I merge it?** It is the only open pull request.",
+            "All checks pass.\r\n\r\nShall I go on?\r\n1. Merge\r\n2. Build\r\n",
+            "\u{4f60}\u{597d}\u{5417}\u{ff1f}\u{8bf7}\u{56de}\u{7b54}\u{3002}",
+            "\u{647}\u{644} \u{623}\u{643}\u{645}\u{644}\u{61f} \u{646}\u{639}\u{645}",
+            // Asked and answered in one paragraph: a needless "waiting", accepted.
+            "Why did it fail? The path was wrong, and it is fixed now.",
         ];
         for message in asked {
             assert_eq!(stop(message), Effect::Enter(AiState::Waiting), "{message}");
@@ -375,7 +403,10 @@ mod tests {
         let told = [
             "",
             "Done.",
-            "Why did it fail? The path was wrong, and it is fixed now.",
+            "Why did it fail?\n\nThe path was wrong, and it is fixed now.",
+            "Why did it fail?\n \t\nThe path was wrong, and it is fixed now.\n\n",
+            "Why did it fail?\r\n\r\nThe path was wrong, and it is fixed now.\r\n",
+            " \r\n\t\n",
             "See https://example.com/?page=2 for the details.",
             "?!",
         ];
