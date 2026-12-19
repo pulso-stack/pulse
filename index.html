@@ -169,6 +169,15 @@
   .hot { color: var(--alert); }
   .disconnected .card:not(#top) { opacity: .35; }
 
+  /* The button that turns the page. It shows for a few seconds after a tap. */
+  #turn {
+    position: fixed; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+    width: 52px; height: 52px; padding: 13px; border: 1px solid var(--muted); border-radius: 50%;
+    background: var(--bg); color: var(--text); opacity: 0; pointer-events: none; transition: opacity .3s;
+  }
+  #turn.show, #turn:focus-visible { opacity: .9; pointer-events: auto; }
+  #turn svg { display: block; width: 100%; height: 100%; }
+
   /* Shown instead of the cards when there is none to show */
   #empty { align-self: center; text-align: center; font-size: 16px; color: var(--muted); }
 </style>
@@ -227,6 +236,10 @@
 
   <p id="empty" hidden></p>
 </div>
+
+<button id="turn" type="button" aria-label="Turn the page" hidden>
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.4-5.7L20 8.6"/><path d="M20 3.6v5h-5"/></svg>
+</button>
 
 <script>
 'use strict';
@@ -582,11 +595,42 @@ async function keepScreenOn() {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && !wakeLock) keepScreenOn();
 });
-document.addEventListener('click', () => {
+async function fullScreen() {
   const el = document.documentElement;
-  if (!document.fullscreenElement && el.requestFullscreen) {
-    el.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+  if (!document.fullscreenElement && el.requestFullscreen) await el.requestFullscreen({ navigationUI: 'hide' });
+}
+
+// The button in the corner turns the page without the motion sensor of the phone, and changes no
+// setting of the phone. Browsers allow this only in full screen and undo it when full screen ends,
+// so the next tap on the page, which brings full screen back, turns it again.
+const TURN_BUTTON_MS = 5000;
+const turnButton = $('turn');
+const screenDirection = screen.orientation;
+let turnedTo = null;   // 'landscape' or 'portrait' once the button was used
+let turnTimer = 0;
+async function turnTo(direction) {
+  try {
+    await fullScreen();
+    await screenDirection.lock(direction);
+    turnedTo = direction;
+  } catch (e) {
+    if (e.name === 'NotSupportedError') { turnButton.hidden = true; turnedTo = null; }
   }
+}
+function showTurnButton() {
+  turnButton.classList.add('show');
+  clearTimeout(turnTimer);
+  turnTimer = setTimeout(() => turnButton.classList.remove('show'), TURN_BUTTON_MS);
+}
+turnButton.hidden = !(navigator.maxTouchPoints > 0 && screenDirection && screenDirection.lock && document.documentElement.requestFullscreen);
+document.addEventListener('fullscreenchange', showTurnButton);
+showTurnButton();
+
+document.addEventListener('click', event => {
+  if (turnButton.contains(event.target)) turnTo(screenDirection.type.startsWith('landscape') ? 'portrait' : 'landscape');
+  else if (turnedTo && !document.fullscreenElement) turnTo(turnedTo);
+  else fullScreen().catch(() => {});
+  showTurnButton();
   $('hint').style.display = 'none';
   if (!wakeLock) keepScreenOn();
 });
