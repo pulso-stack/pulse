@@ -121,10 +121,13 @@ install dialog says what will be done before it does it:
   tools in `%LOCALAPPDATA%\Pulso\`; the window's WebView2 profile is in
   `%LOCALAPPDATA%\io.github.pulso-stack.pulso\`.
 
-While it runs, Pulso changes up to three things on the connected phone and puts them back when it
-quits: a USB port forwarding for the dashboard (`adb reverse`), if "Keep the phone screen on while
-plugged in" is on, the phone's stay-awake setting, and, if "Keep the phone in landscape" is on
-(off by default), the phone's two rotation settings. It also opens one browser tab on the phone.
+While it runs, Pulso changes these things on the connected phone and puts them back when it quits:
+
+- a USB port forwarding for the dashboard (`adb reverse`);
+- the phone's stay-awake setting, if "Keep the phone screen on while plugged in" is on;
+- the phone's two rotation settings, if "Keep the phone in landscape" is on (off by default).
+
+It also opens one browser tab on the phone, which is not undone.
 The README lists the details under
 [What Pulso changes on your phone](README.md#what-pulso-changes-on-your-phone-and-how-it-is-undone).
 

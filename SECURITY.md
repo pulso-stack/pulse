@@ -137,7 +137,8 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   off or lock by itself.
 - With "Keep the phone in landscape" enabled, the whole phone is held in landscape with
   auto-rotate off, not only the dashboard, until Pulso quits or the option is turned off. If the
-  phone is unplugged first, it stays that way until it is plugged into this PC again.
+  phone is unplugged first, it stays that way until Pulso sees it again on this PC and puts it
+  back, or until the user turns auto-rotate on by hand.
 
 ## Claims and the tests that check them
 

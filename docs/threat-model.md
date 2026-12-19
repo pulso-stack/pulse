@@ -98,7 +98,8 @@ implemented yet. The claims and the tests that check them are listed in
   on USB.
 - With "Keep the phone in landscape" enabled (off by default), the whole phone is held in
   landscape with auto-rotate off until Pulso quits or the option is turned off; a phone unplugged
-  before that stays so until it is plugged into this PC again.
+  before that stays so until Pulso sees it again on this PC and puts it back, or until the user
+  turns auto-rotate on by hand.
 - With the AI coding tools card on, its data is part of `/api/stats`: the other accounts on the PC
   and apps on the phone can also read, for up to 6 sessions, the tool, the first 8 characters of
   the session id, the state (working, waiting, done, ready) and for how long; and for each tool

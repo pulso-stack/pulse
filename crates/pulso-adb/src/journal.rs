@@ -44,7 +44,8 @@ pub struct JournalEntry {
     pub written_stayon: Option<u8>,
     /// `accelerometer_rotation` (auto-rotate) before Pulso changed it; `None` when it was not
     /// changed. The four rotation fields are left out of the file while they are `None`, so
-    /// a journal without them reads the same as one written before they existed.
+    /// a journal without them reads the same as one written before they existed. A Pulso
+    /// from before these fields ignores a journal that holds one of them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub original_auto_rotation: Option<u8>,
     /// The value found on the phone after Pulso's change.

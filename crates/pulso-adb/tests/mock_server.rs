@@ -1436,9 +1436,11 @@ fn a_value_left_by_an_earlier_session_is_put_back_when_the_option_is_off() {
 
 #[test]
 fn landscape_is_applied_journaled_and_restored() {
-    let auto_changed = [("1", "0"), ("1", "3"), ("1", "1")];
-    let auto_kept = [("0", "0"), ("0", "2"), ("0", "3")];
+    let auto_changed = [("1", "0"), ("1", "2"), ("1", "1"), ("1", "3")];
+    let auto_kept = [("0", "0"), ("0", "2")];
     for (auto, user) in auto_changed.into_iter().chain(auto_kept) {
+        // A screen already in the other landscape is held there, not turned around.
+        let held_at = if user == "3" { "3" } else { "1" };
         let case = format!("{auto}/{user}");
         let adb = MockAdb::start();
         let dir = TempDir::new("landscape");
@@ -1451,7 +1453,7 @@ fn landscape_is_applied_journaled_and_restored() {
         assert_eq!(phone.state(), PhoneState::Configured, "{case}");
         assert_eq!(phone.landscape(), Landscape::Applied, "{case}");
         assert_eq!(phone.stay_awake(), StayAwake::NotRequested, "{case}");
-        assert_eq!(adb.rotation(), landscape(), "{case}");
+        assert_eq!(adb.rotation(), rotation("0", held_at), "{case}");
 
         // The file on disk says exactly what was changed: only a value that differed.
         let stored = dir.journal(1000);
@@ -1459,7 +1461,7 @@ fn landscape_is_applied_journaled_and_restored() {
         let auto_change = (auto != "0").then_some((1, 0));
         assert_eq!(entry.rotation(RotationSetting::Auto), auto_change, "{case}");
         let user_before: u8 = user.parse().expect("a digit");
-        let user_change = (user != "1").then_some((user_before, 1));
+        let user_change = (user != held_at).then_some((user_before, 1));
         assert_eq!(entry.rotation(RotationSetting::User), user_change, "{case}");
         assert_eq!(entry.written_stayon, None, "{case}");
 
@@ -1495,36 +1497,91 @@ fn the_exact_rotation_commands_are_sent() {
     assert_eq!(adb.world().commands(), applied);
 
     phone.restore(&mut client, &mut journal);
+    // Auto-rotate goes back first: a restore cut in the middle leaves the phone turning by
+    // itself, never held upright with auto-rotate off.
     let restored = [
-        "settings get system user_rotation",
-        "settings put system user_rotation 0",
-        "settings get system user_rotation",
         "settings get system accelerometer_rotation",
         "settings put system accelerometer_rotation 1",
         "settings get system accelerometer_rotation",
+        "settings get system user_rotation",
+        "settings put system user_rotation 0",
+        "settings get system user_rotation",
     ];
     assert_eq!(adb.world().commands()[applied.len()..], restored);
 }
 
 #[test]
 fn a_phone_already_held_in_landscape_is_never_touched() {
+    // Either landscape: one quarter turn, or the other side (three quarter turns).
+    for user in ["1", "3"] {
+        let adb = MockAdb::start();
+        let dir = TempDir::new("landscape-already");
+        let mut journal = dir.journal(1000);
+        let mut client = adb.client();
+        adb.set_rotation("0", user);
+
+        let mut phone = ready_phone(landscape_options());
+        configure(&mut phone, &mut client, &mut journal, 1000);
+        assert_eq!(phone.landscape(), Landscape::AlreadyOn, "{user}");
+        let entry = journal.get(SERIAL).expect("journaled");
+        assert!(!entry.has_rotation(), "{user}");
+        assert!(entry.reverse_created, "{user}");
+
+        let outcome = phone.restore(&mut client, &mut journal);
+        assert_eq!(outcome, RestoreOutcome::Restored, "{user}");
+        assert_eq!(adb.rotation(), rotation("0", user), "{user}");
+        assert_eq!(adb.count_commands("settings put"), 0, "{user}");
+    }
+}
+
+#[test]
+fn a_user_who_turns_the_phone_to_the_other_landscape_keeps_it() {
     let adb = MockAdb::start();
-    let dir = TempDir::new("landscape-already");
+    let dir = TempDir::new("landscape-other-side");
     let mut journal = dir.journal(1000);
     let mut client = adb.client();
-    adb.set_rotation("0", "1");
-
     let mut phone = ready_phone(landscape_options());
     configure(&mut phone, &mut client, &mut journal, 1000);
-    assert_eq!(phone.landscape(), Landscape::AlreadyOn);
-    let entry = journal.get(SERIAL).expect("journaled");
-    assert!(!entry.has_rotation());
-    assert!(entry.reverse_created);
-
-    let outcome = phone.restore(&mut client, &mut journal);
-    assert_eq!(outcome, RestoreOutcome::Restored);
     assert_eq!(adb.rotation(), landscape());
-    assert_eq!(adb.count_commands("settings put"), 0);
+
+    // While the option is on, the user picks the other side: Pulso does not turn it back,
+    // and that value is theirs from now on.
+    adb.set_rotation("0", "3");
+    configure(&mut phone, &mut client, &mut journal, 1030);
+    assert_eq!(phone.landscape(), Landscape::Applied);
+    assert_eq!(adb.rotation(), rotation("0", "3"));
+    let entry = journal.get(SERIAL).expect("journaled");
+    assert_eq!(entry.rotation(RotationSetting::User), None);
+    assert_eq!(entry.rotation(RotationSetting::Auto), Some((1, 0)));
+    assert_eq!(adb.count_commands("settings put system user_rotation"), 1);
+
+    phone.restore(&mut client, &mut journal);
+    assert_eq!(adb.rotation(), rotation("1", "3"));
+}
+
+#[test]
+fn a_restore_cut_in_the_middle_leaves_auto_rotate_on() {
+    let adb = MockAdb::start();
+    let dir = TempDir::new("landscape-half-restore");
+    let mut journal = dir.journal(1000);
+    let mut client = adb.client();
+    let mut phone = ready_phone(landscape_options());
+    configure(&mut phone, &mut client, &mut journal, 1000);
+
+    // The phone takes auto-rotate back and refuses the other value.
+    adb.world().ignore_only = Some(USER_ROTATION);
+    let outcome = phone.restore(&mut client, &mut journal);
+    assert_eq!(outcome, RestoreOutcome::RotationStuck);
+    assert_eq!(adb.rotation(), rotation("1", "1"));
+    let entry = journal.get(SERIAL).expect("still journaled");
+    assert_eq!(entry.rotation(RotationSetting::Auto), None);
+    assert_eq!(entry.rotation(RotationSetting::User), Some((0, 1)));
+
+    adb.world().ignore_only = None;
+    let outcome = restore_entry(&mut client, &mut journal, SERIAL);
+    assert_eq!(outcome, RestoreOutcome::Restored);
+    assert_eq!(adb.rotation(), rotation("1", "0"));
+    assert!(journal.is_empty());
 }
 
 #[test]

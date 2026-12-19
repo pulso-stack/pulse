@@ -27,9 +27,22 @@ use crate::journal::{Journal, JournalEntry};
 pub const USB_BIT: u8 = 2;
 
 /// What "keep the phone in landscape" writes, in this order: the place the screen is held at
-/// (one quarter turn), then auto-rotate off. In this order the screen turns once.
+/// (one quarter turn), then auto-rotate off. In this order the screen turns once. The undo
+/// goes the other way round.
 pub const LANDSCAPE: [(RotationSetting, u8); 2] =
     [(RotationSetting::User, 1), (RotationSetting::Auto, 0)];
+
+/// `user_rotation` of the landscape on the other side (three quarter turns).
+const OTHER_LANDSCAPE: u8 = 3;
+
+/// The value "keep the phone in landscape" wants in a setting that holds `current`. A screen
+/// that is already held in the other landscape is not turned around.
+fn landscape_target(setting: RotationSetting, current: u8, usual: u8) -> u8 {
+    match setting {
+        RotationSetting::User if current == OTHER_LANDSCAPE => OTHER_LANDSCAPE,
+        RotationSetting::User | RotationSetting::Auto => usual,
+    }
+}
 
 /// How old a journal entry may get before `configure` writes a new date into it. Entries
 /// expire 30 days after their date; a phone in regular use must never reach that.
@@ -46,7 +59,7 @@ pub enum PhoneState {
     Offline,
     /// Ready for commands; nothing applied yet.
     Ready,
-    /// The reverse rule exists and stay awake was handled.
+    /// The reverse rule exists; stay awake and landscape were handled.
     Configured,
     /// `am start` opened the dashboard.
     Showing,
@@ -289,15 +302,16 @@ fn undo_rotation(
     Ok(read_rotation(backend, serial, setting)? == Some(original))
 }
 
-/// Puts the journaled rotation values back, in the order they were written. A result is
-/// kept in `outcome` only while nothing went wrong before it.
+/// Puts the journaled rotation values back, auto-rotate first: if the second value cannot
+/// be put back, the phone still turns by itself, and the screen turns at most once. A result
+/// is kept in `outcome` only while nothing went wrong before it.
 fn undo_rotations(
     backend: &mut dyn AdbBackend,
     serial: &str,
     entry: &mut JournalEntry,
     outcome: &mut RestoreOutcome,
 ) {
-    for (setting, _) in LANDSCAPE {
+    for (setting, _) in LANDSCAPE.into_iter().rev() {
         let failed = match undo_rotation(backend, serial, entry, setting) {
             Ok(true) => {
                 entry.set_rotation(setting, None);
@@ -712,7 +726,8 @@ impl Phone {
             *slot = current;
         }
         let mut result = Landscape::AlreadyOn;
-        for (current, (setting, target)) in found.into_iter().zip(LANDSCAPE) {
+        for (current, (setting, usual)) in found.into_iter().zip(LANDSCAPE) {
+            let target = landscape_target(setting, current, usual);
             let change = (setting, current, target);
             match self.apply_rotation(backend, journal, now, change)? {
                 RotationStep::Kept => {}
@@ -934,6 +949,18 @@ mod tests {
         for (setting, target) in LANDSCAPE {
             assert!(commands::put_rotation(setting, target).is_some());
         }
+    }
+
+    #[test]
+    fn the_other_landscape_is_kept() {
+        let user = RotationSetting::User;
+        assert_eq!(landscape_target(user, 0, 1), 1);
+        assert_eq!(landscape_target(user, 1, 1), 1);
+        assert_eq!(landscape_target(user, 2, 1), 1);
+        assert_eq!(landscape_target(user, 3, 1), 3);
+        let auto = RotationSetting::Auto;
+        assert_eq!(landscape_target(auto, 0, 0), 0);
+        assert_eq!(landscape_target(auto, 1, 0), 0);
     }
 
     #[test]

@@ -102,7 +102,11 @@ To turn "Stay awake" off by hand (for example after the older script version): o
 To undo the landscape lock by hand: turn auto-rotate on in the phone's quick settings; the phone
 then turns with its sensor again. Over adb, `adb shell settings put system user_rotation 0` turns
 the screen upright and `adb shell settings put system accelerometer_rotation 1` turns auto-rotate
-on. While the option is on, the whole phone stays in landscape, not only the dashboard.
+on. While the option is on, the whole phone stays in landscape, not only the dashboard. A phone
+that is unplugged while the option is on stays in landscape until Pulso puts it back or you turn
+auto-rotate on yourself. A phone you already hold in the other landscape (auto-rotate off) is
+left on that side. With **Leave the phone as it is when Pulso quits** on, the rotation is left
+as it is too.
 
 ## Updates
 
