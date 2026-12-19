@@ -17,7 +17,7 @@ name: App
 
 on:
   push:
-    branches: [main, 'rust/**']
+    branches: [main]
     paths:
       - 'crates/pulso-app/**'
       - 'crates/pulso-core/**'
@@ -29,13 +29,24 @@ on:
       - 'tests/ui-windows.ps1'
       - 'tests/ci/build-windows.ps1'
       - 'Cargo.lock'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'mise.toml'
+      - 'mise.lock'
+      - 'index.html'   # compiled into the program
       - '.github/workflows/app.yml'
+      - 'tests/ci/changed.sh'
+      - 'tests/ci/result.sh'
+  # Always starts on a pull request: the last job is a required check. The job `gate` compares the
+  # pull request with the `paths:` list above (tests/ci/changed.sh).
+  pull_request:
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: app-${{ github.ref }}
+  group: app-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -48,8 +59,26 @@ env:
   MISE_AUTO_INSTALL: "false"   # each job installs exactly the tools it names, nothing implicitly
 
 jobs:
+  gate:
+    name: Anything to test?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2   # the merge commit of the pull request and its parents
+      - id: changed
+        run: bash tests/ci/changed.sh .github/workflows/app.yml
+
   build-windows:
     name: Build and PE inventory (Windows)
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -105,3 +134,22 @@ jobs:
           path: ${{ runner.temp }}/ui-windows/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Required by the rules of main.
+  result:
+    name: App result
+    needs: [gate, build-windows, ui-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job passed, or there was nothing to test
+        env:
+          RUN: ${{ needs.gate.outputs.run }}
+          RESULTS: ${{ needs.gate.result }} ${{ needs.build-windows.result }} ${{ needs.ui-windows.result }}
+        run: bash tests/ci/result.sh

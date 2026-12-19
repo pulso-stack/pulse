@@ -160,10 +160,10 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
 
 ## Claims and the tests that check them
 
-Tests run in GitHub Actions on every push to `main` and to `rust/**` branches (`Rust core`, `adb`,
-`App`, `Rust metrics (Windows)` workflows; `Install` when the installer lands); `adb`, `App` and
-`Rust metrics (Windows)` run when a push touches their files. `Rust core` also runs on pull
-requests. Test names are Rust test functions unless noted.
+Tests run in GitHub Actions on every pull request, on the branch merged into `main`, and again on
+`main` after the merge. `Rust core` always runs everything. `App`, `Install`, `adb` and `Rust metrics
+(Windows)` start on every pull request too, and test when it changes a file of their area
+(`tests/ci/changed.sh`). Test names are Rust test functions unless noted.
 
 | Claim | Code | Tests | Status |
 |---|---|---|---|
