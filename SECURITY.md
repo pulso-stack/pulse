@@ -96,9 +96,9 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   Claude Code's `http` hook type, so the server stays read-only with no endpoint that accepts
   data. The hook keeps only the event name, the session id (1 to 128 letters, digits, `-`, `_`,
   so it can never name another path), the notification type, whether a subagent sent the event
-  and, at the end of a turn, whether the last answer ends with a question mark (the answer is
-  in memory only while the input is parsed, and only the yes or no is used, to choose between
-  "waiting" and "done"); the other big fields are skipped while parsing, never buffered. It
+  and, at the end of a turn, whether the last paragraph of the last answer asks a question (the
+  answer is in memory only while the input is parsed, and only the yes or no is used, to choose
+  between "waiting" and "done"); the other big fields are skipped while parsing, never buffered. It
   writes `{tool, session, state, since}` atomically to the AI folder, prints nothing, ends with
   exit code 0 (errors are ignored, and a panic is silent and stops inside the program; only a
   crash that cannot be caught, such as a stack overflow, ends it with an error) and records

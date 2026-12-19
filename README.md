@@ -212,9 +212,9 @@ Code 2.1.335 or later, and older versions show a warning such as `Unknown hook e
   environment variables, not only in a terminal profile, or Pulso does not see it.
 - **What is kept:** for each session, one small file in `%LOCALAPPDATA%\Pulso\ai` with the state
   and when it began. The hook reads only the event name, the session id, the notification type,
-  whether the event comes from a subagent and, when a turn ends, whether Claude's last answer
-  ends with a question mark. It looks at that answer in memory and uses only the yes or no to
-  choose the state.
+  whether the event comes from a subagent and, when a turn ends, whether the last paragraph of
+  Claude's last answer asks a question. It looks at that answer in memory and uses only the yes
+  or no to choose the state.
   Your prompts, Claude's answers, tool input and folder names are never stored or shown. The
   page shows the first 8 characters of the session id to tell sessions apart.
 - **How your settings file is changed:** your own entries, every other setting and the order of
@@ -234,12 +234,13 @@ Code 2.1.335 or later, and older versions show a warning such as `Unknown hook e
 - **Limits:** Claude Code reports a permission prompt after it has waited about 6 seconds, and
   the session shows "working" again once the allowed tool has finished (a subagent's tool does
   not count). Claude Code does not say when a turn ends with a question to you, so Pulso goes
-  by the question mark: a turn whose last answer ends with one shows "waiting for you", any
-  other shows "done". A question written without a question mark, or followed by more text,
-  shows "done". If Claude Code goes on by itself after such a question (a background task
-  finished), the session shows "waiting for you" until the main agent's next tool finishes. A
-  session that ends without Claude Code saying so (a closed terminal) leaves the card after a
-  few hours.
+  by the question mark: a turn whose last answer asks a question in its last paragraph shows
+  "waiting for you", any other shows "done". A question written without a question mark, or
+  followed by another paragraph, shows "done". A last paragraph that asks and answers its own
+  question, or has code with a question mark before a space, shows "waiting for you". If Claude
+  Code goes on by itself after such a question (a background task finished), the session shows
+  "waiting for you" until the main agent's next tool finishes. A session that ends without Claude
+  Code saying so (a closed terminal) leaves the card after a few hours.
 
 ### Usage limits of Claude Code and Codex
 
