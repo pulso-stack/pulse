@@ -206,6 +206,40 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "App: every phase of tests/ui-windows.ps1 runs in exactly one part, and every part runs"
+
+# The parts are named in three places that must agree: the values of -Part, the phase table of
+# the script and the matrix of the ui-windows job. `all` is every phase, for the release.
+ui_test=tests/ui-windows.ps1
+app_wf=.github/workflows/app.yml
+if [ -f "$ui_test" ] && [ -f "$app_wf" ]; then
+  ui_text="$(tr -d '\r' < "$ui_test")"
+  ui_values="$(sed -n "s/^[[:space:]]*\[ValidateSet(\(.*\))\]\[string\]\$Part = 'all',\{0,1\}\$/\1/p" <<< "$ui_text" \
+    | tr ',' '\n' | tr -d "' " | grep -v -x all | sort)"
+  # "<phase>=<part>", one line per entry of the table
+  ui_table="$(sed -n "/^\$phaseParts = /,/^}/s/^[[:space:]]*'\([^']*\)'[[:space:]]*=[[:space:]]*'\([^']*\)'\$/\1=\2/p" <<< "$ui_text")"
+  ui_parts="$(sed 's/.*=//' <<< "$ui_table" | sort -u)"
+  ui_blocks="$(sed -n "s/^if (Enter-Phase '\([^']*\)') {\$/\1/p" <<< "$ui_text" | sort)"
+  # Sorted but not made unique: a part or a phase that is there twice is a difference too.
+  ui_matrix="$(sed -n '/^  ui-windows:/,/^  [a-z]/s/^[[:space:]]*- part:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$app_wf" | sort)"
+  [ -n "$ui_table" ] || fail "$ui_test" 1 "the phase table \$phaseParts was not found"
+  if [ "$ui_values" != "$ui_parts" ]; then
+    fail "$ui_test" 1 "the values of -Part (${ui_values//$'\n'/, }) differ from the parts of \$phaseParts (${ui_parts//$'\n'/, })"
+  fi
+  if [ "$(sed 's/=.*//' <<< "$ui_table" | sort)" != "$ui_blocks" ]; then
+    fail "$ui_test" 1 "every phase of \$phaseParts needs exactly one 'if (Enter-Phase ...)' block, and every block a phase"
+  fi
+  if [ "$ui_matrix" != "$ui_parts" ]; then
+    fail "$app_wf" 1 "the ui-windows job runs the parts (${ui_matrix//$'\n'/, }); the script has (${ui_parts//$'\n'/, })"
+  fi
+  if ! grep -q -E 'ui-windows\.ps1 .*-Part "\$env:PART"' "$app_wf"; then
+    fail "$app_wf" 1 "the ui-windows job must pass its part to the script"
+  fi
+else
+  fail "$ui_test" 1 "missing (or $app_wf)"
+fi
+
+# ---------------------------------------------------------------------------
 section "Text files: no control characters"
 
 # A backslash sequence expanded by a tool on the way into a file (`\b` in `Git\bin\bash.exe`
@@ -226,6 +260,30 @@ case $? in
   1) ;; # no match
   *) fail tests/ci/policy.sh 1 "the control character check could not run: ${ctl_hits%%$'\n'*}" ;;
 esac
+
+# ---------------------------------------------------------------------------
+section "Area workflows: their required result cannot be skipped by accident"
+
+for name in app install adb rust-metrics-win; do
+  wf=".github/workflows/$name.yml"
+  grep -qF "bash tests/ci/changed.sh $wf" "$wf" || fail "$wf" 1 "the job gate must run tests/ci/changed.sh with this file"
+  # The job `result` must always run (a skipped required check counts as passed), wait for every
+  # other job, and hand over the result of each one, `gate` first.
+  text="$(tr -d '\r' < "$wf")"
+  block="$(sed -n '/^  result:$/,/^  [a-z]/p' <<< "$text")"
+  needs="$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' <<< "$block" | tr -d ' ')"
+  wanted=""
+  for job in ${needs//,/ }; do wanted="$wanted \${{ needs.$job.result }}"; done
+  others="$(sed -n '/^jobs:$/,$p' <<< "$text" | sed -n 's/^  \([a-z][a-z-]*\):$/\1/p' | grep -v -x -e result -e adb-pin | tr '\n' ',')"
+  grep -qx '    if: always()' <<< "$block" || fail "$wf" 1 "the job result needs 'if: always()'"
+  grep -qF 'bash tests/ci/result.sh' <<< "$block" || fail "$wf" 1 "the job result must run tests/ci/result.sh"
+  grep -qxF "          RESULTS:$wanted" <<< "$block" || fail "$wf" 1 "RESULTS must hold the result of every job in needs, in that order"
+  [ "$others" = "$needs," ] || fail "$wf" 1 "the job result must wait for every job, gate first: ${others%,}"
+  # `pull_request:` with nothing on its line and nothing indented below it.
+  tr -d '\r' < "$wf" | awk '/^  pull_request:[[:space:]]*(#.*)?$/ { found = 1; getline; if (/^    /) found = 0 } END { exit !found }' ||
+    fail "$wf" 1 "pull_request must have no filter: the result is a required check"
+done
+bash tests/ci/changed-test.sh || fail tests/ci/changed.sh 1 "tests/ci/changed-test.sh failed"
 
 # ---------------------------------------------------------------------------
 echo

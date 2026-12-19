@@ -17,7 +17,7 @@ name: App
 
 on:
   push:
-    branches: [main, 'rust/**']
+    branches: [main]
     paths:
       - 'crates/pulso-app/**'
       - 'crates/pulso-core/**'
@@ -29,13 +29,24 @@ on:
       - 'tests/ui-windows.ps1'
       - 'tests/ci/build-windows.ps1'
       - 'Cargo.lock'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'mise.toml'
+      - 'mise.lock'
+      - 'index.html'   # compiled into the program
       - '.github/workflows/app.yml'
+      - 'tests/ci/changed.sh'
+      - 'tests/ci/result.sh'
+  # Always starts on a pull request: the last job is a required check. The job `gate` compares the
+  # pull request with the `paths:` list above (tests/ci/changed.sh).
+  pull_request:
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: app-${{ github.ref }}
+  group: app-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -48,8 +59,26 @@ env:
   MISE_AUTO_INSTALL: "false"   # each job installs exactly the tools it names, nothing implicitly
 
 jobs:
+  gate:
+    name: Anything to test?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2   # the merge commit of the pull request and its parents
+      - id: changed
+        run: bash tests/ci/changed.sh .github/workflows/app.yml
+
   build-windows:
     name: Build and PE inventory (Windows)
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -81,10 +110,20 @@ jobs:
           retention-days: 7
 
   ui-windows:
-    name: Window and tray (Windows)
+    name: Window and tray, ${{ matrix.title }} (Windows)
     needs: build-windows
     runs-on: windows-latest
     timeout-minutes: 45
+    # The two parts of tests/ui-windows.ps1 side by side; tests/ci/policy.sh checks that every
+    # part of the script is in this list.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: states
+            title: every state
+          - part: lifecycle
+            title: lifecycle, quit and Claude Code hook
     permissions:
       contents: read
     steps:
@@ -95,13 +134,34 @@ jobs:
         with:
           name: pulso-windows-unsigned
           path: ${{ runner.temp }}/app-build
-      - name: Self-test of every state, lifecycle with a fake adb server
+      - name: Drive the window and the tray
         shell: pwsh
-        run: ./tests/ui-windows.ps1 -Exe "$env:RUNNER_TEMP/app-build/pulso.exe" -OutDir "$env:RUNNER_TEMP/ui-windows"
+        env:
+          PART: ${{ matrix.part }}
+        run: ./tests/ui-windows.ps1 -Exe "$env:RUNNER_TEMP/app-build/pulso.exe" -Part "$env:PART" -OutDir "$env:RUNNER_TEMP/ui-windows"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ui-windows
+          name: ui-windows-${{ matrix.part }}
           path: ${{ runner.temp }}/ui-windows/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Required by the rules of main.
+  result:
+    name: App result
+    needs: [gate, build-windows, ui-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job passed, or there was nothing to test
+        env:
+          RUN: ${{ needs.gate.outputs.run }}
+          RESULTS: ${{ needs.gate.result }} ${{ needs.build-windows.result }} ${{ needs.ui-windows.result }}
+        run: bash tests/ci/result.sh

@@ -27,19 +27,38 @@ name: Install
 
 on:
   push:
-    branches: [main, 'rust/**']
+    branches: [main]
     paths:
       - 'crates/pulso-install/**'
       - 'crates/pulso-app/**'
+      - 'crates/pulso-core/**'
+      - 'crates/pulso-adb/**'
+      - 'crates/pulso-metrics/**'
+      - 'assets/brand/**'
+      - 'tools/platform-tools.json'
+      - 'Cargo.lock'
+      - '.cargo/**'
+      - 'Cargo.toml'
+      - 'rust-toolchain.toml'
+      - 'mise.toml'
+      - 'mise.lock'
+      - 'index.html'   # compiled into the program
       - 'tests/install-windows.ps1'
+      - 'tests/smoke.ps1'
+      - 'tests/ci/build-windows.ps1'
       - 'tests/canary/**'
       - '.github/workflows/install.yml'
+      - 'tests/ci/changed.sh'
+      - 'tests/ci/result.sh'
+  # Always starts on a pull request: the last job is a required check. The job `gate` compares the
+  # pull request with the `paths:` list above (tests/ci/changed.sh).
+  pull_request:
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: install-${{ github.ref }}
+  group: install-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -52,8 +71,26 @@ env:
   MISE_AUTO_INSTALL: "false"   # each job installs exactly the tools it names, nothing implicitly
 
 jobs:
+  gate:
+    name: Anything to test?
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      run: ${{ steps.changed.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2   # the merge commit of the pull request and its parents
+      - id: changed
+        run: bash tests/ci/changed.sh .github/workflows/install.yml
+
   install-windows:
     name: Install, upgrade, uninstall (Windows)
+    needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 90
     permissions:
@@ -93,3 +130,22 @@ jobs:
           path: ${{ runner.temp }}/install-windows/
           if-no-files-found: ignore
           retention-days: 14
+
+  # Required by the rules of main.
+  result:
+    name: Install result
+    needs: [gate, install-windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job passed, or there was nothing to test
+        env:
+          RUN: ${{ needs.gate.outputs.run }}
+          RESULTS: ${{ needs.gate.result }} ${{ needs.install-windows.result }}
+        run: bash tests/ci/result.sh

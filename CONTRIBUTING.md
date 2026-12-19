@@ -17,6 +17,8 @@ A pull request is accepted only when:
 - **CI passes** (`.github/workflows/`). That includes:
   - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
     `cargo test --workspace` on Windows, macOS and Linux (`rust-core.yml` and the per-area workflows);
+  - the app, the installer, the adb library and the Windows metrics, when the change touches their
+    files (`App result`, `Install result`, `adb result`, `Windows metrics result`);
   - `cargo deny` (advisories, licenses, bans, sources) and the structure rules in `tests/ci/policy.sh`;
   - ShellCheck on the macOS scripts and PSScriptAnalyzer on the Windows scripts, using
     `PSScriptAnalyzerSettings.psd1` (`ci.yml`);
@@ -63,8 +65,9 @@ Then in another (PowerShell 5.1 or 7):
 ./tests/smoke.ps1 -Url http://localhost:8080
 ```
 
-`tests/ui-windows.ps1` drives the real window and is meant for the GitHub-hosted Windows runner; CI
-runs it for you.
+`tests/ui-windows.ps1` drives the real window and is meant for the GitHub-hosted Windows runner; the
+`App` workflow runs its two parts (`-Part states` and `-Part lifecycle`) side by side. Do not run it on
+a computer where you use Pulso: it stops Pulso and deletes its settings.
 
 Fuzz targets live in `fuzz/` (cargo-fuzz, Linux or macOS, nightly). ClusterFuzzLite runs them on
 pull requests that touch the parsers and every night. Locally:

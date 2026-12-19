@@ -14,8 +14,9 @@
 #   - a commit that changes a Cargo.toml or mise.toml is red in the `--locked` jobs
 #     until the bot commit "Update Cargo.lock (CI)" / "Update mise.lock (CI)" lands
 #     on top of it; the run that counts is the one on the bot commit;
-#   - a rust/** branch with an open pull request runs this workflow twice (push and
-#     pull_request);
+#   - a push to a rust/** branch runs nothing here until a pull request is open (that run tests
+#     the branch merged into main); `workflow_dispatch` runs it on any branch, and the lockfile
+#     bot uses that after its own commits;
 #   - the v0 ci.yml also runs zizmor over these workflows; that duplicate goes away
 #     when v0 CI is retired (M12).
 
@@ -23,7 +24,7 @@ name: Rust core
 
 on:
   push:
-    branches: [main, 'rust/**']
+    branches: [main]
   pull_request:
   schedule:
     - cron: '23 4 * * 2'   # every Tuesday: new advisories against an unchanged tree
@@ -232,6 +233,9 @@ jobs:
           cache: false
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          # A key of its own: the default one holds the job id, and adb.yml also has a job `test`.
+          # Both used one entry, and it held only the dependencies of pulso-adb.
+          shared-key: workspace-${{ matrix.key }}
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings

@@ -1,6 +1,6 @@
 ﻿; pulso.iss - Pulso installer for Windows (Inno Setup 6).
 ;
-; Compiled only on GitHub Actions (release.yml / ci.yml), never on a developer PC.
+; Compiled only on GitHub Actions (ci.yml, as a check), never on a developer PC. Not released.
 ; CI passes:  /DAppVersion=1.2.3  /DPtUrl=<platform-tools zip>  /DPtSha256=<sha-256 of the zip>
 ;
 ; What the installer does (no administrator rights):
