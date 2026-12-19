@@ -2,7 +2,8 @@
 # page.yml, job `csp`: the layout of the dashboard page on a phone, in landscape and in
 # portrait, with a full AI card (six sessions and the two usage bars of Claude Code), a 12-hour
 # clock and a long date. Fails when the clock, the date, the status, a card's value or a row of
-# the AI card is cut off, or when the AI card takes more than half of the height in landscape.
+# the AI card is cut off, when the clock is not on one line, or when the AI card takes more than
+# half of the height in landscape. On lower landscape screens only the top card is checked.
 #
 # Not checked, because a screen this small has no room for them in this state: the charts, the
 # small info lines, the list of disks, and the end of the AI card when Codex's usage is shown
@@ -128,11 +129,14 @@ setTimeout(function () {
   rows.forEach(function (el, i) { check(el, 'ai' + (i + 1)); });
   var ai = document.getElementById('ai').getBoundingClientRect();
   var app = document.getElementById('app').getBoundingClientRect();
+  var clock = document.getElementById('clock');
   window.parent.postMessage([
     'viewport=' + window.innerWidth + 'x' + window.innerHeight,
     'landscape=' + window.matchMedia('(orientation: landscape)').matches,
     'status=' + document.getElementById('status').textContent,
     'clock=' + document.getElementById('clock').textContent,
+    'clock-size=' + Math.round(parseFloat(getComputedStyle(clock).fontSize)),
+    'clock-lines=' + Math.round(clock.getBoundingClientRect().height / parseFloat(getComputedStyle(clock).fontSize)),
     'date=' + document.getElementById('date').textContent,
     'ai-rows=' + rows.length,
     'ai-share=' + Math.round(100 * ai.height / app.height),
@@ -204,8 +208,8 @@ value() { sed -n "s/^$2=//p" "$out/$1.txt" | head -n 1; }
 # The page with the old rules must be reported as cut off.
 check_control() {
   local name="$1"
-  if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" landscape)" != "$landscape" ] || [ "$(value "$name" ai-rows)" != 9 ] || [ "$(value "$name" cut)" = none ] || [ -z "$(value "$name" cut)" ]; then
-    echo "::error title=Page layout::Control failed ($name): the page with the old rules was not reported as cut off, so this check cannot see a broken layout."
+  if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" landscape)" != "$landscape" ] || [ "$(value "$name" ai-rows)" != 9 ] || [ "$(value "$name" cut)" = none ] || [ -z "$(value "$name" cut)" ] || [ "$(value "$name" clock-lines)" != 2 ]; then
+    echo "::error title=Page layout::Control failed ($name): the page with the old rules was not reported as cut off with a clock on two lines, so this check cannot see a broken layout."
     tail -n 20 "$out/$name.log"
     exit 1
   fi
@@ -225,6 +229,10 @@ check_page() {
     echo "::error title=Page layout::Cut off in $name: $(value "$name" cut)"
     failed=1
   fi
+  if [ "$(value "$name" clock-lines)" != 1 ]; then
+    echo "::error title=Page layout::The clock is not on one line ($name)."
+    failed=1
+  fi
 }
 
 cat > "$out/old-rules.html" <<'EOF'
@@ -232,9 +240,10 @@ cat > "$out/old-rules.html" <<'EOF'
   @media (orientation: landscape) {
     #app.has-ai { grid-template-rows: 1fr auto; }
     #aiList { column-count: 1; }
+    #clock { font-size: clamp(48px, 8.5vw, 150px) !important; white-space: normal !important; }
   }
   @media (orientation: portrait) {
-    #app.has-ai:not(.m0) #clock { font-size: clamp(64px, 22vw, 130px); white-space: normal; }
+    #clock { font-size: clamp(64px, 22vw, 130px) !important; white-space: normal !important; }
     #app.has-ai:not(.m0) .net-row { gap: 14px; }
     #app.has-ai:not(.m0) .net-row .value { font-size: clamp(24px, 7vw, 44px); }
   }
@@ -258,6 +267,32 @@ if ! [[ "$share" =~ ^[0-9]+$ ]] || [ "$share" -gt 50 ]; then
   echo "::error title=Page layout::The AI card takes ${share:-?} % of the height in landscape (at most 50)."
   failed=1
 fi
+
+# Lower screens: 360 is the height of many phones, 320 is this phone with the bars of the browser
+# on the screen. The other cards have no room for everything here, but the clock, the date and the
+# status must still show, and the clock must not shrink to make room for less important lines.
+for height in 360 320; do
+  name="landscape-$height"
+  make_page "$name"
+  measure "$name"
+  cut="$(value "$name" cut)"
+  size="$(value "$name" clock-size)"
+  if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" ai-rows)" != 9 ] || [ -z "$cut" ] || [ "$(value "$name" clock-lines)" != 1 ]; then
+    echo "::error title=Page layout::The page did not render, or the clock is not on one line ($name)."
+    tail -n 20 "$out/$name.log"
+    failed=1
+  fi
+  case ",$cut," in
+    *,clock,* | *,date,* | *,status,*)
+      echo "::error title=Page layout::Cut off in $name: $cut"
+      failed=1
+      ;;
+  esac
+  if ! [[ "$size" =~ ^[0-9]+$ ]] || [ "$size" -lt 40 ]; then
+    echo "::error title=Page layout::The clock is only ${size:-?} px high in $name (at least 40)."
+    failed=1
+  fi
+done
 
 # --- Portrait --------------------------------------------------------------------------------
 # The same screen, upright.
