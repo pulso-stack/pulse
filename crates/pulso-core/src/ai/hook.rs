@@ -1,10 +1,13 @@
 //! `pulso --ai-hook`: the Claude Code command hook (https://code.claude.com/docs/en/hooks).
 //!
 //! Claude Code starts it once per event with the event's JSON on standard input. The hook
-//! reads only `hook_event_name`, `session_id`, `notification_type`, `source` and whether
-//! `agent_id` is present; every other field (the prompt, the last message, tool input, the
-//! folder) is skipped by the parser without being buffered and is never stored. It then writes
-//! the session's state file, or removes it when the session ends:
+//! reads only `hook_event_name`, `session_id`, `notification_type`, `source`, `is_interrupt`,
+//! whether `agent_id` is present and whether `last_assistant_message` ends with a question
+//! mark. The parser reads that last message whole into memory, the hook looks at its end, and
+//! the memory is freed when parsing ends: only the yes or no leaves the parser. Every other
+//! field (the prompt, tool input, the folder) is skipped by the parser without being buffered.
+//! Nothing of any field is stored except the session id. The hook then writes the session's
+//! state file, or removes it when the session ends:
 //!
 //! | Event | State |
 //! |---|---|
@@ -12,30 +15,45 @@
 //! | `UserPromptSubmit`, `PostToolUse`, `PostToolUseFailure` | `working` |
 //! | `Notification` `permission_prompt`, `idle_prompt`, `elicitation_dialog`, `elicitation_url_dialog`, `agent_needs_input` | `waiting` |
 //! | `Notification` `elicitation_complete`, `elicitation_response` | `working` |
-//! | `Stop`, `Interrupt` (Esc), `PostToolUseFailure` with `is_interrupt` | `done` |
+//! | `Stop` when the last message ends with a question mark | `waiting` |
+//! | `Stop` otherwise, `Interrupt` (Esc), `PostToolUseFailure` with `is_interrupt` | `done` |
 //! | `SessionEnd` | file removed |
 //!
 //! `PostToolUse` and `PostToolUseFailure` bring a session back from `waiting` once the tool the
 //! user allowed has run, but not when they come from a subagent (`agent_id` present): another
 //! agent's tool finishing does not answer the question the user was asked.
 //!
+//! Claude Code does not say when a turn ends with a question to the user: `Stop` looks the
+//! same as for a finished task. Pulso goes by one sign, a question mark at the end of the last
+//! message, so a question written without one, or followed by more text, shows as `done`, and
+//! a closing remark that happens to end with one shows as `waiting`. If Claude Code then goes
+//! on by itself (a background task finished), the session shows `waiting` until the main
+//! agent's next tool finishes.
+//!
+//! A last message the parser cannot read as text (an unpaired `\ud83d` escape, bytes that are
+//! not UTF-8) fails the whole parse: that `Stop` records nothing and the session keeps its
+//! earlier state until the next event.
+//!
 //! While "Show when Claude Code is waiting" is off in Pulso's settings, the hook records nothing:
 //! Claude Code sessions that were already running may keep calling it after "Turn off". The hook
 //! prints nothing (the stdout of some events becomes context for the model) and always ends with
 //! status 0, so it can never block or disturb Claude Code.
 
+use std::fmt;
 use std::io::{self, BufReader, Read};
 use std::path::Path;
 
 use serde::Deserialize;
+use serde::de::{Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
 use super::is_valid_session;
 use super::state::{self, SessionFile};
 use crate::model::{AiState, AiTool};
 
-/// Largest hook input that is parsed. Big fields Pulso does not read (the last message of
-/// `Stop`, tool output) are skipped while parsing, never held in memory; past this size the
-/// input is dropped and nothing is recorded.
+/// Largest hook input that is parsed. Big fields Pulso does not read (tool input and output)
+/// are skipped while parsing, never held in memory; the last message of `Stop` is read whole
+/// into memory, so the hook's memory grows with that message. Past this size the input is
+/// dropped and nothing is recorded.
 pub const MAX_INPUT_BYTES: u64 = 256 * 1024 * 1024;
 
 /// A state file whose state began this long ago is removed at the next `SessionStart`.
@@ -53,6 +71,77 @@ pub const WAITING_NOTIFICATIONS: [&str; 5] = [
 /// Notification types that mean "the user answered, the agent goes on".
 pub const ANSWERED_NOTIFICATIONS: [&str; 2] = ["elicitation_complete", "elicitation_response"];
 
+/// Marks that may follow the question mark at the end of a message: Markdown emphasis and
+/// code, quotes and closing brackets (the last three are the CJK ones).
+const AFTER_QUESTION: [char; 13] = [
+    '*', '_', '`', '"', '\'', ')', ']', '\u{201d}', '\u{2019}', '\u{bb}', '\u{300d}', '\u{300f}',
+    '\u{ff09}',
+];
+
+/// Question marks: the usual one, the full-width one and the Arabic one.
+const QUESTION_MARKS: [char; 3] = ['?', '\u{ff1f}', '\u{61f}'];
+
+/// True when `text` ends with a question mark, not counting white space and closing marks
+/// after it.
+pub fn ends_with_question(text: &str) -> bool {
+    let closing = |c: char| c.is_whitespace() || AFTER_QUESTION.contains(&c);
+    text.trim_end_matches(closing).ends_with(QUESTION_MARKS)
+}
+
+/// Whether the last message of a turn ends with a question. The message is looked at while
+/// parsing and dropped: only this yes or no leaves the parser. A value that is not a text is
+/// no question, and does not fail the parse.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Asks(bool);
+
+impl<'de> Deserialize<'de> for Asks {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Look;
+        impl<'de> Visitor<'de> for Look {
+            type Value = Asks;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("any value")
+            }
+
+            fn visit_str<E>(self, text: &str) -> Result<Asks, E> {
+                Ok(Asks(ends_with_question(text)))
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Asks, E> {
+                Ok(Asks(false))
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Asks, E> {
+                Ok(Asks(false))
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Asks, E> {
+                Ok(Asks(false))
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Asks, E> {
+                Ok(Asks(false))
+            }
+
+            fn visit_unit<E>(self) -> Result<Asks, E> {
+                Ok(Asks(false))
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Asks, A::Error> {
+                while seq.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(Asks(false))
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Asks, A::Error> {
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(Asks(false))
+            }
+        }
+        deserializer.deserialize_any(Look)
+    }
+}
+
 /// The only fields read from the hook input. Unknown fields are skipped without being kept.
 #[derive(Debug, Deserialize)]
 struct Input {
@@ -60,8 +149,9 @@ struct Input {
     session_id: Option<String>,
     notification_type: Option<String>,
     source: Option<String>,
-    agent_id: Option<serde::de::IgnoredAny>,
+    agent_id: Option<IgnoredAny>,
     is_interrupt: Option<serde_json::Value>,
+    last_assistant_message: Option<Asks>,
 }
 
 /// What an event does to the session's state file.
@@ -123,8 +213,11 @@ fn event_of(input: Input) -> Option<Event> {
         .as_ref()
         .and_then(serde_json::Value::as_bool)
         == Some(true);
-    let effect = match (event.as_str(), interrupted) {
-        ("PostToolUseFailure", true) => Effect::Enter(AiState::Done),
+    let asks = input.last_assistant_message == Some(Asks(true));
+    let effect = match (event.as_str(), interrupted, asks) {
+        ("PostToolUseFailure", true, _) => Effect::Enter(AiState::Done),
+        // The turn ended with a question: it is the user who goes on, as with a prompt.
+        ("Stop", _, true) => Effect::Enter(AiState::Waiting),
         _ => effect,
     };
     Some(Event {
@@ -262,6 +355,76 @@ mod tests {
     }
 
     #[test]
+    fn a_turn_that_ends_with_a_question_waits_for_the_user() {
+        let stop = |message: &str| {
+            let message = serde_json::to_string(message).unwrap();
+            let extra = format!(r#","stop_hook_active":false,"last_assistant_message":{message}"#);
+            effect("Stop", &extra)
+        };
+        let asked = [
+            "Should I merge it now?",
+            "Which one do you want?\n",
+            "**Want me to push the branch?**",
+            "Run `cargo test` first?)",
+            "Quer que eu continue? \u{201d}",
+            "\u{4f60}\u{597d}\u{5417}\u{ff1f}",
+        ];
+        for message in asked {
+            assert_eq!(stop(message), Effect::Enter(AiState::Waiting), "{message}");
+        }
+        let told = [
+            "",
+            "Done.",
+            "Why did it fail? The path was wrong, and it is fixed now.",
+            "See https://example.com/?page=2 for the details.",
+            "?!",
+        ];
+        for message in told {
+            assert_eq!(stop(message), Effect::Enter(AiState::Done), "{message}");
+        }
+        // No message, or a value that is not a text: a finished turn, and the parse holds.
+        for extra in [
+            "",
+            r#","last_assistant_message":null"#,
+            r#","last_assistant_message":7"#,
+            r#","last_assistant_message":-7.5"#,
+            r#","last_assistant_message":true"#,
+            r#","last_assistant_message":["Ready?"]"#,
+            r#","last_assistant_message":{"text":"Ready?"}"#,
+        ] {
+            assert_eq!(
+                effect("Stop", extra),
+                Effect::Enter(AiState::Done),
+                "{extra}"
+            );
+        }
+        // Only the end of a turn counts: a question in another event changes nothing.
+        let other = r#","last_assistant_message":"Ready?""#;
+        assert_eq!(effect("Interrupt", other), Effect::Enter(AiState::Done));
+        assert_eq!(effect("SubagentStop", other), Effect::Nothing);
+        assert_eq!(effect("PostToolUse", other), Effect::ToolDone);
+    }
+
+    #[test]
+    fn the_question_itself_is_not_stored() {
+        let dir = scratch_dir("question");
+        let extra = r#","last_assistant_message":"Is the password hunter2?""#;
+        record(input("Stop", extra).as_bytes(), &dir, 2_000);
+        let mut text = String::new();
+        for entry in fs::read_dir(&dir).unwrap().flatten() {
+            text.push_str(&fs::read_to_string(entry.path()).unwrap());
+        }
+        let expected =
+            format!(r#"{{"tool":"claude","session":"{SESSION}","state":"waiting","since":2000}}"#);
+        assert_eq!(text, expected);
+        // The user's next prompt ends the wait.
+        let prompt = input("UserPromptSubmit", r#","prompt":"yes""#);
+        record(prompt.as_bytes(), &dir, 2_010);
+        assert_eq!(current(&dir).unwrap().state, AiState::Working);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn only_waiting_notifications_mean_waiting() {
         for kind in WAITING_NOTIFICATIONS {
             let extra = format!(
@@ -291,6 +454,9 @@ mod tests {
             r#"{"session_id":"../../evil","hook_event_name":"Stop"}"#.to_string(),
             r#"{"session_id":7,"hook_event_name":"Stop"}"#.to_string(),
             r#"{"session_id":"abc","hook_event_name":["Stop"]}"#.to_string(),
+            // A last message that is no valid text: the parser cannot read it.
+            r#"{"session_id":"abc","hook_event_name":"Stop","last_assistant_message":"cut \ud83d"}"#
+                .to_string(),
         ];
         for text in &refused {
             assert_eq!(parse(text.as_bytes()), None, "{text}");
@@ -378,9 +544,15 @@ mod tests {
     fn a_large_input_is_parsed_without_keeping_its_big_fields() {
         let dir = scratch_dir("large");
         // Larger than any buffer the hook would keep: skipped while parsing.
-        let message = "x".repeat(3 * 1024 * 1024);
-        let extra = format!(r#","last_assistant_message":"{message}""#);
+        let output = "x".repeat(3 * 1024 * 1024);
+        let extra = format!(r#","tool_response":"{output}""#);
+        record(input("PostToolUse", &extra).as_bytes(), &dir, 4);
+        assert_eq!(current(&dir).unwrap().state, AiState::Working);
+        // The last message is the one big field that is read whole.
+        let extra = format!(r#","last_assistant_message":"{output} Go on?""#);
         record(input("Stop", &extra).as_bytes(), &dir, 5);
+        assert_eq!(current(&dir).unwrap().state, AiState::Waiting);
+        record(input("Stop", "").as_bytes(), &dir, 5);
         assert_eq!(current(&dir).unwrap().state, AiState::Done);
         // Input that is not one JSON value records nothing and is still drained.
         let mut trailing = input("UserPromptSubmit", "").into_bytes();
