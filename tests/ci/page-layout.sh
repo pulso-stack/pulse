@@ -42,8 +42,8 @@ for n in 1 2 3 4 5 6; do
   printf '{"tool":"claude","session":"s%s-layout","state":"working","since":%s}' "$n" "$((now - n * 60))" \
     > "$ai_dir/session-claude-s$n-layout.json"
 done
-printf '{"tool":"claude","time":%s,"model":"Opus","fiveHour":{"used":62.0,"length":18000,"resetsAt":%s},"week":{"used":41.0,"length":604800,"resetsAt":%s}}' \
-  "$now" "$((now + 3600))" "$((now + 86400))" > "$ai_dir/usage-claude.json"
+printf '{"tool":"claude","time":%s,"model":"Opus","fiveHour":{"used":100.0,"length":18000,"resetsAt":%s},"week":{"used":41.0,"length":604800,"resetsAt":%s}}' \
+  "$now" "$((now + 14400))" "$((now + 86400))" > "$ai_dir/usage-claude.json"
 "$bin" --fake-metrics --ai-dir "$ai_dir" --port auto > "$out/server.out" 2> "$out/server.log" &
 server=$!
 trap 'kill "$server" 2>/dev/null || true' EXIT
@@ -128,7 +128,7 @@ setTimeout(function () {
   var rows = document.querySelectorAll('#aiList .ai-row, #aiList .bar');
   rows.forEach(function (el, i) { check(el, 'ai' + (i + 1)); });
   // A text that does not fit its line ends in dots, or runs out of its box.
-  document.querySelectorAll('#aiList .name, #aiList .pill, #aiList .label, #aiList .reset').forEach(function (el, i) {
+  document.querySelectorAll('#aiList .name, #aiList .note, #aiList .pill, #aiList .label, #aiList .pace, #aiList .reset').forEach(function (el, i) {
     if (el.scrollWidth > el.clientWidth + 1) cut.push('aiText' + (i + 1));
   });
   // The label of a working session keeps its colour when another session waits.
@@ -322,6 +322,23 @@ height=915
 make_page portrait-tall
 measure portrait-tall
 check_page portrait-tall
+# A narrow phone. It has no room for all the cards, but every text of the AI card must fit its line.
+width=320
+height=640
+make_page portrait-narrow
+measure portrait-narrow
+cut="$(value portrait-narrow cut)"
+if [ "$(value portrait-narrow viewport)" != "${width}x$height" ] || [ "$(value portrait-narrow ai-rows)" != 9 ] || [ -z "$cut" ]; then
+  echo "::error title=Page layout::The page did not render (portrait-narrow)."
+  tail -n 20 "$out/portrait-narrow.log"
+  failed=1
+fi
+case ",$cut," in
+  *,ai*)
+    echo "::error title=Page layout::Cut off in portrait-narrow: $cut"
+    failed=1
+    ;;
+esac
 
 [ "$failed" -eq 0 ] && echo "Nothing is cut off in landscape (the AI card takes $share % of the height) or in portrait."
 exit "$failed"
