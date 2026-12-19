@@ -17,6 +17,8 @@ A pull request is accepted only when:
 - **CI passes** (`.github/workflows/`). That includes:
   - `cargo fmt --check`, `cargo clippy --workspace --all-targets -- -D warnings` and
     `cargo test --workspace` on Windows, macOS and Linux (`rust-core.yml` and the per-area workflows);
+  - the app, the installer, the adb library and the Windows metrics, when the change touches their
+    files (`App result`, `Install result`, `adb result`, `Windows metrics result`);
   - `cargo deny` (advisories, licenses, bans, sources) and the structure rules in `tests/ci/policy.sh`;
   - ShellCheck on the macOS scripts and PSScriptAnalyzer on the Windows scripts, using
     `PSScriptAnalyzerSettings.psd1` (`ci.yml`);

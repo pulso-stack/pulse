@@ -36,7 +36,7 @@ name: adb
 
 on:
   push:
-    branches: [main, 'rust/**']
+    branches: [main]
     paths:
       - 'crates/pulso-adb/**'
       - 'crates/pulso-core/**'
@@ -44,8 +44,16 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'mise.toml'
+      - 'mise.lock'
+      - '.cargo/**'
       - 'rust-toolchain.toml'
       - '.github/workflows/adb.yml'
+      - 'tests/ci/changed.sh'
+      - 'tests/ci/result.sh'
+      - 'tests/ci/gate.sh'
+  # Always starts on a pull request: the last job is a required check. The job `gate` compares the
+  # pull request with the `paths:` list above (tests/ci/changed.sh).
+  pull_request:
   schedule:
     - cron: '41 5 * * 3'   # every Wednesday: is the pin still what Google serves?
   workflow_dispatch:
@@ -53,7 +61,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: adb-${{ github.ref }}
+  group: adb-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -74,17 +82,21 @@ jobs:
       contents: read
     outputs:
       ready: ${{ steps.gate.outputs.ready }}
+      run: ${{ steps.changed.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2   # the merge commit of the pull request and its parents
       - id: gate
         run: bash tests/ci/gate.sh
+      - id: changed
+        run: bash tests/ci/changed.sh .github/workflows/adb.yml
 
   test:
     name: Mock server and download fixtures (${{ matrix.key }})
     needs: gate
-    if: needs.gate.outputs.ready == 'true'
+    if: needs.gate.outputs.ready == 'true' && needs.gate.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -119,6 +131,7 @@ jobs:
   adb-pin:
     name: Pinned platform-tools (${{ matrix.pin }})
     needs: gate
+    if: needs.gate.outputs.run == 'true'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     permissions:
@@ -302,3 +315,23 @@ jobs:
           PULSO_ADB_REAL_OS: ${{ matrix.pin }}
           PULSO_ADB_REAL_SHA256: ${{ steps.pin.outputs.sha256 }}
         run: cargo test --locked -p pulso-adb --features test-seams --test download_fixture -- --ignored the_real_download_installs
+
+  # Required by the rules of main. `adb-pin` is left out on purpose: it fails
+  # when Google publishes a new version, and that must not block other changes.
+  result:
+    name: adb result
+    needs: [gate, test]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job passed, or there was nothing to test
+        env:
+          RUN: ${{ needs.gate.outputs.run }}
+          RESULTS: ${{ needs.gate.result }} ${{ needs.test.result }}
+        run: bash tests/ci/result.sh

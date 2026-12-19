@@ -228,6 +228,30 @@ case $? in
 esac
 
 # ---------------------------------------------------------------------------
+section "Area workflows: their required result cannot be skipped by accident"
+
+for name in app install adb rust-metrics-win; do
+  wf=".github/workflows/$name.yml"
+  grep -qF "bash tests/ci/changed.sh $wf" "$wf" || fail "$wf" 1 "the job gate must run tests/ci/changed.sh with this file"
+  # The job `result` must always run (a skipped required check counts as passed), wait for every
+  # other job, and hand over the result of each one, `gate` first.
+  text="$(tr -d '\r' < "$wf")"
+  block="$(sed -n '/^  result:$/,/^  [a-z]/p' <<< "$text")"
+  needs="$(sed -n 's/^    needs: \[\(.*\)\]$/\1/p' <<< "$block" | tr -d ' ')"
+  wanted=""
+  for job in ${needs//,/ }; do wanted="$wanted \${{ needs.$job.result }}"; done
+  others="$(sed -n '/^jobs:$/,$p' <<< "$text" | sed -n 's/^  \([a-z][a-z-]*\):$/\1/p' | grep -v -x -e result -e adb-pin | tr '\n' ',')"
+  grep -qx '    if: always()' <<< "$block" || fail "$wf" 1 "the job result needs 'if: always()'"
+  grep -qF 'bash tests/ci/result.sh' <<< "$block" || fail "$wf" 1 "the job result must run tests/ci/result.sh"
+  grep -qxF "          RESULTS:$wanted" <<< "$block" || fail "$wf" 1 "RESULTS must hold the result of every job in needs, in that order"
+  [ "$others" = "$needs," ] || fail "$wf" 1 "the job result must wait for every job, gate first: ${others%,}"
+  # `pull_request:` with nothing on its line and nothing indented below it.
+  tr -d '\r' < "$wf" | awk '/^  pull_request:[[:space:]]*(#.*)?$/ { found = 1; getline; if (/^    /) found = 0 } END { exit !found }' ||
+    fail "$wf" 1 "pull_request must have no filter: the result is a required check"
+done
+bash tests/ci/changed-test.sh || fail tests/ci/changed.sh 1 "tests/ci/changed-test.sh failed"
+
+# ---------------------------------------------------------------------------
 echo
 if [ "$failures" -gt 0 ]; then
   echo "Policy: $failures violation(s)."

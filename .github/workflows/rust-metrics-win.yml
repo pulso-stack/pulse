@@ -21,18 +21,31 @@ name: Rust metrics (Windows)
 
 on:
   push:
-    branches: [main, 'rust/**']
+    branches: [main]
     paths:
       - 'crates/pulso-metrics/**'
+      - 'crates/pulso-core/**'
+      - 'crates/pulso-cli/**'
+      - 'tests/smoke.ps1'
+      - '.cargo/**'
+      - 'Cargo.toml'
       - 'Cargo.lock'
       - 'rust-toolchain.toml'
+      - 'mise.toml'
+      - 'mise.lock'
       - '.github/workflows/rust-metrics-win.yml'
+      - 'tests/ci/changed.sh'
+      - 'tests/ci/result.sh'
+      - 'tests/ci/gate.sh'
+  # Always starts on a pull request: the last job is a required check. The job `gate` compares the
+  # pull request with the `paths:` list above (tests/ci/changed.sh).
+  pull_request:
   workflow_dispatch:
 
 permissions: {}
 
 concurrency:
-  group: rust-metrics-win-${{ github.ref }}
+  group: rust-metrics-win-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 defaults:
@@ -53,17 +66,21 @@ jobs:
       contents: read
     outputs:
       ready: ${{ steps.gate.outputs.ready }}
+      run: ${{ steps.changed.outputs.run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 2   # the merge commit of the pull request and its parents
       - id: gate
         run: bash tests/ci/gate.sh
+      - id: changed
+        run: bash tests/ci/changed.sh .github/workflows/rust-metrics-win.yml
 
   metrics:
     name: Windows metrics (clippy, tests, real-metrics smoke)
     needs: gate
-    if: needs.gate.outputs.ready == 'true'
+    if: needs.gate.outputs.ready == 'true' && needs.gate.outputs.run == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     permissions:
@@ -169,3 +186,22 @@ jobs:
           path: ${{ runner.temp }}/pulso-metrics-win/
           if-no-files-found: ignore
           retention-days: 7
+
+  # Required by the rules of main.
+  result:
+    name: Windows metrics result
+    needs: [gate, metrics]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Every job passed, or there was nothing to test
+        env:
+          RUN: ${{ needs.gate.outputs.run }}
+          RESULTS: ${{ needs.gate.result }} ${{ needs.metrics.result }}
+        run: bash tests/ci/result.sh
