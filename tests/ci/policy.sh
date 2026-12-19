@@ -206,6 +206,40 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "App: every phase of tests/ui-windows.ps1 runs in exactly one part, and every part runs"
+
+# The parts are named in three places that must agree: the values of -Part, the phase table of
+# the script and the matrix of the ui-windows job. `all` is every phase, for the release.
+ui_test=tests/ui-windows.ps1
+app_wf=.github/workflows/app.yml
+if [ -f "$ui_test" ] && [ -f "$app_wf" ]; then
+  ui_text="$(tr -d '\r' < "$ui_test")"
+  ui_values="$(sed -n "s/^[[:space:]]*\[ValidateSet(\(.*\))\]\[string\]\$Part = 'all',\{0,1\}\$/\1/p" <<< "$ui_text" \
+    | tr ',' '\n' | tr -d "' " | grep -v -x all | sort)"
+  # "<phase>=<part>", one line per entry of the table
+  ui_table="$(sed -n "/^\$phaseParts = /,/^}/s/^[[:space:]]*'\([^']*\)'[[:space:]]*=[[:space:]]*'\([^']*\)'\$/\1=\2/p" <<< "$ui_text")"
+  ui_parts="$(sed 's/.*=//' <<< "$ui_table" | sort -u)"
+  ui_blocks="$(sed -n "s/^if (Enter-Phase '\([^']*\)') {\$/\1/p" <<< "$ui_text" | sort)"
+  # Sorted but not made unique: a part or a phase that is there twice is a difference too.
+  ui_matrix="$(sed -n '/^  ui-windows:/,/^  [a-z]/s/^[[:space:]]*- part:[[:space:]]*\([^[:space:]]*\).*/\1/p' "$app_wf" | sort)"
+  [ -n "$ui_table" ] || fail "$ui_test" 1 "the phase table \$phaseParts was not found"
+  if [ "$ui_values" != "$ui_parts" ]; then
+    fail "$ui_test" 1 "the values of -Part (${ui_values//$'\n'/, }) differ from the parts of \$phaseParts (${ui_parts//$'\n'/, })"
+  fi
+  if [ "$(sed 's/=.*//' <<< "$ui_table" | sort)" != "$ui_blocks" ]; then
+    fail "$ui_test" 1 "every phase of \$phaseParts needs exactly one 'if (Enter-Phase ...)' block, and every block a phase"
+  fi
+  if [ "$ui_matrix" != "$ui_parts" ]; then
+    fail "$app_wf" 1 "the ui-windows job runs the parts (${ui_matrix//$'\n'/, }); the script has (${ui_parts//$'\n'/, })"
+  fi
+  if ! grep -q -E 'ui-windows\.ps1 .*-Part "\$env:PART"' "$app_wf"; then
+    fail "$app_wf" 1 "the ui-windows job must pass its part to the script"
+  fi
+else
+  fail "$ui_test" 1 "missing (or $app_wf)"
+fi
+
+# ---------------------------------------------------------------------------
 section "Text files: no control characters"
 
 # A backslash sequence expanded by a tool on the way into a file (`\b` in `Git\bin\bash.exe`
