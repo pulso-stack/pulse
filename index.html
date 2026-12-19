@@ -73,7 +73,10 @@
     #app.has-top.m1 { grid-template-columns: 1.2fr 1fr; }
     #app.has-top.m2, #app.has-top.m4 { grid-template-columns: 1.2fr 2fr; }
     #app.m0 { grid-template-columns: 1fr; }
-    #app.has-ai { grid-template-rows: 1fr auto; }
+    /* Landscape is short: the AI card gets at most half of the height, its rows go in two columns */
+    #app.has-ai { grid-template-rows: 1fr fit-content(50%); }
+    #aiList { column-count: 2; column-gap: 24px; }
+    .ai-row, .ai-usage { break-inside: avoid; }
     /* The AI card alone fills the screen. */
     #app.m0:not(.has-top) { grid-template-rows: 1fr; }
     #ai { order: 1; grid-column: 1 / -1; }
@@ -100,7 +103,9 @@
   canvas.chart { flex: 1; width: 100%; min-height: 30px; margin-top: 6px; }
 
   /* ---------- Top: clock, date, status ---------- */
-  #top { justify-content: center; align-items: center; text-align: center; }
+  #top { align-items: center; text-align: center; }
+  /* Centred while it fits; when it does not, the clock stays whole and the last lines are cut */
+  #top::before, #top::after { content: ""; flex: 1; }
   #clock { font-size: clamp(64px, 22vw, 130px); font-weight: 200; line-height: 1; letter-spacing: -.02em; }
   @media (orientation: landscape) { #clock { font-size: clamp(48px, 8.5vw, 150px); } }
   #date { font-size: 20px; color: var(--muted); margin-top: 4px; }
@@ -132,6 +137,14 @@
 
   /* AI coding agents: a full-width row, shown only while some session is recent */
   #ai { gap: 4px; }
+  /* A phone in landscape: the cards above are low, so the clock and the network values get smaller */
+  @media (orientation: landscape) and (max-height: 500px) {
+    #app.has-ai #clock { font-size: max(36px, min(6vw, 13vh)); white-space: nowrap; }
+    #app.has-ai .net-row { gap: 0 14px; }
+    #app.has-ai .net-row .value { font-size: clamp(20px, 3vw, 44px); }
+  }
+  /* A small phone in landscape: no room for the session ids beside the state */
+  @media (orientation: landscape) and (max-width: 700px) { .ai-row .tag { display: none; } }
   #ai.waiting { border-color: var(--wait); background: #2a2110; }
   #ai.waiting .title { color: var(--wait); }
   .ai-row { display: flex; justify-content: space-between; gap: 10px; font-size: 17px; white-space: nowrap; }

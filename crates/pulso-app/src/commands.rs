@@ -56,6 +56,8 @@ pub enum ActionId {
     SkipSetup,
     /// "Keep the phone screen on while plugged in" (value: on/off).
     SetKeepAwake,
+    /// "Keep the phone in landscape" (value: on/off).
+    SetKeepLandscape,
     /// "Start Pulso when I sign in" (value: on/off).
     SetAutostart,
     /// "Leave the phone as it is when Pulso quits" (value: on/off).
@@ -89,7 +91,7 @@ pub enum ActionId {
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 37] = [
+pub const ACTIONS: [(ActionId, &str); 38] = [
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
     (ActionId::TryAgain, "try_again"),
@@ -106,6 +108,7 @@ pub const ACTIONS: [(ActionId, &str); 37] = [
     (ActionId::CopyReport, "copy_report"),
     (ActionId::SkipSetup, "skip_setup"),
     (ActionId::SetKeepAwake, "set_keep_awake"),
+    (ActionId::SetKeepLandscape, "set_keep_landscape"),
     (ActionId::SetAutostart, "set_autostart"),
     (ActionId::SetKeepPhone, "set_keep_phone"),
     (ActionId::LookForTools, "look_for_tools"),
@@ -150,7 +153,7 @@ pub enum Action {
     Plain(ActionId),
     /// Use the phone with this serial (grammar-checked).
     ChoosePhone(String),
-    /// Turn a switch on or off: one of the three settings, or a card of the dashboard.
+    /// Turn a switch on or off: one of the four settings, or a card of the dashboard.
     Switch(ActionId, bool),
 }
 
@@ -196,6 +199,7 @@ impl Action {
                 _ => Err(ActionError::BadValue),
             },
             ActionId::SetKeepAwake
+            | ActionId::SetKeepLandscape
             | ActionId::SetAutostart
             | ActionId::SetKeepPhone
             | ActionId::SetCard(_) => Ok(Self::Switch(id, switch_value(value)?)),
@@ -259,6 +263,14 @@ mod tests {
 
         let on = Action::parse("set_keep_awake", Some("on"));
         assert_eq!(on, Ok(Action::Switch(ActionId::SetKeepAwake, true)));
+        let on = Action::parse("set_keep_landscape", Some("on"));
+        assert_eq!(on, Ok(Action::Switch(ActionId::SetKeepLandscape, true)));
+        let off = Action::parse("set_keep_landscape", Some("off"));
+        assert_eq!(off, Ok(Action::Switch(ActionId::SetKeepLandscape, false)));
+        let bare = Action::parse("set_keep_landscape", None);
+        assert_eq!(bare, Err(ActionError::BadValue));
+        let turned = Action::parse("set_keep_landscape", Some("1"));
+        assert_eq!(turned, Err(ActionError::BadValue));
         let off = Action::parse("set_autostart", Some("off"));
         assert_eq!(off, Ok(Action::Switch(ActionId::SetAutostart, false)));
         let yes = Action::parse("set_keep_phone", Some("yes"));

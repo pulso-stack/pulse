@@ -1,13 +1,15 @@
-//! Per-phone state machine: reverse, stay awake, open page, restore (plan 5.5).
+//! Per-phone state machine: reverse, stay awake, landscape, open page, restore (plan 5.5).
 //!
 //! `Absent -> Unauthorized | Offline -> Ready -> Configured -> Showing`.
 //!
-//! Pulso changes exactly three things on a phone, and each change is written to the journal
+//! Pulso changes at most four things on a phone, and each change is written to the journal
 //! before it is applied:
 //!
 //! - the reverse rule `tcp:P -> tcp:P`, removed again only if Pulso created it;
 //! - `stay_on_while_plugged_in` (USB bit), put back only if the phone still holds the value
 //!   Pulso left there; a value the user changed in the meantime is theirs;
+//! - `accelerometer_rotation` and `user_rotation`, only with "keep the phone in landscape"
+//!   (off by default), each put back under the same rule as stay awake;
 //! - a browser tab, which needs no undo.
 //!
 //! Nothing here sleeps or reads the clock: the caller passes the time and decides when to
@@ -17,12 +19,30 @@ use std::fmt;
 
 use crate::backend::{AdbBackend, DeviceInfo, DeviceState, ShellOutput};
 use crate::browser;
-use crate::commands::{self, SvcStayOn};
+use crate::commands::{self, RotationSetting, SvcStayOn};
 use crate::error::AdbError;
 use crate::journal::{Journal, JournalEntry};
 
 /// Bit of `stay_on_while_plugged_in` that keeps the screen on while charging over USB.
 pub const USB_BIT: u8 = 2;
+
+/// What "keep the phone in landscape" writes, in this order: the place the screen is held at
+/// (one quarter turn), then auto-rotate off. In this order the screen turns once. The undo
+/// goes the other way round.
+pub const LANDSCAPE: [(RotationSetting, u8); 2] =
+    [(RotationSetting::User, 1), (RotationSetting::Auto, 0)];
+
+/// `user_rotation` of the landscape on the other side (three quarter turns).
+const OTHER_LANDSCAPE: u8 = 3;
+
+/// The value "keep the phone in landscape" wants in a setting that holds `current`. A screen
+/// that is already held in the other landscape is not turned around.
+fn landscape_target(setting: RotationSetting, current: u8, usual: u8) -> u8 {
+    match setting {
+        RotationSetting::User if current == OTHER_LANDSCAPE => OTHER_LANDSCAPE,
+        RotationSetting::User | RotationSetting::Auto => usual,
+    }
+}
 
 /// How old a journal entry may get before `configure` writes a new date into it. Entries
 /// expire 30 days after their date; a phone in regular use must never reach that.
@@ -39,7 +59,7 @@ pub enum PhoneState {
     Offline,
     /// Ready for commands; nothing applied yet.
     Ready,
-    /// The reverse rule exists and stay awake was handled.
+    /// The reverse rule exists; stay awake and landscape were handled.
     Configured,
     /// `am start` opened the dashboard.
     Showing,
@@ -87,6 +107,8 @@ pub struct PhoneOptions {
     pub port: u16,
     /// "Keep the phone screen on".
     pub keep_awake: bool,
+    /// "Keep the phone in landscape".
+    pub keep_landscape: bool,
     /// Browser package from the settings; `None` = automatic.
     pub browser: Option<String>,
 }
@@ -107,6 +129,23 @@ pub enum StayAwake {
     RestorePending,
 }
 
+/// How "keep the phone in landscape" ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Landscape {
+    /// The option is off, or the phone was not configured yet.
+    NotRequested,
+    /// The phone was already held in landscape; nothing was changed.
+    AlreadyOn,
+    /// Pulso holds the phone in landscape.
+    Applied,
+    /// A rotation setting could not be read or changed; what could not be changed was left
+    /// alone.
+    Unavailable,
+    /// The option is off, but a value Pulso wrote earlier could not be put back yet. It is
+    /// tried again every time the phone is configured.
+    RestorePending,
+}
+
 /// How undoing Pulso's changes on one phone ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RestoreOutcome {
@@ -118,11 +157,45 @@ pub enum RestoreOutcome {
     Pending,
     /// The phone refused to take the stay-awake value back; the entry stays in the journal.
     StayAwakeStuck,
+    /// The phone refused to take a rotation value back; the entry stays in the journal.
+    /// When stay awake is stuck too, [`RestoreOutcome::StayAwakeStuck`] is reported.
+    RotationStuck,
 }
 
-/// Reads `stay_on_while_plugged_in` from the answer of `settings get`: a value from 0 to 7
-/// with exit status 0. Anything else (`null`, an error text, a missing marker) is `None`.
-pub fn parse_stay_on(output: &ShellOutput) -> Option<u8> {
+/// Which of Pulso's changes a restore undoes.
+#[derive(Debug, Clone, Copy)]
+struct Parts {
+    reverse: bool,
+    stay_on: bool,
+    rotation: bool,
+}
+
+impl Parts {
+    /// Everything (target switch, Quit).
+    const ALL: Self = Self {
+        reverse: true,
+        stay_on: true,
+        rotation: true,
+    };
+
+    /// Stay awake alone: "keep the phone screen on" was switched off.
+    const STAY_ON: Self = Self {
+        reverse: false,
+        stay_on: true,
+        rotation: false,
+    };
+
+    /// The rotation alone: "keep the phone in landscape" was switched off.
+    const ROTATION: Self = Self {
+        reverse: false,
+        stay_on: false,
+        rotation: true,
+    };
+}
+
+/// Reads one digit from 0 to `max` from the answer of `settings get` with exit status 0.
+/// Anything else (`null`, an error text, a sign, a missing marker) is `None`.
+fn parse_digit(output: &ShellOutput, max: u8) -> Option<u8> {
     if output.exit_code != Some(0) {
         return None;
     }
@@ -130,12 +203,33 @@ pub fn parse_stay_on(output: &ShellOutput) -> Option<u8> {
     if text.len() != 1 {
         return None;
     }
-    text.parse::<u8>().ok().filter(|value| *value <= 7)
+    text.parse::<u8>().ok().filter(|value| *value <= max)
+}
+
+/// Reads `stay_on_while_plugged_in` from the answer of `settings get`: a value from 0 to 7
+/// with exit status 0. Anything else (`null`, an error text, a missing marker) is `None`.
+pub fn parse_stay_on(output: &ShellOutput) -> Option<u8> {
+    parse_digit(output, 7)
+}
+
+/// Reads a rotation setting from the answer of `settings get`: a value from 0 to
+/// [`RotationSetting::max_value`] with exit status 0. Anything else is `None`.
+pub fn parse_rotation(setting: RotationSetting, output: &ShellOutput) -> Option<u8> {
+    parse_digit(output, setting.max_value())
 }
 
 fn read_stay_on(backend: &mut dyn AdbBackend, serial: &str) -> Result<Option<u8>, AdbError> {
     let output = backend.shell(serial, commands::get_stay_on().as_str())?;
     Ok(parse_stay_on(&output))
+}
+
+fn read_rotation(
+    backend: &mut dyn AdbBackend,
+    serial: &str,
+    setting: RotationSetting,
+) -> Result<Option<u8>, AdbError> {
+    let output = backend.shell(serial, commands::get_rotation(setting).as_str())?;
+    Ok(parse_rotation(setting, &output))
 }
 
 /// Removes the rule `tcp:<port> -> tcp:<port>` if it is still there. A rule that is gone,
@@ -182,17 +276,75 @@ fn undo_stay_on(
     Ok(read_stay_on(backend, serial)? == Some(original))
 }
 
+/// Puts one journaled rotation value back. `Ok(true)` = nothing left to undo.
+fn undo_rotation(
+    backend: &mut dyn AdbBackend,
+    serial: &str,
+    entry: &JournalEntry,
+    setting: RotationSetting,
+) -> Result<bool, AdbError> {
+    let Some((original, written)) = entry.rotation(setting) else {
+        return Ok(true);
+    };
+    let name = setting.name();
+    let Some(current) = read_rotation(backend, serial, setting)? else {
+        log::warn!("restore: {name} could not be read");
+        return Ok(false);
+    };
+    if current != written {
+        log::info!("restore: {name} was changed on the phone and is left as it is");
+        return Ok(true);
+    }
+    let Some(command) = commands::put_rotation(setting, original) else {
+        return Ok(true);
+    };
+    backend.shell(serial, command.as_str())?;
+    Ok(read_rotation(backend, serial, setting)? == Some(original))
+}
+
+/// Puts the journaled rotation values back, auto-rotate first: if the second value cannot
+/// be put back, the phone still turns by itself, and the screen turns at most once. A result
+/// is kept in `outcome` only while nothing went wrong before it.
+fn undo_rotations(
+    backend: &mut dyn AdbBackend,
+    serial: &str,
+    entry: &mut JournalEntry,
+    outcome: &mut RestoreOutcome,
+) {
+    for (setting, _) in LANDSCAPE.into_iter().rev() {
+        let failed = match undo_rotation(backend, serial, entry, setting) {
+            Ok(true) => {
+                entry.set_rotation(setting, None);
+                continue;
+            }
+            Ok(false) => RestoreOutcome::RotationStuck,
+            Err(error) => {
+                let name = setting.name();
+                log::warn!("restore: {name} could not be put back: {error}");
+                RestoreOutcome::Pending
+            }
+        };
+        if *outcome == RestoreOutcome::Restored {
+            *outcome = failed;
+        }
+        if failed == RestoreOutcome::Pending {
+            // The phone does not answer: the other value waits in the journal too.
+            return;
+        }
+    }
+}
+
 fn restore_parts(
     backend: &mut dyn AdbBackend,
     journal: &mut Journal,
     serial: &str,
-    with_reverse: bool,
+    parts: Parts,
 ) -> RestoreOutcome {
     let Some(mut entry) = journal.get(serial).cloned() else {
         return RestoreOutcome::Nothing;
     };
     let mut outcome = RestoreOutcome::Restored;
-    if with_reverse && entry.reverse_created {
+    if parts.reverse && entry.reverse_created {
         match remove_rule(backend, serial, entry.port) {
             Ok(()) => entry.reverse_created = false,
             Err(error) => {
@@ -201,7 +353,7 @@ fn restore_parts(
             }
         }
     }
-    if entry.written_stayon.is_some() {
+    if parts.stay_on && entry.written_stayon.is_some() {
         match undo_stay_on(backend, serial, &entry) {
             Ok(true) => {
                 entry.original_stayon = None;
@@ -213,6 +365,9 @@ fn restore_parts(
                 outcome = RestoreOutcome::Pending;
             }
         }
+    }
+    if parts.rotation && entry.has_rotation() {
+        undo_rotations(backend, serial, &mut entry, &mut outcome);
     }
     let saved = if entry.is_empty() {
         journal.remove(serial)
@@ -232,7 +387,7 @@ pub fn restore_entry(
     journal: &mut Journal,
     serial: &str,
 ) -> RestoreOutcome {
-    restore_parts(backend, journal, serial, true)
+    restore_parts(backend, journal, serial, Parts::ALL)
 }
 
 /// Undoes Pulso's changes on every phone in the journal (Quit, uninstall, upgrade).
@@ -261,8 +416,31 @@ pub fn restore_all(
 fn after_undo(outcome: RestoreOutcome) -> StayAwake {
     match outcome {
         RestoreOutcome::Nothing | RestoreOutcome::Restored => StayAwake::NotRequested,
-        RestoreOutcome::Pending | RestoreOutcome::StayAwakeStuck => StayAwake::RestorePending,
+        RestoreOutcome::Pending
+        | RestoreOutcome::StayAwakeStuck
+        | RestoreOutcome::RotationStuck => StayAwake::RestorePending,
     }
+}
+
+/// What a restore of the rotation alone means for "keep the phone in landscape" = off.
+fn after_rotation_undo(outcome: RestoreOutcome) -> Landscape {
+    match outcome {
+        RestoreOutcome::Nothing | RestoreOutcome::Restored => Landscape::NotRequested,
+        RestoreOutcome::Pending
+        | RestoreOutcome::StayAwakeStuck
+        | RestoreOutcome::RotationStuck => Landscape::RestorePending,
+    }
+}
+
+/// How writing one rotation setting ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RotationStep {
+    /// The phone already held the wanted value; nothing was written.
+    Kept,
+    /// The phone holds the wanted value because Pulso wrote it.
+    Written,
+    /// The phone does not hold the wanted value.
+    Failed,
 }
 
 fn verdict(value: u8) -> StayAwake {
@@ -280,6 +458,7 @@ pub struct Phone {
     options: PhoneOptions,
     state: PhoneState,
     stay_awake: StayAwake,
+    landscape: Landscape,
 }
 
 impl Phone {
@@ -294,6 +473,7 @@ impl Phone {
             options,
             state: PhoneState::Absent,
             stay_awake: StayAwake::NotRequested,
+            landscape: Landscape::NotRequested,
         })
     }
 
@@ -310,6 +490,11 @@ impl Phone {
     /// How "keep the phone screen on" ended the last time it was applied or undone.
     pub fn stay_awake(&self) -> StayAwake {
         self.stay_awake
+    }
+
+    /// How "keep the phone in landscape" ended the last time it was applied or undone.
+    pub fn landscape(&self) -> Landscape {
+        self.landscape
     }
 
     /// Feeds the connection state from the device tracker (`None` = not in the list).
@@ -341,8 +526,8 @@ impl Phone {
         result.map_err(PhoneError::Journal)
     }
 
-    /// `Ready -> Configured`: makes sure the reverse rule exists and handles stay awake.
-    /// Safe to call again at any time (every device event, every 30 s).
+    /// `Ready -> Configured`: makes sure the reverse rule exists and handles stay awake and
+    /// landscape. Safe to call again at any time (every device event, every 30 s).
     pub fn configure(
         &mut self,
         backend: &mut dyn AdbBackend,
@@ -354,6 +539,7 @@ impl Phone {
         }
         self.ensure_reverse(backend, journal, now)?;
         self.stay_awake = self.apply_stay_awake(backend, journal, now)?;
+        self.landscape = self.apply_landscape(backend, journal, now)?;
         self.refresh(journal, now);
         if self.state == PhoneState::Ready {
             self.state = PhoneState::Configured;
@@ -452,7 +638,7 @@ impl Phone {
             if entry.is_none_or(|entry| entry.written_stayon.is_none()) {
                 return Ok(StayAwake::NotRequested);
             }
-            let outcome = restore_parts(backend, journal, &self.serial, false);
+            let outcome = restore_parts(backend, journal, &self.serial, Parts::STAY_ON);
             return Ok(after_undo(outcome));
         }
         let serial = self.serial.clone();
@@ -512,6 +698,107 @@ impl Phone {
         }
     }
 
+    fn apply_landscape(
+        &self,
+        backend: &mut dyn AdbBackend,
+        journal: &mut Journal,
+        now: u64,
+    ) -> Result<Landscape, PhoneError> {
+        if !self.options.keep_landscape {
+            // Values Pulso wrote in an earlier session and could not put back then (the
+            // phone was away) are put back now; the reverse rule and stay awake stay.
+            let entry = journal.get(&self.serial);
+            if entry.is_none_or(|entry| !entry.has_rotation()) {
+                return Ok(Landscape::NotRequested);
+            }
+            let outcome = restore_parts(backend, journal, &self.serial, Parts::ROTATION);
+            return Ok(after_rotation_undo(outcome));
+        }
+        // Both are read before anything is written: auto-rotate is not switched off on a
+        // phone whose rotation cannot be read.
+        let mut found = [0u8; 2];
+        for (slot, (setting, _)) in found.iter_mut().zip(LANDSCAPE) {
+            let Some(current) = read_rotation(backend, &self.serial, setting)? else {
+                let name = setting.name();
+                log::warn!("landscape: {name} could not be read; the rotation is left alone");
+                return Ok(Landscape::Unavailable);
+            };
+            *slot = current;
+        }
+        let mut result = Landscape::AlreadyOn;
+        for (current, (setting, usual)) in found.into_iter().zip(LANDSCAPE) {
+            let target = landscape_target(setting, current, usual);
+            let change = (setting, current, target);
+            match self.apply_rotation(backend, journal, now, change)? {
+                RotationStep::Kept => {}
+                RotationStep::Written if result == Landscape::AlreadyOn => {
+                    result = Landscape::Applied;
+                }
+                RotationStep::Written => {}
+                RotationStep::Failed => {
+                    // The place to hold the screen at comes first: when the phone does not
+                    // take it, auto-rotate is not switched off either.
+                    let name = setting.name();
+                    log::warn!("landscape: {name} could not be changed");
+                    return Ok(Landscape::Unavailable);
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    /// Brings one rotation setting from `current` to `target`, journal first.
+    fn apply_rotation(
+        &self,
+        backend: &mut dyn AdbBackend,
+        journal: &mut Journal,
+        now: u64,
+        (setting, current, target): (RotationSetting, u8, u8),
+    ) -> Result<RotationStep, PhoneError> {
+        let mut entry = self.entry(journal, now);
+        if let Some((_, written)) = entry.rotation(setting) {
+            if written == current {
+                // Applied earlier: the journaled original is kept, not read again.
+                return Ok(match current == target {
+                    true => RotationStep::Written,
+                    false => RotationStep::Failed,
+                });
+            }
+            // The user changed it while Pulso was away: it is theirs now.
+            entry.set_rotation(setting, None);
+        }
+        if current == target {
+            self.store(journal, entry)?;
+            return Ok(RotationStep::Kept);
+        }
+        let Some(command) = commands::put_rotation(setting, target) else {
+            self.store(journal, entry)?;
+            return Ok(RotationStep::Failed);
+        };
+        entry.set_rotation(setting, Some((current, target)));
+        entry.applied_at = now;
+        self.store(journal, entry.clone())?;
+
+        backend.shell(&self.serial, command.as_str())?;
+        match read_rotation(backend, &self.serial, setting)? {
+            Some(value) if value == target => Ok(RotationStep::Written),
+            Some(value) if value == current => {
+                // Nothing changed, so there is nothing to undo.
+                entry.set_rotation(setting, None);
+                self.store(journal, entry)?;
+                Ok(RotationStep::Failed)
+            }
+            Some(value) => {
+                // Neither the old nor the wanted value: the journal says what is there.
+                entry.set_rotation(setting, Some((current, value)));
+                self.store(journal, entry)?;
+                Ok(RotationStep::Failed)
+            }
+            // It cannot be read back: the journal keeps what was asked for.
+            None => Ok(RotationStep::Failed),
+        }
+    }
+
     /// `Configured -> Showing`: wakes the screen and opens the dashboard in a browser.
     /// Safe to call again (reconnect, every 30 s, "Show on phone").
     pub fn show(&mut self, backend: &mut dyn AdbBackend) -> Result<(), PhoneError> {
@@ -557,8 +844,32 @@ impl Phone {
             self.stay_awake = self.apply_stay_awake(backend, journal, now)?;
             return Ok(RestoreOutcome::Nothing);
         }
-        let outcome = restore_parts(backend, journal, &self.serial, false);
+        let outcome = restore_parts(backend, journal, &self.serial, Parts::STAY_ON);
         self.stay_awake = after_undo(outcome);
+        Ok(outcome)
+    }
+
+    /// Turns "keep the phone in landscape" on or off while the phone is in use. Turning it
+    /// off puts the journaled rotation values back; the reverse rule and stay awake stay.
+    /// While the phone is not configured nothing is sent: the next `configure` applies the
+    /// new choice, including the undo of values left on the phone earlier.
+    pub fn set_keep_landscape(
+        &mut self,
+        on: bool,
+        backend: &mut dyn AdbBackend,
+        journal: &mut Journal,
+        now: u64,
+    ) -> Result<RestoreOutcome, PhoneError> {
+        self.options.keep_landscape = on;
+        if self.state < PhoneState::Configured {
+            return Ok(RestoreOutcome::Nothing);
+        }
+        if on {
+            self.landscape = self.apply_landscape(backend, journal, now)?;
+            return Ok(RestoreOutcome::Nothing);
+        }
+        let outcome = restore_parts(backend, journal, &self.serial, Parts::ROTATION);
+        self.landscape = after_rotation_undo(outcome);
         Ok(outcome)
     }
 
@@ -573,6 +884,7 @@ impl Phone {
             self.state = PhoneState::Ready;
         }
         self.stay_awake = StayAwake::NotRequested;
+        self.landscape = Landscape::NotRequested;
         outcome
     }
 }
@@ -592,6 +904,7 @@ mod tests {
         PhoneOptions {
             port: 8080,
             keep_awake: true,
+            keep_landscape: false,
             browser: None,
         }
     }
@@ -608,6 +921,46 @@ mod tests {
         assert_eq!(parse_stay_on(&output("+2\n", Some(0))), None);
         assert_eq!(parse_stay_on(&output("2\n", Some(1))), None);
         assert_eq!(parse_stay_on(&output("2\n", None)), None);
+    }
+
+    #[test]
+    fn rotation_values() {
+        let auto = RotationSetting::Auto;
+        assert_eq!(parse_rotation(auto, &output("0\n", Some(0))), Some(0));
+        assert_eq!(parse_rotation(auto, &output("1\r\n", Some(0))), Some(1));
+        assert_eq!(parse_rotation(auto, &output("2\n", Some(0))), None);
+        let user = RotationSetting::User;
+        assert_eq!(parse_rotation(user, &output("0\n", Some(0))), Some(0));
+        assert_eq!(parse_rotation(user, &output("3\n", Some(0))), Some(3));
+        assert_eq!(parse_rotation(user, &output("4\n", Some(0))), None);
+        assert_eq!(parse_rotation(user, &output("null\n", Some(0))), None);
+        assert_eq!(parse_rotation(user, &output("", Some(0))), None);
+        assert_eq!(parse_rotation(user, &output("-1\n", Some(0))), None);
+        assert_eq!(parse_rotation(user, &output("+1\n", Some(0))), None);
+        assert_eq!(parse_rotation(user, &output("10\n", Some(0))), None);
+        assert_eq!(parse_rotation(user, &output("1\n", Some(1))), None);
+        assert_eq!(parse_rotation(user, &output("1\n", None)), None);
+    }
+
+    #[test]
+    fn landscape_is_one_quarter_turn_with_auto_rotate_off() {
+        assert_eq!(LANDSCAPE[0], (RotationSetting::User, 1));
+        assert_eq!(LANDSCAPE[1], (RotationSetting::Auto, 0));
+        for (setting, target) in LANDSCAPE {
+            assert!(commands::put_rotation(setting, target).is_some());
+        }
+    }
+
+    #[test]
+    fn the_other_landscape_is_kept() {
+        let user = RotationSetting::User;
+        assert_eq!(landscape_target(user, 0, 1), 1);
+        assert_eq!(landscape_target(user, 1, 1), 1);
+        assert_eq!(landscape_target(user, 2, 1), 1);
+        assert_eq!(landscape_target(user, 3, 1), 3);
+        let auto = RotationSetting::Auto;
+        assert_eq!(landscape_target(auto, 0, 0), 0);
+        assert_eq!(landscape_target(auto, 1, 0), 0);
     }
 
     #[test]
@@ -650,6 +1003,15 @@ mod tests {
         let waiting = StayAwake::RestorePending;
         assert_eq!(after_undo(RestoreOutcome::Pending), waiting);
         assert_eq!(after_undo(RestoreOutcome::StayAwakeStuck), waiting);
+        assert_eq!(after_undo(RestoreOutcome::RotationStuck), waiting);
+
+        let done = Landscape::NotRequested;
+        assert_eq!(after_rotation_undo(RestoreOutcome::Nothing), done);
+        assert_eq!(after_rotation_undo(RestoreOutcome::Restored), done);
+        let waiting = Landscape::RestorePending;
+        assert_eq!(after_rotation_undo(RestoreOutcome::Pending), waiting);
+        assert_eq!(after_rotation_undo(RestoreOutcome::StayAwakeStuck), waiting);
+        assert_eq!(after_rotation_undo(RestoreOutcome::RotationStuck), waiting);
     }
 
     #[test]

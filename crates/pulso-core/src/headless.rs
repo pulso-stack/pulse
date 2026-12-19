@@ -21,8 +21,8 @@ use crate::status::{AppStatus, StatusSender};
 /// Shared flag that asks every worker to stop; set it to true to shut down.
 pub type StopFlag = std::sync::Arc<std::sync::atomic::AtomicBool>;
 
-/// The phone-side loop (track devices, reverse, stay awake, open page, restore); implemented
-/// in `pulso-adb`.
+/// The phone-side loop (track devices, reverse, stay awake, landscape, open page, restore);
+/// implemented in `pulso-adb`.
 pub trait PhoneService: Send {
     /// Runs until `stop` is set; `port` is the port the HTTP server listens on.
     fn run(&mut self, port: u16, status: &StatusSender, stop: &StopFlag);

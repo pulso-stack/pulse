@@ -208,7 +208,7 @@ height=393
 cat > "$out/old-rules.html" <<'EOF'
 <style>
   @media (orientation: landscape) {
-    #app.has-ai { grid-template-rows: 1fr 1fr auto; }
+    #app.has-ai { grid-template-rows: 1fr auto; }
     #aiList { column-count: 1; }
   }
 </style>

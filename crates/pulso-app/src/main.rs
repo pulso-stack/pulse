@@ -372,6 +372,7 @@ mod desktop {
                 serial: config.serial.clone(),
                 browser: config.browser.clone(),
                 keep_awake: config.keep_awake,
+                keep_landscape: config.keep_landscape,
                 keep_phone: config.keep_phone,
                 consent,
                 user_folder: None,

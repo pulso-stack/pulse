@@ -13,7 +13,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
-use crate::commands;
+use crate::commands::{self, RotationSetting};
 
 /// File name of the journal inside Pulso's data directory.
 pub const JOURNAL_FILE: &str = "phone-journal.json";
@@ -42,6 +42,21 @@ pub struct JournalEntry {
     pub original_stayon: Option<u8>,
     /// The value found on the phone after Pulso's change.
     pub written_stayon: Option<u8>,
+    /// `accelerometer_rotation` (auto-rotate) before Pulso changed it; `None` when it was not
+    /// changed. The four rotation fields are left out of the file while they are `None`, so
+    /// a journal without them reads the same as one written before they existed. A Pulso
+    /// from before these fields ignores a journal that holds one of them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_auto_rotation: Option<u8>,
+    /// The value found on the phone after Pulso's change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_auto_rotation: Option<u8>,
+    /// `user_rotation` before Pulso changed it; `None` when it was not changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub original_user_rotation: Option<u8>,
+    /// The value found on the phone after Pulso's change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_user_rotation: Option<u8>,
     /// When the last change was applied, or when the phone was last set up while this
     /// entry existed (renewed at most once a day), in seconds since the Unix epoch.
     pub applied_at: u64,
@@ -55,19 +70,65 @@ impl JournalEntry {
             reverse_created: false,
             original_stayon: None,
             written_stayon: None,
+            original_auto_rotation: None,
+            written_auto_rotation: None,
+            original_user_rotation: None,
+            written_user_rotation: None,
             applied_at: now,
         }
     }
 
     /// Returns true when there is nothing to undo.
     pub fn is_empty(&self) -> bool {
-        !self.reverse_created && self.written_stayon.is_none()
+        !self.reverse_created && !self.has_setting_to_restore()
+    }
+
+    /// Returns true when a setting of the phone (stay awake or the rotation) still holds a
+    /// value Pulso wrote.
+    pub fn has_setting_to_restore(&self) -> bool {
+        self.written_stayon.is_some() || self.has_rotation()
+    }
+
+    /// Returns true when one of the two rotation settings still holds a value Pulso wrote.
+    pub fn has_rotation(&self) -> bool {
+        self.written_auto_rotation.is_some() || self.written_user_rotation.is_some()
+    }
+
+    /// What Pulso did to one rotation setting, as `(original, written)`; `None` when Pulso
+    /// did not change it.
+    pub fn rotation(&self, setting: RotationSetting) -> Option<(u8, u8)> {
+        let (original, written) = match setting {
+            RotationSetting::Auto => (self.original_auto_rotation, self.written_auto_rotation),
+            RotationSetting::User => (self.original_user_rotation, self.written_user_rotation),
+        };
+        original.zip(written)
+    }
+
+    /// Records what Pulso did to one rotation setting; `None` forgets it.
+    pub fn set_rotation(&mut self, setting: RotationSetting, change: Option<(u8, u8)>) {
+        let (original, written) = change.unzip();
+        match setting {
+            RotationSetting::Auto => {
+                self.original_auto_rotation = original;
+                self.written_auto_rotation = written;
+            }
+            RotationSetting::User => {
+                self.original_user_rotation = original;
+                self.written_user_rotation = written;
+            }
+        }
     }
 
     fn is_sane(&self) -> bool {
-        let original_ok = self.original_stayon.is_none_or(|value| value <= 7);
-        let written_ok = self.written_stayon.is_none_or(|value| value <= 7);
-        self.port != 0 && original_ok && written_ok
+        let in_range = |value: Option<u8>, max: u8| value.is_none_or(|value| value <= max);
+        let stay_on_ok = in_range(self.original_stayon, 7) && in_range(self.written_stayon, 7);
+        let max = RotationSetting::Auto.max_value();
+        let auto_ok =
+            in_range(self.original_auto_rotation, max) && in_range(self.written_auto_rotation, max);
+        let max = RotationSetting::User.max_value();
+        let user_ok =
+            in_range(self.original_user_rotation, max) && in_range(self.written_user_rotation, max);
+        self.port != 0 && stay_on_ok && auto_ok && user_ok
     }
 }
 
@@ -252,7 +313,7 @@ mod tests {
             reverse_created: true,
             original_stayon: Some(0),
             written_stayon: Some(2),
-            applied_at: now,
+            ..JournalEntry::new(8080, now)
         }
     }
 
@@ -361,6 +422,96 @@ mod tests {
         let mut only_reverse = JournalEntry::new(8080, 1);
         only_reverse.reverse_created = true;
         assert!(!only_reverse.is_empty());
+    }
+
+    #[test]
+    fn a_file_from_before_the_rotation_fields_still_loads() {
+        let path = temp_file("old");
+        let stored = r#"{"version":1,"phones":{"a1b2c3d4":{"port":8080,"reverse_created":true,
+            "original_stayon":0,"written_stayon":2,"applied_at":1000}}}"#;
+        write_atomic(&path, stored.as_bytes()).expect("write");
+        let mut journal = Journal::load(&path, 1000);
+        let loaded = journal.get("a1b2c3d4").expect("the old entry").clone();
+        assert_eq!(loaded, entry(1000));
+        assert!(!loaded.has_rotation());
+        assert_eq!(loaded.rotation(RotationSetting::Auto), None);
+        assert_eq!(loaded.rotation(RotationSetting::User), None);
+
+        // Written again without a rotation change, the file has no rotation field: a Pulso
+        // from before them can still read it.
+        let mut renewed = loaded;
+        renewed.applied_at = 2000;
+        journal.set("a1b2c3d4", renewed).expect("write");
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(!text.contains("rotation"), "{text}");
+        cleanup(&path);
+    }
+
+    #[test]
+    fn rotation_changes_survive_a_reload() {
+        let path = temp_file("rotation");
+        let mut journal = Journal::load(&path, 1000);
+        let mut changed = entry(1000);
+        changed.set_rotation(RotationSetting::Auto, Some((1, 0)));
+        changed.set_rotation(RotationSetting::User, Some((3, 1)));
+        journal.set("a1b2c3d4", changed.clone()).expect("write");
+
+        let reloaded = Journal::load(&path, 2000);
+        let loaded = reloaded.get("a1b2c3d4").expect("journaled");
+        assert_eq!(loaded, &changed);
+        assert_eq!(loaded.original_auto_rotation, Some(1));
+        assert_eq!(loaded.written_auto_rotation, Some(0));
+        assert_eq!(loaded.rotation(RotationSetting::Auto), Some((1, 0)));
+        assert_eq!(loaded.rotation(RotationSetting::User), Some((3, 1)));
+        assert!(loaded.has_rotation());
+        assert!(loaded.has_setting_to_restore());
+        cleanup(&path);
+    }
+
+    #[test]
+    fn rotation_values_out_of_range_are_dropped_or_refused() {
+        let path = temp_file("rotation-range");
+        let stored = r#"{"version":1,"phones":{
+            "auto":{"port":8080,"reverse_created":true,"original_stayon":null,
+                "written_stayon":null,"original_auto_rotation":2,"written_auto_rotation":0,
+                "applied_at":1000},
+            "user":{"port":8080,"reverse_created":true,"original_stayon":null,
+                "written_stayon":null,"original_user_rotation":0,"written_user_rotation":4,
+                "applied_at":1000},
+            "good":{"port":8080,"reverse_created":false,"original_stayon":null,
+                "written_stayon":null,"original_user_rotation":3,"written_user_rotation":1,
+                "applied_at":1000}}}"#;
+        write_atomic(&path, stored.as_bytes()).expect("write");
+        let mut journal = Journal::load(&path, 1000);
+        assert_eq!(journal.serials(), ["good"]);
+
+        let mut bad = entry(1000);
+        bad.written_auto_rotation = Some(2);
+        assert!(journal.set("bad", bad).is_err());
+        let mut bad = entry(1000);
+        bad.original_user_rotation = Some(4);
+        assert!(journal.set("bad", bad).is_err());
+        assert_eq!(journal.len(), 1);
+        cleanup(&path);
+    }
+
+    #[test]
+    fn rotation_is_something_to_undo() {
+        let mut only_rotation = JournalEntry::new(8080, 1);
+        assert!(!only_rotation.has_setting_to_restore());
+        only_rotation.set_rotation(RotationSetting::User, Some((0, 1)));
+        assert!(!only_rotation.is_empty());
+        assert!(only_rotation.has_rotation());
+        assert!(only_rotation.has_setting_to_restore());
+        assert_eq!(only_rotation.rotation(RotationSetting::Auto), None);
+        only_rotation.set_rotation(RotationSetting::User, None);
+        assert!(only_rotation.is_empty());
+        assert_eq!(only_rotation, JournalEntry::new(8080, 1));
+
+        let mut only_stay_on = JournalEntry::new(8080, 1);
+        only_stay_on.written_stayon = Some(2);
+        assert!(only_stay_on.has_setting_to_restore());
+        assert!(!only_stay_on.has_rotation());
     }
 
     #[test]

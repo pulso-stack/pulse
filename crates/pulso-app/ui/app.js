@@ -231,6 +231,7 @@
 
     setChecked('set_autostart', next.settings.autostart);
     setChecked('set_keep_awake', next.settings.keepAwake);
+    setChecked('set_keep_landscape', next.settings.keepLandscape);
     setChecked('set_keep_phone', next.settings.keepPhone);
     for (var name in next.settings.cards) {
       if (Object.prototype.hasOwnProperty.call(next.settings.cards, name)) {

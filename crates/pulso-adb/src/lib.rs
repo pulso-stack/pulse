@@ -1,5 +1,6 @@
 //! Pulso adb: talks to Google's adb server over its smart-socket protocol, drives the phone
-//! (reverse, stay awake, open page, restore) and downloads the pinned platform-tools.
+//! (reverse, stay awake, landscape, open page, restore) and downloads the pinned
+//! platform-tools.
 //!
 //! `AdbBackend` and `ListenerOwner` are the interfaces frozen in M0. The adb server is an
 //! untrusted peer: every read is bounded and every field validated.

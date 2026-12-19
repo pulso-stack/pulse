@@ -5,6 +5,7 @@
 use std::io::Cursor;
 
 use libfuzzer_sys::fuzz_target;
+use pulso_adb::commands::RotationSetting;
 use pulso_adb::{browser, devices, phone, pin, wire};
 
 /// Same order of magnitude as the caps the client uses, small enough to keep runs fast.
@@ -26,6 +27,8 @@ fuzz_target!(|data: &[u8]| {
     // Shell output with the exit-status marker, then the parsers of its stdout.
     let output = wire::split_shell_output(data);
     let _ = phone::parse_stay_on(&output);
+    let _ = phone::parse_rotation(RotationSetting::Auto, &output);
+    let _ = phone::parse_rotation(RotationSetting::User, &output);
     let _ = browser::parse_enabled_packages(&output.stdout);
 
     // Text read from a local platform-tools folder and the pin file format.

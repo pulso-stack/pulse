@@ -68,6 +68,10 @@ pub fn perform(app: &AppHandle, core: &Arc<AppCore>, action: Action) -> Option<S
             core.update_config(|config| config.keep_awake = on);
             core.phone(PhoneCommand::SetKeepAwake(on));
         }
+        Action::Switch(ActionId::SetKeepLandscape, on) => {
+            core.update_config(|config| config.keep_landscape = on);
+            core.phone(PhoneCommand::SetKeepLandscape(on));
+        }
         Action::Switch(ActionId::SetAutostart, on) => {
             set_autostart(core, on);
             tray::refresh(app);
@@ -162,6 +166,7 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
         // These need a value and arrive as `Action::ChoosePhone` / `Action::Switch`.
         ActionId::ChoosePhone
         | ActionId::SetKeepAwake
+        | ActionId::SetKeepLandscape
         | ActionId::SetAutostart
         | ActionId::SetKeepPhone
         | ActionId::SetCard(_) => {}
