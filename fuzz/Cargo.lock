@@ -452,7 +452,7 @@ dependencies = [
 
 [[package]]
 name = "pulso-adb"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "log",
  "pulso-core",
@@ -466,7 +466,7 @@ dependencies = [
 
 [[package]]
 name = "pulso-core"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "flexi_logger",
  "httparse",

@@ -2689,7 +2689,7 @@ dependencies = [
 
 [[package]]
 name = "pulso-adb"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "log",
  "pulso-core",
@@ -2703,7 +2703,7 @@ dependencies = [
 
 [[package]]
 name = "pulso-app"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "log",
  "pulso-adb",
@@ -2721,7 +2721,7 @@ dependencies = [
 
 [[package]]
 name = "pulso-cli"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "log",
  "pulso-adb",
@@ -2732,7 +2732,7 @@ dependencies = [
 
 [[package]]
 name = "pulso-core"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "flexi_logger",
  "httparse",
@@ -2744,7 +2744,7 @@ dependencies = [
 
 [[package]]
 name = "pulso-install"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "libc",
  "log",
@@ -2755,7 +2755,7 @@ dependencies = [
 
 [[package]]
 name = "pulso-metrics"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 dependencies = [
  "libc",
  "log",

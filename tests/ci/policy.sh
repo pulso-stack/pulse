@@ -151,6 +151,20 @@ scan "std::process::Command is only allowed in the files listed in tests/ci/poli
   'process::Command|(^|[^A-Za-z0-9_])Command::new' "${others[@]}"
 
 # ---------------------------------------------------------------------------
+section "Release: the workspace version has its hand-written notes"
+
+ws_version="$(tr -d '\r' < Cargo.toml | sed -n '/^\[workspace\.package\]/,/^\[/s/^version[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+if [ -z "$ws_version" ]; then
+  fail Cargo.toml 1 "no version in [workspace.package]"
+else
+  notes_out="$(VERSION="$ws_version" TAG="v$ws_version" SIGNED=false MACOS=false PRERELEASE=true REPO=pulso-stack/pulse bash tests/ci/release-notes.sh 2> /dev/null || true)"
+  for heading in "## What's new" '## Known limits' '## Download' '## Check your download'; do
+    [ "$(tr -d '\r' <<< "$notes_out" | grep -cxF "$heading")" = 1 ] ||
+      fail .github/release-notes-template.md 1 "the notes of $ws_version need '$heading' exactly once (.github/release-notes/$ws_version.md)"
+  done
+fi
+
+# ---------------------------------------------------------------------------
 section "index.html: no external resources, same bytes on every OS"
 
 if [ -f index.html ]; then
