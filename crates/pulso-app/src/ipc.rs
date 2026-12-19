@@ -8,6 +8,7 @@
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use pulso_core::cards::Cards;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, State, WebviewWindow};
@@ -46,6 +47,8 @@ pub struct Settings {
     pub serial_tail: Option<String>,
     /// Browser package, `None` = automatic.
     pub browser: Option<String>,
+    /// The cards of the dashboard: true while a card is shown.
+    pub cards: Cards,
 }
 
 /// Everything the window shows, read twice a second.
@@ -164,6 +167,7 @@ pub fn ui_state(core: &AppCore) -> UiState {
         keep_phone: config.keep_phone,
         serial_tail: config.serial.as_deref().map(tail),
         browser: config.browser.clone(),
+        cards: config.cards,
     };
     let view = match core.in_setup() {
         true => "setup",

@@ -178,6 +178,12 @@ total memory come from NVIDIA's `nvidia-smi` when an NVIDIA driver is installed.
 GPU card shows usage and memory in use only; the GPU name and total memory for other GPUs are
 planned.
 
+**You choose the cards.** Open the Pulso window and look under **Dashboard cards**. Each card
+(Clock, AI agents, CPU, Memory, GPU, Network, Disks) has a switch, and all of them are on at
+first. Turn a card off and it disappears from the phone within two seconds; the cards that are
+left share the screen. Turn it on to get it back. While a card is off, Pulso does not send its
+data to the page (for the clock card, that is the computer name).
+
 ## AI coding agents (optional)
 
 The phone sits next to the keyboard, so it can tell you when Claude Code needs your answer while
@@ -335,7 +341,10 @@ Actions (the maintainer's PC runs Smart App Control). The Rust workspace lives i
 Tools and versions are pinned in `mise.toml` / `mise.lock` and `rust-toolchain.toml`; CI installs
 them with `jdx/mise-action`. Compiler errors show up as public annotations on the workflow run.
 The `/api/stats` contract and `index.html` are the same as in the script version, and
-`tests/smoke.ps1` runs unchanged against both.
+`tests/smoke.ps1` runs unchanged against both. One optional key is newer: `hidden` lists the
+cards the user turned off. A program that reads `/api/stats` should look at it first, because
+the section of a hidden card is empty: zeros for CPU, memory and network, an empty `host`
+without the clock, no GPU, and no disks and no `uptime` without the Disks card.
 
 ### The older PowerShell / Perl version
 

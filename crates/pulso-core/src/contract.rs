@@ -17,8 +17,9 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Map, Value};
 
+use crate::cards;
 use crate::http::client::{self, LoopbackUrl};
-use crate::model::{Stats, round1};
+use crate::model::{Card, Stats, round1};
 
 /// Schema for every server, v0 included.
 pub const V0_COMPAT_SCHEMA: &str = include_str!("../tests/golden/stats.v0-compat.schema.json");
@@ -372,6 +373,7 @@ fn strict_rules(json: &str, problems: &mut Vec<String>) {
     if stats.ram.used > stats.ram.total {
         problems.push("$.ram.used: more than ram.total".to_string());
     }
+    hidden_rules(&stats, problems);
     let gpu_usage = stats.gpu.as_ref().and_then(|gpu| gpu.usage);
     let mut percentages: Vec<(&str, f64)> = Vec::new();
     percentages.extend(stats.cpu.total.map(|total| ("$.cpu.total", total)));
@@ -401,6 +403,27 @@ fn strict_rules(json: &str, problems: &mut Vec<String>) {
                 "$.disks[]: {name} has more free space than its size"
             ));
         }
+    }
+}
+
+/// The rules of the `hidden` list: no card twice, no data in the section of a hidden card, and
+/// a shown card must have the two values the schema allows to be empty (`host`, `ram.total`).
+fn hidden_rules(stats: &Stats, problems: &mut Vec<String>) {
+    let shows = |card: Card| !stats.hidden.contains(&card);
+    if shows(Card::Clock) && stats.host.is_empty() {
+        problems.push("$.host: empty although the clock card is shown".to_string());
+    }
+    if shows(Card::Ram) && stats.ram.total == 0 {
+        problems.push("$.ram.total: 0 although the memory card is shown".to_string());
+    }
+    let repeated = |(index, card): (usize, &Card)| stats.hidden[..index].contains(card);
+    if stats.hidden.iter().enumerate().any(repeated) {
+        problems.push("$.hidden: a card is named twice".to_string());
+    }
+    let mut emptied = stats.clone();
+    cards::hide(&mut emptied, &stats.hidden);
+    if emptied != *stats {
+        problems.push("$.hidden: a hidden card still has data in its section".to_string());
     }
 }
 

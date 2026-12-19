@@ -13,6 +13,7 @@ use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::atomic;
+use crate::cards::Cards;
 use crate::error::CoreError;
 use crate::validate::{is_valid_package, is_valid_port, is_valid_serial, is_valid_version};
 
@@ -110,6 +111,8 @@ pub struct Config {
     pub ai_usage: bool,
     /// "Show Codex's usage limits" is on: only then does Pulso read Codex's session logs.
     pub ai_codex: bool,
+    /// Which cards the dashboard shows; every card is shown unless the user turned it off.
+    pub cards: Cards,
 }
 
 impl Default for Config {
@@ -127,6 +130,7 @@ impl Default for Config {
             ai_waiting: false,
             ai_usage: false,
             ai_codex: false,
+            cards: Cards::default(),
         }
     }
 }
@@ -163,6 +167,10 @@ impl Config {
         let value: serde_json::Value = serde_json::from_str(text)?;
         if !value.is_object() {
             return invalid("the settings file must hold one JSON object");
+        }
+        // The same for the cards: a list of true and false would be read by position.
+        if value.get("cards").is_some_and(|cards| !cards.is_object()) {
+            return invalid("cards");
         }
         let config: Self = serde_json::from_value(value)?;
         config.validate()?;
@@ -213,6 +221,7 @@ fn invalid<T>(what: &str) -> Result<T, CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::model::Card;
     use std::path::PathBuf;
 
     fn scratch_dir(name: &str) -> PathBuf {
@@ -232,7 +241,9 @@ mod tests {
         let expected = "{\n  \"port\": \"auto\",\n  \"last_port\": null,\n  \"serial\": null,\n  \
             \"browser\": null,\n  \"keep_awake\": true,\n  \"keep_landscape\": false,\n  \
             \"keep_phone\": false,\n  \
-            \"autostart\": true,\n  \"adb_consent_version\": null,\n  \"ai_waiting\": false,\n  \"ai_usage\": false,\n  \"ai_codex\": false\n}\n";
+            \"autostart\": true,\n  \"adb_consent_version\": null,\n  \"ai_waiting\": false,\n  \"ai_usage\": false,\n  \"ai_codex\": false,\n  \
+            \"cards\": {\n    \"clock\": true,\n    \"ai\": true,\n    \"cpu\": true,\n    \
+            \"ram\": true,\n    \"gpu\": true,\n    \"net\": true,\n    \"disks\": true\n  }\n}\n";
         assert_eq!(text, expected);
         assert_eq!(Config::from_json(&text).unwrap(), Config::default());
     }
@@ -252,9 +263,12 @@ mod tests {
             ai_waiting: true,
             ai_usage: true,
             ai_codex: true,
+            cards: Cards::without(&[Card::Clock, Card::Gpu]),
         };
         let text = config.to_json().unwrap();
         assert!(text.contains("\"port\": 9090"));
+        assert!(text.contains("\"clock\": false"));
+        assert!(text.contains("\"cpu\": true"));
         assert_eq!(Config::from_json(&text).unwrap(), config);
     }
 
@@ -276,6 +290,20 @@ mod tests {
     fn unknown_keys_are_rejected() {
         let result = Config::from_json("{\"port\": \"auto\", \"theme\": \"dark\"}");
         assert!(matches!(result, Err(CoreError::Json(_))));
+        let result = Config::from_json("{\"cards\": {\"battery\": false}}");
+        assert!(matches!(result, Err(CoreError::Json(_))));
+    }
+
+    #[test]
+    fn every_card_is_shown_unless_its_key_is_false() {
+        // A settings file written before the cards could be hidden.
+        let old = "{\"keep_awake\": false, \"ai_usage\": true}";
+        assert_eq!(Config::from_json(old).unwrap().cards, Cards::default());
+        let some = Config::from_json("{\"cards\": {\"gpu\": false, \"net\": false}}").unwrap();
+        assert_eq!(some.cards.hidden(), [Card::Gpu, Card::Net]);
+        assert!(some.cards.shows(Card::Cpu));
+        let empty = Config::from_json("{\"cards\": {}}").unwrap();
+        assert_eq!(empty, Config::default());
     }
 
     #[test]
@@ -289,6 +317,7 @@ mod tests {
             "{\"port\": null}",
             "{\"last_port\": \"8080\"}",
             "{\"keep_awake\": 1}",
+            "{\"cards\": {\"gpu\": \"off\"}}",
             "{\"keep_landscape\": \"on\"}",
             "{\"port\": \"auto\"",
             "",
@@ -301,6 +330,9 @@ mod tests {
             let result = Config::from_json(text);
             let refused = matches!(result, Err(CoreError::InvalidConfig(_)));
             assert!(refused, "{text}");
+        }
+        for text in ["{\"cards\": [false]}", "{\"cards\": null}"] {
+            assert!(is_invalid(Config::from_json(text), "cards"), "{text}");
         }
         let last_port = Config::from_json("{\"last_port\": 80}");
         assert!(is_invalid(last_port, "last_port"));

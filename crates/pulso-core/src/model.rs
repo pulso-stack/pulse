@@ -38,6 +38,11 @@ pub struct Stats {
     /// agent has reported anything, so a document without it keeps the contract.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai: Option<Ai>,
+    /// Cards the user turned off in the Pulso window (`pulso_core::cards`). Optional and added
+    /// after v0: absent (not empty) while every card is shown. The section of a hidden card
+    /// carries no data: an empty `host`, zeros, an empty list, null or no `ai` at all.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden: Vec<Card>,
 }
 
 /// Processor usage in percent.
@@ -102,6 +107,58 @@ pub struct Gpu {
     /// Dedicated memory installed, bytes.
     #[serde(rename = "memTotal")]
     pub mem_total: Option<u64>,
+}
+
+/// A card of the dashboard page, by the name used in `hidden`, in the settings file and in the
+/// `data-card` attributes of `index.html`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Card {
+    /// Clock, date, computer name and connection state.
+    Clock,
+    /// AI coding agents.
+    Ai,
+    /// Processor.
+    Cpu,
+    /// Memory.
+    Ram,
+    /// Graphics adapter.
+    Gpu,
+    /// Network.
+    Net,
+    /// Disks and the time since boot.
+    Disks,
+}
+
+impl Card {
+    /// Every card, in the order the page shows them.
+    pub const ALL: [Self; 7] = [
+        Self::Clock,
+        Self::Ai,
+        Self::Cpu,
+        Self::Ram,
+        Self::Gpu,
+        Self::Net,
+        Self::Disks,
+    ];
+
+    /// The name used in the contract and in the settings file.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Clock => "clock",
+            Self::Ai => "ai",
+            Self::Cpu => "cpu",
+            Self::Ram => "ram",
+            Self::Gpu => "gpu",
+            Self::Net => "net",
+            Self::Disks => "disks",
+        }
+    }
+
+    /// The card with this name.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|card| card.as_str() == name)
+    }
 }
 
 /// What the AI coding agents on this PC are doing (`pulso_core::ai`). Only states, ages, short
@@ -243,6 +300,7 @@ mod tests {
             gpu: Some(gpu),
             error: None,
             ai: None,
+            hidden: Vec::new(),
         }
     }
 
@@ -298,6 +356,29 @@ mod tests {
     fn unknown_keys_are_rejected() {
         let text = r#"{"used":1,"total":2,"extra":3}"#;
         assert!(serde_json::from_str::<Ram>(text).is_err());
+    }
+
+    #[test]
+    fn card_names_match_their_serialized_form() {
+        for card in Card::ALL {
+            let value = serde_json::to_value(card).unwrap();
+            assert_eq!(value, json!(card.as_str()));
+            assert_eq!(Card::from_name(card.as_str()), Some(card));
+        }
+        assert_eq!(Card::from_name("Clock"), None);
+        assert_eq!(Card::from_name(""), None);
+    }
+
+    #[test]
+    fn hidden_cards_are_listed_only_when_there_are_some() {
+        let mut stats = sample();
+        let value = serde_json::to_value(&stats).unwrap();
+        assert_eq!(value.get("hidden"), None);
+        stats.hidden = vec![Card::Gpu, Card::Disks];
+        let value = serde_json::to_value(&stats).unwrap();
+        assert_eq!(value.get("hidden"), Some(&json!(["gpu", "disks"])));
+        let text = serde_json::to_string(&stats).unwrap();
+        assert_eq!(serde_json::from_str::<Stats>(&text).unwrap(), stats);
     }
 
     #[test]

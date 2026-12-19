@@ -80,6 +80,14 @@ pub fn perform(app: &AppHandle, core: &Arc<AppCore>, action: Action) -> Option<S
             core.update_config(|config| config.keep_phone = on);
             core.phone(PhoneCommand::SetKeepPhone(on));
         }
+        // The collector follows `core.cards`, so the phone shows the change with its next poll.
+        // Both are set under the settings lock, so two quick clicks cannot leave them apart.
+        Action::Switch(ActionId::SetCard(card), on) => {
+            core.update_config(|config| {
+                config.cards.set(card, on);
+                core.cards.set(card, on);
+            });
+        }
         Action::Switch(..) => {}
     }
     None
@@ -160,7 +168,8 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
         | ActionId::SetKeepAwake
         | ActionId::SetKeepLandscape
         | ActionId::SetAutostart
-        | ActionId::SetKeepPhone => {}
+        | ActionId::SetKeepPhone
+        | ActionId::SetCard(_) => {}
     }
     None
 }

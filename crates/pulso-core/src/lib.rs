@@ -9,6 +9,7 @@
 
 pub mod ai;
 pub mod atomic;
+pub mod cards;
 pub mod config;
 pub mod contract;
 pub mod error;

@@ -13,6 +13,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use pulso_core::ai::{AiReader, codex};
+use pulso_core::cards::{self, CardSwitches};
 use pulso_core::config::{Config, PortSetting};
 use pulso_core::headless::{self, HeadlessParts, PhoneService, Running};
 use pulso_core::paths::AppPaths;
@@ -94,6 +95,8 @@ pub struct AppCore {
     pub probe: SelftestProbe,
     /// The "AI coding tools" section: switches shared with the collector, last problem.
     pub ai: AiPanel,
+    /// Which dashboard cards are shown, shared with the collector.
+    pub cards: Arc<CardSwitches>,
     /// Registration with the quit channel (M7), kept for the life of the process.
     _quit_registration: Mutex<Option<RunningInstance>>,
 }
@@ -122,6 +125,7 @@ impl AppCore {
             }
         };
         let ai = AiPanel::new(&file_config);
+        let cards = CardSwitches::new(&file_config.cards);
         Self {
             paths,
             start,
@@ -144,6 +148,7 @@ impl AppCore {
             scenario,
             probe: SelftestProbe::default(),
             ai,
+            cards,
             _quit_registration: Mutex::new(None),
         }
     }
@@ -333,11 +338,14 @@ pub fn start_services(core: &Arc<AppCore>) {
                 }
                 let config = core.config();
                 let parts = HeadlessParts {
-                    sampler: pulso_core::ai::with_reader(
-                        pulso_metrics::system_sampler(),
-                        AiReader::new(core.paths.ai_dir())
-                            .with_switches(Arc::clone(&core.ai.switches))
-                            .with_codex(codex::home()),
+                    sampler: cards::with_cards(
+                        pulso_core::ai::with_reader(
+                            pulso_metrics::system_sampler(),
+                            AiReader::new(core.paths.ai_dir())
+                                .with_switches(Arc::clone(&core.ai.switches))
+                                .with_codex(codex::home()),
+                        ),
+                        Arc::clone(&core.cards),
                     ),
                     phone: Some(phone_service(&core, &config)),
                     status: core.status_tx.clone(),

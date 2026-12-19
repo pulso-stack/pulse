@@ -60,6 +60,7 @@ impl Sampler for FakeSampler {
             gpu: Some(gpu),
             error: None,
             ai: None,
+            hidden: Vec::new(),
         }
     }
 }
