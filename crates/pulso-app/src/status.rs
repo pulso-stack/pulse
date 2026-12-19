@@ -596,7 +596,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "ai.waiting.about",
-        "Pulso adds its own hook entries to Claude Code's settings (.claude/settings.json in your user folder), next to yours. The hook keeps only the state (working, waiting for you, done) and when it began, on this PC: nothing from your conversations. Turn off removes only Pulso's entries.",
+        "Pulso adds its own hook entries to Claude Code's settings (.claude/settings.json in your user folder), next to yours. The hook keeps only the state (working, waiting for you, done) and when it began, on this PC: nothing from your conversations. To tell a question from a finished task it looks at whether Claude's last answer ends with a question mark. Turn off removes only Pulso's entries.",
     ),
     (
         "ai.usage.label",
