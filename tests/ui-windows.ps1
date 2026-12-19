@@ -212,6 +212,9 @@ $fakeAdb = {
     }
 
     while ($true) {
+        # Never blocked in AcceptTcpClient: Stop-Job cannot interrupt that call and gives up only
+        # after two minutes. A client that connects meanwhile waits in the backlog.
+        while (-not $listener.Pending()) { Start-Sleep -Milliseconds 20 }
         $client = $listener.AcceptTcpClient()
         if ($Hang) {
             [void]$held.Add($client)
