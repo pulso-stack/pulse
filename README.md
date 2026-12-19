@@ -69,6 +69,8 @@ then, Mac users can run the [older Perl version](#the-older-powershell--perl-ver
    and tap **Allow**.
 
 The dashboard opens by itself in a browser on the phone. Tap the screen once for full screen.
+A tap also shows a round button in the corner for a few seconds: it turns the page between upright
+and landscape, also on a phone that does not turn by itself.
 If no browser opens, the Pulso window says what to do.
 
 ## Code signing policy
@@ -311,9 +313,14 @@ also need the browser's battery saver turned off in the phone's app settings.
 **The page does not turn when I turn the phone**
 The page turns only when Android itself turns the screen. For that, auto-rotate must be on in the
 phone's quick settings and the phone's rotation sensor must work. Try another app: if nothing
-turns there either, the cause is the phone, not Pulso. To get the dashboard in landscape anyway,
-turn on **Keep the phone in landscape** in the Pulso window. It turns the screen over the USB
-cable and needs no sensor. Pulso puts the phone's rotation settings back when it quits.
+turns there either, the cause is the phone, not Pulso. There are two ways to turn
+the dashboard anyway, and neither needs the sensor:
+
+- Tap the page, then the round button in the corner. It turns only the dashboard, only in full
+  screen, and changes no setting of the phone. The page keeps that direction until it is loaded
+  again. If the button is not there, the browser on the phone cannot do this.
+- Turn on **Keep the phone in landscape** in the Pulso window. It turns the whole phone over the
+  USB cable, without a tap. Pulso puts the phone's rotation settings back when it quits.
 
 ## Security
 

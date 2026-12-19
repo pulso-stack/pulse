@@ -2,6 +2,7 @@
 # on a phone viewport. tests/ci/page-csp.sh fails on any CSP violation, on a missing header, or
 # when the page script did not run; a control page first proves that Chrome's log shows
 # violations at all. It also checks the page with some and with all cards turned off.
+# tests/ci/page-turn.sh checks the button that turns the page.
 #
 # tests/ci/page-layout.sh then measures the layout on a phone screen in landscape with a full AI
 # card and fails when something is cut off; its control is the page with the old grid rules.
@@ -33,6 +34,7 @@ on:
       - 'crates/pulso-adb/**'
       - 'Cargo.lock'
       - 'tests/ci/page-csp.sh'
+      - 'tests/ci/page-turn.sh'
       - 'tests/ci/page-layout.sh'
       - '.github/workflows/page.yml'
   pull_request:
@@ -44,6 +46,7 @@ on:
       - 'crates/pulso-adb/**'
       - 'Cargo.lock'
       - 'tests/ci/page-csp.sh'
+      - 'tests/ci/page-turn.sh'
       - 'tests/ci/page-layout.sh'
       - '.github/workflows/page.yml'
   schedule:
@@ -85,6 +88,8 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Build pulso-headless
         run: cargo build --locked -p pulso-cli --bin pulso-headless
+      - name: The button that turns the page
+        run: bash tests/ci/page-turn.sh "$RUNNER_TEMP/page-turn"
       - name: Desktop and phone viewports, zero violations
         run: bash tests/ci/page-csp.sh target/debug/pulso-headless "$RUNNER_TEMP/page-csp"
       - name: Phone in landscape with a full AI card, nothing cut off
@@ -94,6 +99,9 @@ jobs:
         with:
           name: page-csp
           path: |
+            ${{ runner.temp }}/page-turn/*.log
+            ${{ runner.temp }}/page-turn/*.html
+            ${{ runner.temp }}/page-turn/*.txt
             ${{ runner.temp }}/page-csp/*.log
             ${{ runner.temp }}/page-csp/*.html
             ${{ runner.temp }}/page-csp/*.out
