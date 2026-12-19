@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# release-rust.yml, job `publish` (plan 6.4): the top of the release notes. GitHub's generated
-# notes (list of changes) are appended after it by `gh release create --generate-notes`.
+# release-rust.yml, job `publish` (plan 6.4): the top of the release notes, with the hand-written
+# part of this version from .github/release-notes/<version>.md. GitHub's generated notes (list of
+# changes) are appended after it by `gh release create --generate-notes`.
 #
 #   VERSION SIGNED (true/false) MACOS (true/false) PRERELEASE (true/false) REPO TAG
 #   bash tests/ci/release-notes.sh > notes.md
@@ -26,6 +27,13 @@ if [ "$prerelease" = true ]; then
 This is a **pre-release** ($version): a public test build of the Rust version of Pulso.
 
 NOTES
+fi
+own="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/.github/release-notes/$version.md"
+if [ -f "$own" ]; then
+  cat "$own"
+  echo
+else
+  echo "::warning title=Release notes::There is no .github/release-notes/$version.md." >&2
 fi
 cat <<NOTES
 ## Download

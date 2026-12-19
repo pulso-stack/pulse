@@ -227,8 +227,8 @@ Code 2.1.335 or later, and older versions show a warning such as `Unknown hook e
   (`claude-settings.backup.json`).
 - **If Pulso is missing or older:** the entries end with `>/dev/null 2>&1 || true`, so they
   never block or disturb Claude Code, also when `pulso.exe` is gone or is a version that does not know
-  them. `0.1.0-beta.3` and older neither know nor remove these entries: press **Turn off** before
-  you go back to one of them.
+  them. `0.1.0-beta.3` and older neither know nor remove these entries: press every **Turn off**
+  button under AI coding tools before you go back to one of them.
 - **How it is undone:** **Turn off** first stops the hook from recording anything (Claude Code
   sessions that are already running may keep calling it), removes the recorded sessions, then
   removes only Pulso's entries; lists that you had before, even empty ones, stay. Uninstalling
@@ -409,7 +409,7 @@ still matches the code in crates/ and the release workflow:
   (pulso-install paths.rs), jobs `sign-windows` and `verify-windows` (release-rust.yml);
 - the install dialog, Start Menu entry, "Installed apps" entry and uninstall flow (pulso-install, M7);
 - the asset names and the checksum/SBOM/provenance files (release-rust.yml, M9; the notes top is
-  tests/ci/release-notes.sh, hand-edited sections follow .github/release-notes-template.md);
+  tests/ci/release-notes.sh, the hand-written part is .github/release-notes/<version>.md);
 - tools/platform-tools.json has a "sha256" for windows and macos (committed from the adb-pin job of
   adb.yml); without it Pulso cannot download adb, so add the Known-limits line from the template;
 - SECURITY.md and CODE_SIGNING.md: private vulnerability reporting is on

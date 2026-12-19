@@ -8,18 +8,16 @@
   before sending:** the application form requires First Name, Last Name and Email. The project
   rule is to keep the personal identity separate from `pulso-stack`, so this is the owner's
   choice, not a detail.
-- **When:** now. It does not need a release to exist. Before sending, check that the two links
+- **When:** as soon as `v0.1.0-beta.4` is published (question 3 names it). Before sending, check that the two links
   below open (both opened on 2026-12-17).
 - Fill in the two placeholders in the signature, written as **[NAME: ...]** and
   **[EMAIL: ...]** (square brackets, so they stay visible in GitHub's rendered view). Nothing
   else in the text is personal.
 - Question 1 says multi-factor authentication is enabled on the GitHub account: the owner
   confirmed on 2026-12-09 that it is on for `pulso-stack`.
-- Question 3 names `v0.1.0-beta.3`, the latest pre-release on 2026-12-17. It is behind `main`:
-  it has neither the AI coding tools feature nor the WebView2 and DLL loading changes that
-  `CODE_SIGNING.md` and `SECURITY.md` describe. The paragraph about the optional feature says
-  in its last sentence that beta.3 does not have that feature. If a newer beta is published
-  before the email goes out, name that one in question 3 and delete that sentence.
+- Question 3 names `v0.1.0-beta.4`. Send the email only after that pre-release is published. It has
+  the AI coding tools feature and the WebView2 and DLL loading changes that `CODE_SIGNING.md` and
+  `SECURITY.md` describe. If a newer beta is published before the email goes out, name that one.
 
 ---
 
@@ -52,8 +50,7 @@ Code and Codex CLI is used. Pulso adds its own entries to Claude Code's settings
 the user turns the feature on in the Pulso window, and removes them when the user turns it off
 or uninstalls Pulso. For Codex it only reads that tool's log files on the computer. The feature
 makes no network request and keeps nothing from the conversations. The code signing policy
-describes it under "Privacy" and "What Pulso changes". This feature is in the source code and
-will be in the next pre-release; `v0.1.0-beta.3` does not have it yet.
+describes it under "Privacy" and "What Pulso changes".
 
 The code signing policy linked above describes the Rust application, and my questions are about
 it.
@@ -74,7 +71,7 @@ it.
    containing that one PE file, with product name and version enforced. Is this form acceptable?
 
 3. **"Already released in the form that should be signed".** I have published
-   `v0.1.0-beta.3` as a public GitHub pre-release: the same single executable, unsigned, built by
+   `v0.1.0-beta.4` as a public GitHub pre-release: the same single executable, unsigned, built by
    the same workflow from a tag, with SHA-256 sums, an SBOM and a provenance attestation. Does such a pre-release satisfy this condition, so that `v0.1.0` can be the
    first signed release? Or do you need a normal (non-pre-release) unsigned release first?
 
@@ -110,7 +107,7 @@ Maintainer of Pulso - https://github.com/pulso-stack/pulse
 - If the answer to question 3 is "no": publish `v0.1.0-beta.N` again as a normal release, still
   unsigned (already the fallback in the owner decisions of 2026-12-07).
 - `CODE_SIGNING.md` already has the Rust-era text (single maintainer, one signed exe, privacy
-  section), and `v0.1.0-beta.3` is published as a pre-release, so the email is written in the
+  section), and `v0.1.0-beta.4` is published as a pre-release, so the email is written in the
   present tense (updated 2026-12-09).
 - A former question 5 (where to commit the `github-build-policies` / `github-scm-policies` file)
   was removed: SignPath documents it. A pipeline policy is created in SignPath "with either an

@@ -40,7 +40,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 edition = "2024"
 # Equal to the toolchain pinned in rust-toolchain.toml and mise.toml (only that one is built).
 rust-version = "1.100"

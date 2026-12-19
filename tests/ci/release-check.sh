@@ -43,6 +43,8 @@ version="$(awk '
 if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-(beta|rc)\.[0-9]+)?$'; then
   fail "The workspace version '$version' is not X.Y.Z, X.Y.Z-beta.N or X.Y.Z-rc.N."
 fi
+# release-notes.sh puts this file into the notes of the release.
+[ -s ".github/release-notes/$version.md" ] || fail "There is no .github/release-notes/$version.md (see .github/release-notes-template.md)."
 core="${version%%-*}"
 prerelease=false
 case "$version" in *-*) prerelease=true ;; esac
