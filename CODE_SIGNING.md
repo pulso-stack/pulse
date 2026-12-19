@@ -75,13 +75,13 @@ In detail:
   name only, no path, command line or window title. Pulso asks Windows for its list of processes
   and opens none of them; while the card is off, it does not ask.
 - **AI coding tools (optional, each switch off by default).** If the user turns them on, the
-  page also shows whether Claude Code is working, waiting for the user or done, and how much of
-  the plan limits of Claude Code and Codex is used. Pulso reads this only from what those tools
-  write or pass to it on this computer and makes no network request for it. For each Claude Code
-  session it keeps the session's id (a random identifier), its state and when that state began;
+  page also shows whether Claude Code or Codex is working, waiting for the user or done, and how
+  much of the plan limits of Claude Code and Codex is used. Pulso reads this only from what those
+  tools write or pass to it on this computer and makes no network request for it. For each session
+  it keeps the session's id or a part of it (a random identifier), its state and when that began;
   for the limits, the usage percentages with their reset times and the model name. No prompt,
   answer, tool input, file name or folder name is kept or shown. To tell a turn that ends with
-  a question from a finished one, Pulso looks at whether the last paragraph of Claude Code's last
+  a question from a finished one, Pulso looks at whether the last paragraph of the tool's last
   answer asks a question and keeps only the resulting state. The page shows the first 8
   characters of the session id to tell sessions apart. The README has the details under
   [AI coding agents](README.md#ai-coding-agents-optional).
@@ -145,8 +145,8 @@ For the usage limits Pulso becomes the status line command; a status line the us
 keeps working, because Pulso passes its input on to it. The user's entries and every other
 setting stay as they are, and Pulso keeps a copy of the file as it was in its own data folder
 (`%LOCALAPPDATA%\Pulso\`), removed when Pulso is uninstalled. **Turn off** removes only Pulso's
-entries and puts the user's status line back. The switch for Codex's usage limits only reads
-Codex's log files and changes no file of Codex.
+entries and puts the user's status line back. The two switches for Codex only read Codex's log
+files and change no file of Codex.
 
 **To uninstall on Windows:** open **Settings > Apps > Installed apps**, find **Pulso**, choose
 **Uninstall** and confirm (or use **Help > Uninstall Pulso** in the Pulso window). Pulso quits,

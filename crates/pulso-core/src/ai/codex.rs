@@ -7,7 +7,7 @@
 //! counted from the line's `timestamp`) or `resets_at` (newer). This is not an official API, so
 //! every field is optional and anything unexpected means "no data", never zero.
 //!
-//! Pulso reads these logs only while "Show Codex's usage limits" is on in its window (off by
+//! This module reads usage only while "Show Codex's usage limits" is on in its window (off by
 //! default). Only the newest such line of the last 24 hours is used. The logs also hold the
 //! conversation: only the end of the newest files is read (at most 4 MB each), only lines that
 //! mention `token_count` are parsed, and nothing but the percentages and reset times is kept.

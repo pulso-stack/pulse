@@ -23,6 +23,7 @@
 
 pub mod claude;
 pub mod codex;
+pub mod codex_sessions;
 pub mod hook;
 pub mod json;
 pub mod reader;

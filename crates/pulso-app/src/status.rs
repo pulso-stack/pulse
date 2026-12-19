@@ -626,9 +626,17 @@ pub const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "ai.codex.about",
-        "Codex CLI writes its limits into its own session logs on this PC (.codex in your user folder). Turning this on lets Pulso read the end of the newest logs every 15 seconds; it keeps only the percentages and the reset times. Nothing is read while this is off.",
+        "Codex CLI writes its limits into its own session logs on this PC (.codex in your user folder). Turning this on lets Pulso read the end of the newest logs every 15 seconds; it keeps only the percentages and the reset times. Nothing is read for this while it is off.",
     ),
     ("ai.codex.turnOn", "Turn on"),
+    (
+        "ai.codexSessions.label",
+        "Show on the phone when Codex is working, done or waiting for you",
+    ),
+    (
+        "ai.codexSessions.about",
+        "Codex notes in its own session logs on this PC when a task starts and ends. Turning this on lets Pulso follow the newest logs; it keeps only the state, when it began and a short part of the session id. To tell a question from a finished task it looks at whether the last paragraph of Codex's last answer asks a question. Codex does not note that it waits for a permission. Nothing is written to Codex's files, and nothing is read for this while it is off.",
+    ),
     ("ai.on", "On."),
     ("ai.off", "Off."),
     (

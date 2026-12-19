@@ -13,7 +13,7 @@ use pulso_core::ai::claude::{
 use pulso_core::ai::json::{Style, parse_file};
 use pulso_core::ai::state::SessionFile;
 use pulso_core::ai::usage::{Snapshot, merge};
-use pulso_core::ai::{codex, hook, statusline};
+use pulso_core::ai::{codex, codex_sessions, hook, statusline};
 
 const COMMAND: &str = "C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe --ai-hook";
 const PROGRAM: &str = "C:/Pulso/pulso.exe";
@@ -41,6 +41,7 @@ fuzz_target!(|data: &[u8]| {
         assert!(snapshot.has_windows());
     }
     let _ = codex::parse_utc(text);
+    let _ = codex_sessions::parse_task(text, 1_765_400_000);
     let _ = wrap_problem(text);
     let _ = wrapped_command(text);
     let Ok(mut doc) = parse_file(text) else {

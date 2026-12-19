@@ -2,14 +2,16 @@
 //!
 //! - "Show when Claude Code is waiting for you": Pulso's Claude Code hook.
 //! - "Show Claude Code's usage limits": Pulso's status line bridge.
-//! - "Show Codex's usage limits": reading Codex's session logs (nothing to write anywhere).
+//! - "Show Codex's usage limits" and "Show what Codex is doing": reading Codex's session logs
+//!   (nothing to write anywhere).
 //!
 //! The first two edit `~/.claude/settings.json` through `pulso_core::ai::claude`, which owns
 //! the rules for that file; pressing "Allow and turn on" is the user's agreement and nothing is
 //! written before it. Each switch itself lives in Pulso's settings (`Config::ai_waiting`,
-//! `ai_usage`, `ai_codex`, mirrored in [`AiSwitches`] for the collector): while a switch is off
-//! the hook, the bridge and the collector do nothing for it, whatever Claude Code's settings
-//! still say, and Codex's folder is not read at all.
+//! `ai_usage`, `ai_codex`, `ai_codex_sessions`, mirrored in [`AiSwitches`] for the collector):
+//! while a switch is off the hook, the bridge and the collector do nothing for it, whatever
+//! Claude Code's settings still say, and Codex's folder is not read at all while both of its
+//! switches are off.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -46,6 +48,8 @@ pub struct AiView {
     pub usage_on: bool,
     /// "Show Codex's usage limits" is on.
     pub codex: bool,
+    /// "Show what Codex is doing" is on.
+    pub codex_sessions: bool,
     /// Why the settings could not be read or changed, in one sentence.
     pub problem: Option<String>,
 }
@@ -77,8 +81,10 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 impl AiPanel {
     /// The panel for these settings.
     pub fn new(config: &Config) -> Self {
+        let switches = AiSwitches::new(config.ai_waiting, config.ai_usage, config.ai_codex);
+        switches.set_codex_sessions(config.ai_codex_sessions);
         Self {
-            switches: AiSwitches::new(config.ai_waiting, config.ai_usage, config.ai_codex),
+            switches,
             problem: Mutex::new(None),
             cache: Mutex::new(None),
         }
@@ -133,9 +139,11 @@ pub fn view(core: &AppCore) -> AiView {
     let panel = &core.ai;
     let problem = lock(&panel.problem).clone();
     let codex = panel.switches.codex();
+    let codex_sessions = panel.switches.codex_sessions();
     let Some(dir) = claude::config_dir() else {
         return AiView {
             codex,
+            codex_sessions,
             problem,
             ..AiView::default()
         };
@@ -170,6 +178,7 @@ pub fn view(core: &AppCore) -> AiView {
             usage: status.usage,
             usage_on: panel.switches.usage(),
             codex,
+            codex_sessions,
             problem,
         },
         Err(error) => AiView {
@@ -180,6 +189,7 @@ pub fn view(core: &AppCore) -> AiView {
             usage: Setup::Off,
             usage_on: panel.switches.usage(),
             codex,
+            codex_sessions,
             problem: problem.or_else(|| Some(error.clone())),
         },
     }
@@ -265,6 +275,20 @@ pub fn codex_off(core: &AppCore) {
     core.update_config(|config| config.ai_codex = false);
     core.ai.switches.set_codex(false);
     log::info!("Codex usage: turned off");
+}
+
+/// "Turn on" Codex's sessions: from now on Pulso reads the task events in Codex's logs.
+pub fn codex_sessions_on(core: &AppCore) {
+    core.update_config(|config| config.ai_codex_sessions = true);
+    core.ai.switches.set_codex_sessions(true);
+    log::info!("Codex sessions: turned on");
+}
+
+/// "Turn off" Codex's sessions: Pulso stops reading them and drops what it read.
+pub fn codex_sessions_off(core: &AppCore) {
+    core.update_config(|config| config.ai_codex_sessions = false);
+    core.ai.switches.set_codex_sessions(false);
+    log::info!("Codex sessions: turned off");
 }
 
 fn finish(core: &AppCore, what: &str, result: Result<bool, String>) {
