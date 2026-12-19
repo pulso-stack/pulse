@@ -81,10 +81,20 @@ jobs:
           retention-days: 7
 
   ui-windows:
-    name: Window and tray (Windows)
+    name: Window and tray, ${{ matrix.title }} (Windows)
     needs: build-windows
     runs-on: windows-latest
     timeout-minutes: 45
+    # The two parts of tests/ui-windows.ps1 side by side; tests/ci/policy.sh checks that every
+    # part of the script is in this list.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: states
+            title: every state
+          - part: lifecycle
+            title: lifecycle, quit and Claude Code hook
     permissions:
       contents: read
     steps:
@@ -95,13 +105,15 @@ jobs:
         with:
           name: pulso-windows-unsigned
           path: ${{ runner.temp }}/app-build
-      - name: Self-test of every state, lifecycle with a fake adb server
+      - name: Drive the window and the tray
         shell: pwsh
-        run: ./tests/ui-windows.ps1 -Exe "$env:RUNNER_TEMP/app-build/pulso.exe" -OutDir "$env:RUNNER_TEMP/ui-windows"
+        env:
+          PART: ${{ matrix.part }}
+        run: ./tests/ui-windows.ps1 -Exe "$env:RUNNER_TEMP/app-build/pulso.exe" -Part "$env:PART" -OutDir "$env:RUNNER_TEMP/ui-windows"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: ui-windows
+          name: ui-windows-${{ matrix.part }}
           path: ${{ runner.temp }}/ui-windows/
           if-no-files-found: ignore
           retention-days: 14

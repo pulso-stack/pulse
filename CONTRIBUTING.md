@@ -63,8 +63,9 @@ Then in another (PowerShell 5.1 or 7):
 ./tests/smoke.ps1 -Url http://localhost:8080
 ```
 
-`tests/ui-windows.ps1` drives the real window and is meant for the GitHub-hosted Windows runner; CI
-runs it for you.
+`tests/ui-windows.ps1` drives the real window and is meant for the GitHub-hosted Windows runner; the
+`App` workflow runs its two parts (`-Part states` and `-Part lifecycle`) side by side. Do not run it on
+a computer where you use Pulso: it stops Pulso and deletes its settings.
 
 Fuzz targets live in `fuzz/` (cargo-fuzz, Linux or macOS, nightly). ClusterFuzzLite runs them on
 pull requests that touch the parsers and every night. Locally:
