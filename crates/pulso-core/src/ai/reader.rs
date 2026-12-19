@@ -8,7 +8,9 @@
 //!
 //! Plan usage ([`super::usage`]) comes from `usage-claude.json` in the same folder (read every
 //! tick, it is tiny) and, only while the Codex switch is on, from Codex's logs (read every 15 s
-//! at most). An agent whose numbers are older than 24 hours is not shown.
+//! at most). An agent whose numbers are older than 24 hours is not shown. Claude Code tells its
+//! limits only while it runs in a terminal: without numbers, but with a session on the card, its
+//! entry is sent without windows, and the page says where the numbers come from.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -18,7 +20,7 @@ use std::time::Instant;
 use super::state::{self, SessionFile};
 use super::usage::{self, CLAUDE_USAGE_FILE, Snapshot};
 use super::{SHORT_ID_LEN, codex, unix_now};
-use crate::model::{Ai, AiSession, AiState, AiUsage, Stats};
+use crate::model::{Ai, AiSession, AiState, AiTool, AiUsage, Stats};
 use crate::sampler::Sampler;
 
 /// Most sessions sent to the page.
@@ -172,11 +174,23 @@ impl AiReader {
             false => None,
         };
         let codex = self.codex_snapshot(now);
-        let usage: Vec<AiUsage> = [claude, codex]
+        let mut usage: Vec<AiUsage> = [claude, codex]
             .iter()
             .flatten()
             .filter_map(|snapshot| snapshot.at(now))
             .collect();
+        let seen = sessions.iter().any(|one| one.tool == AiTool::Claude);
+        let told = usage.iter().any(|one| one.tool == AiTool::Claude);
+        if self.switches.usage() && seen && !told {
+            let no_numbers = AiUsage {
+                tool: AiTool::Claude,
+                model: None,
+                five_hour: None,
+                week: None,
+                age: 0,
+            };
+            usage.insert(0, no_numbers);
+        }
         if sessions.is_empty() && usage.is_empty() {
             return None;
         }
@@ -392,6 +406,40 @@ mod tests {
         assert_eq!(reader.read(now + 100), None, "the only window has reset");
         switches.set_usage(false);
         assert_eq!(reader.read(now), None, "turned off: not shown");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_claude_session_without_numbers_says_so() {
+        let dir =
+            std::env::temp_dir().join(format!("pulso-core-ai-reader-none-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let now = 1_765_400_000;
+        let switches = AiSwitches::new(true, true, false);
+        let reader = AiReader::new(&dir).with_switches(switches.clone());
+        assert_eq!(reader.read(now), None, "no session: nothing to explain");
+        state::write(&dir, &file("s1", AiState::Working, now)).unwrap();
+        let ai = reader.read(now).unwrap();
+        assert_eq!(ai.usage.len(), 1);
+        assert_eq!(ai.usage[0].tool, AiTool::Claude);
+        assert_eq!(ai.usage[0].five_hour, None);
+        assert_eq!(ai.usage[0].week, None);
+        // The switch is off: the user did not ask for the numbers.
+        switches.set_usage(false);
+        assert!(reader.read(now).unwrap().usage.is_empty());
+        switches.set_usage(true);
+        // With numbers there is one entry, the real one.
+        let claude = Snapshot {
+            tool: AiTool::Claude,
+            time: now,
+            model: None,
+            five_hour: None,
+            week: usage::StoredWindow::new(41.0, usage::WEEK_SECS, Some(now + 100)),
+        };
+        usage::write_claude(&dir, &claude, now).unwrap();
+        let ai = reader.read(now).unwrap();
+        assert_eq!(ai.usage.len(), 1);
+        assert!(ai.usage[0].week.is_some());
         let _ = fs::remove_dir_all(&dir);
     }
 

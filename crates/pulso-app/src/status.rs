@@ -618,7 +618,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "ai.usage.about",
-        "Claude Code tells its limits only to its status line. Turning this on makes Pulso its status line: Pulso keeps only the percentages, the reset times and the model name. If you already have a status line, it keeps working: Claude Code runs it after Pulso with the same input. Turn off puts your status line back.",
+        "Claude Code tells its limits only to its status line, and only while it runs in a terminal: the desktop app, for example, does not pass them on. Turning this on makes Pulso its status line: Pulso keeps only the percentages, the reset times and the model name. If you already have a status line, it keeps working: Claude Code runs it after Pulso with the same input. Turn off puts your status line back.",
     ),
     (
         "ai.codex.label",

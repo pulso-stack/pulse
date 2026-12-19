@@ -236,5 +236,28 @@ if ! grep -q -F '<p id="empty">Every card is turned off' "$out/none.html"; then
   echo "::error title=Page cards (none)::The page does not say that every card is turned off."
   failed=1
 fi
-[ "$failed" -eq 0 ] && echo "hidden cards: listed, emptied, hidden by the page, no violation."
+# --- Claude Code without usage numbers -------------------------------------------------------
+# A session but no usage file, as when Claude Code runs only in its desktop app: one line says
+# where the numbers come from, and there are no bars.
+# The line as the page shows it: the text alone is in the page's own script as well.
+hint='class="ai-hint">Claude plan usage shows after an answer in a terminal.<'
+if grep -q -F "$hint" "$out/desktop.html"; then
+  echo "::error title=Page AI usage::The page asks for a terminal although there are usage numbers."
+  failed=1
+fi
+mkdir -p "$out/ai-no-usage"
+cp "$ai_dir/session-claude-csp-check.json" "$out/ai-no-usage/"
+ai_dir="$out/ai-no-usage"
+start_server server-nousage
+run_chrome nousage "$url" --window-size=412,915 --user-agent="$phone_ua" --force-device-scale-factor=2.625
+if ! "$bin" --check-contract "$url" --strict > "$out/contract-nousage.out" 2>&1; then
+  echo "::error title=Page AI usage::The sample without usage numbers breaks the strict contract."
+  cat "$out/contract-nousage.out"
+  failed=1
+fi
+if ! grep -q -F "$hint" "$out/nousage.html" || grep -q -F 'class="ai-window"' "$out/nousage.html" || [ -n "$(violations "$out/nousage.log")" ]; then
+  echo "::error title=Page AI usage::The page does not explain the missing usage numbers, shows bars, or breaks its policy."
+  failed=1
+fi
+[ "$failed" -eq 0 ] && echo "hidden cards: listed, emptied, hidden by the page; missing usage numbers explained; no violation."
 exit "$failed"
