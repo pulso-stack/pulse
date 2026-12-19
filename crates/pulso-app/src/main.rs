@@ -83,7 +83,14 @@ fn main() -> ExitCode {
     // First thing on Windows, before anything can load a DLL by name.
     #[cfg(windows)]
     DLL_POLICY.store(if dll::apply() { 1 } else { 2 }, Ordering::SeqCst);
-    panic::install();
+    // The two modes Claude Code starts must stay silent from the first line on.
+    let quiet = std::env::args_os()
+        .skip(1)
+        .any(|arg| arg == "--ai-hook" || arg == "--statusline");
+    match quiet {
+        true => panic::silence(),
+        false => panic::install(),
+    }
     ExitCode::from(desktop::run())
 }
 
@@ -205,21 +212,31 @@ mod desktop {
     }
 
     /// `--ai-hook`: records one Claude Code hook event (`pulso_core::ai::hook`). No log, no
-    /// window, no output and always exit code 0, so a hook can never disturb Claude Code.
+    /// window, no output and always exit code 0, so a hook can never disturb Claude Code: a
+    /// panic is silent and stops here too (`panic::silence`, `panic::contained`).
     fn ai_hook() -> u8 {
-        let input = std::io::stdin().lock();
-        let now = pulso_core::ai::unix_now();
-        match paths::app_paths() {
-            Ok(paths) => {
-                // Off in Pulso's settings (or unreadable settings): record nothing.
-                let config = Config::load(&paths.config_file());
-                let enabled = config.is_ok_and(|config| config.ai_waiting);
-                pulso_core::ai::hook::run(input, &paths.ai_dir(), now, enabled);
+        crate::panic::silence();
+        let fine = crate::panic::contained(|| {
+            let input = std::io::stdin().lock();
+            let now = pulso_core::ai::unix_now();
+            match paths::app_paths() {
+                Ok(paths) => {
+                    // Off in Pulso's settings (or unreadable settings): record nothing.
+                    let config = Config::load(&paths.config_file());
+                    let enabled = config.is_ok_and(|config| config.ai_waiting);
+                    pulso_core::ai::hook::run(input, &paths.ai_dir(), now, enabled);
+                }
+                Err(_) => {
+                    let mut input = input;
+                    let _ = std::io::copy(&mut input, &mut std::io::sink());
+                }
             }
-            Err(_) => {
-                let mut input = input;
-                let _ = std::io::copy(&mut input, &mut std::io::sink());
-            }
+        });
+        if !fine {
+            // Claude Code may still be writing the event: take the rest, as the normal path does.
+            crate::panic::contained(|| {
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+            });
         }
         EXIT_OK
     }
@@ -227,23 +244,43 @@ mod desktop {
     /// `--statusline [--pass-through]`: Claude Code's status line bridge
     /// (`pulso_core::ai::statusline`). Prints the status line (or, wrapping the user's own
     /// command, the unchanged input), then keeps the plan usage numbers while "Show Claude
-    /// Code's usage limits" is on. No log, always exit code 0.
+    /// Code's usage limits" is on. No log, always exit code 0. A panic is silent and stops
+    /// here. Wrapping the user's command, the input is handed on before Pulso looks at it, and
+    /// after a panic whatever is left of it is handed on too: with exit code 0 the `|| cat` of
+    /// the wrapper does not run.
     fn status_line(pass_through: bool) -> u8 {
-        let input = std::io::stdin().lock();
-        let output = std::io::stdout().lock();
-        let now = pulso_core::ai::unix_now();
-        match paths::app_paths() {
-            Ok(paths) => {
-                let config = Config::load(&paths.config_file());
-                let enabled = config.is_ok_and(|config| config.ai_usage);
-                let dir = paths.ai_dir();
-                pulso_core::ai::statusline::run(input, output, &dir, now, pass_through, enabled);
+        crate::panic::silence();
+        let fine = crate::panic::contained(move || {
+            let input = std::io::stdin().lock();
+            let output = std::io::stdout().lock();
+            let now = pulso_core::ai::unix_now();
+            match paths::app_paths() {
+                Ok(paths) => {
+                    let config = Config::load(&paths.config_file());
+                    let enabled = config.is_ok_and(|config| config.ai_usage);
+                    let dir = paths.ai_dir();
+                    pulso_core::ai::statusline::run(
+                        input,
+                        output,
+                        &dir,
+                        now,
+                        pass_through,
+                        enabled,
+                    );
+                }
+                Err(_) if pass_through => {
+                    let (mut input, mut output) = (input, output);
+                    let _ = std::io::copy(&mut input, &mut output);
+                }
+                Err(_) => {}
             }
-            Err(_) if pass_through => {
-                let (mut input, mut output) = (input, output);
-                let _ = std::io::copy(&mut input, &mut output);
-            }
-            Err(_) => {}
+        });
+        if !fine && pass_through {
+            // Before the hand-over this is the whole input; after it, nothing is left.
+            crate::panic::contained(|| {
+                let mut output = std::io::stdout().lock();
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut output);
+            });
         }
         EXIT_OK
     }

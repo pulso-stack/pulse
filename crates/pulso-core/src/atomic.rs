@@ -52,7 +52,8 @@ fn write_with(
     written
 }
 
-fn write_new_file(
+/// Creates (or truncates) `path` with `bytes`; on Unix with the mode of `like`, when given.
+pub(crate) fn write_new_file(
     path: &Path,
     bytes: &[u8],
     like: Option<&fs::Permissions>,
@@ -68,6 +69,12 @@ fn write_new_file(
     #[cfg(not(unix))]
     let _ = like;
     let mut file = options.open(path)?;
+    // The mode above counts only for a new file: a temporary file left by an earlier run
+    // keeps its own, so it is set again.
+    #[cfg(unix)]
+    if let Some(permissions) = like {
+        file.set_permissions(permissions.clone())?;
+    }
     file.write_all(bytes)?;
     match durable {
         true => file.sync_all(),
@@ -85,6 +92,23 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_existing_temporary_file_does_not_keep_its_wider_mode() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = scratch_dir("stale-mode");
+        let path = dir.join("copy.json");
+        let stale = temporary_path(&path);
+        fs::write(&stale, b"left by an earlier run").unwrap();
+        fs::set_permissions(&stale, fs::Permissions::from_mode(0o644)).unwrap();
+        let private = fs::Permissions::from_mode(0o600);
+        write_atomically(&path, b"{}", Some(&private)).unwrap();
+        let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600);
+        assert_eq!(fs::read(&path).unwrap(), b"{}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn names(dir: &Path) -> Vec<String> {
