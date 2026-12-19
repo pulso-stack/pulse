@@ -34,8 +34,9 @@ const RENDER_TIMEOUT: Duration = Duration::from_secs(45);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Actions that must be reachable from the setup view in every state (plan 4.3): the
-/// footer, Advanced and Help. The buttons of the state itself are checked on top.
-pub const SETUP_ACTIONS: [&str; 16] = [
+/// footer, the card switches, Advanced and Help. The buttons of the state itself are checked
+/// on top.
+pub const SETUP_ACTIONS: [&str; 23] = [
     "preview_on_pc",
     "quit",
     "show_on_phone",
@@ -43,6 +44,13 @@ pub const SETUP_ACTIONS: [&str; 16] = [
     "set_keep_awake",
     "set_autostart",
     "set_keep_phone",
+    "set_card_clock",
+    "set_card_ai",
+    "set_card_cpu",
+    "set_card_ram",
+    "set_card_gpu",
+    "set_card_net",
+    "set_card_disks",
     "use_automatic_phone",
     "look_for_tools",
     "use_tools_folder",

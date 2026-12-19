@@ -108,6 +108,7 @@ mod desktop {
     use std::time::Duration;
 
     use pulso_core::ai::{AiReader, AiSwitches, codex};
+    use pulso_core::cards::{self, CardSwitches};
     use pulso_core::config::Config;
     use pulso_core::headless::{self, HeadlessParts, Running, StopFlag};
     use pulso_core::logging;
@@ -406,13 +407,17 @@ mod desktop {
             }
         };
         let ai_switches = AiSwitches::new(config.ai_waiting, config.ai_usage, config.ai_codex);
+        let card_switches = CardSwitches::new(&config.cards);
         let parts = HeadlessParts {
             config,
-            sampler: pulso_core::ai::with_reader(
-                pulso_metrics::system_sampler(),
-                AiReader::new(paths.ai_dir())
-                    .with_switches(ai_switches)
-                    .with_codex(codex::home()),
+            sampler: cards::with_cards(
+                pulso_core::ai::with_reader(
+                    pulso_metrics::system_sampler(),
+                    AiReader::new(paths.ai_dir())
+                        .with_switches(ai_switches)
+                        .with_codex(codex::home()),
+                ),
+                card_switches,
             ),
             phone: Some(Box::new(phone)),
             status,

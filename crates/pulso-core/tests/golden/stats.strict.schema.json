@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Pulso /api/stats, complete sample, Rust server",
-  "description": "The contract of plan section 3.5 for a sample with ready = true: byte counts, rates, uptime and temperature are integers, a failed tick is the only reason for a non-null error. The time format, the one-decimal rule and used <= total are checked in code (pulso_core::contract). The optional ai section (AI coding agent sessions, added after v0) is absent while no agent has reported anything; its tool and state names are checked against the Rust model, and its usage percentages have one decimal (no cost is ever sent). Checked by pulso-headless --check-contract <url> --strict.",
+  "description": "The contract of plan section 3.5 for a sample with ready = true: byte counts, rates, uptime and temperature are integers, a failed tick is the only reason for a non-null error. The time format, the one-decimal rule and used <= total are checked in code (pulso_core::contract). The optional ai section (AI coding agent sessions, added after v0) is absent while no agent has reported anything; its tool and state names are checked against the Rust model, and its usage percentages have one decimal (no cost is ever sent). The optional hidden list (added after v0) names the cards the user turned off; it is absent while every card is shown, its names are checked against the Rust model, and the section of a hidden card must be empty. An empty host and a ram.total of 0 are allowed by this schema for a hidden card only; the code refuses them for a shown one. Checked by pulso-headless --check-contract <url> --strict.",
   "type": "object",
   "required": ["ready", "time", "host", "uptime", "cpu", "ram", "disks", "net", "gpu", "error"],
   "additionalProperties": false,
   "properties": {
     "ready": { "type": "boolean" },
     "time": { "type": "string", "minLength": 19, "maxLength": 19 },
-    "host": { "type": "string", "minLength": 1 },
+    "host": { "type": "string" },
     "uptime": { "type": ["integer", "null"], "minimum": 0 },
     "cpu": {
       "type": "object",
@@ -28,7 +28,7 @@
       "additionalProperties": false,
       "properties": {
         "used": { "type": "integer", "minimum": 0 },
-        "total": { "type": "integer", "minimum": 1 }
+        "total": { "type": "integer", "minimum": 0 }
       }
     },
     "disks": {
@@ -122,6 +122,10 @@
         }
 
       }
+    },
+    "hidden": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
     }
   }
 }

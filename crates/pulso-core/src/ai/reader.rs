@@ -333,6 +333,7 @@ mod tests {
                 gpu: None,
                 error: None,
                 ai: None,
+                hidden: Vec::new(),
             }
         }
     }

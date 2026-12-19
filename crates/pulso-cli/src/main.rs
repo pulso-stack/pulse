@@ -18,6 +18,7 @@ use std::sync::atomic::AtomicBool;
 use std::thread;
 use std::time::Duration;
 
+use pulso_core::cards::{self, CardSwitches, Cards};
 use pulso_core::config::Config;
 use pulso_core::contract::{self, Level};
 use pulso_core::headless::{self, HeadlessParts, PhoneService, StopFlag};
@@ -115,6 +116,8 @@ fn serve(options: ServeOptions) -> ExitCode {
     if let Some(dir) = options.ai_dir {
         sampler = pulso_core::ai::with_ai(sampler, dir);
     }
+    let shown = Cards::without(&options.hidden);
+    sampler = cards::with_cards(sampler, CardSwitches::new(&shown));
     let config = Config {
         port: options.port,
         serial: options.serial,

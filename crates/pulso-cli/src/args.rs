@@ -5,6 +5,7 @@ use std::path::PathBuf;
 
 use pulso_core::config::PortSetting;
 use pulso_core::contract::Level;
+use pulso_core::model::Card;
 use pulso_core::validate::{is_valid_package, is_valid_serial, parse_port};
 
 /// Help text, printed for `--help` and after a usage error.
@@ -13,9 +14,11 @@ pulso-headless: the Pulso server, collector and phone loop without any UI (CI to
 
 Serve the dashboard until the process is stopped:
   pulso-headless [--port auto|N] [--serial S] [--browser PACKAGE] [--keep-phone]
-                 [--allow-emulator] [--fake-metrics] [--ai-dir DIR]
+                 [--allow-emulator] [--fake-metrics] [--ai-dir DIR] [--hide-cards LIST]
   --ai-dir DIR adds the AI agent sessions found in DIR (the state files written by
   pulso --ai-hook) to /api/stats.
+  --hide-cards LIST hides dashboard cards, as the switches of the Pulso window do. LIST is
+  card names with commas between them: clock, ai, cpu, ram, gpu, net, disks.
 
 Other modes:
   pulso-headless --check-contract URL [--strict]
@@ -63,6 +66,8 @@ pub struct ServeOptions {
     pub fake_metrics: bool,
     /// `--ai-dir DIR`: add the AI agent sessions of this folder.
     pub ai_dir: Option<PathBuf>,
+    /// `--hide-cards LIST`: the dashboard cards that are not shown.
+    pub hidden: Vec<Card>,
 }
 
 /// Parses the arguments after the program name.
@@ -87,6 +92,7 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
             "--serial" => options.serial = Some(serial(value_of(arg, &mut rest)?)?),
             "--browser" => options.browser = Some(package(value_of(arg, &mut rest)?)?),
             "--ai-dir" => options.ai_dir = Some(PathBuf::from(value_of(arg, &mut rest)?)),
+            "--hide-cards" => options.hidden = cards(&value_of(arg, &mut rest)?)?,
             other => return Err(format!("unknown argument: {other}")),
         }
         serving_flags |= is_serving_flag(arg);
@@ -118,6 +124,7 @@ fn is_serving_flag(arg: &str) -> bool {
         "--allow-emulator",
         "--fake-metrics",
         "--ai-dir",
+        "--hide-cards",
     ];
     flags.contains(&arg)
 }
@@ -137,6 +144,19 @@ fn port_setting(text: &str) -> Result<PortSetting, String> {
         Some(port) => Ok(PortSetting::Fixed(port)),
         None => Err(format!("--port must be auto or 1024..65535, not {text}")),
     }
+}
+
+/// The cards named in `text`, each one once.
+fn cards(text: &str) -> Result<Vec<Card>, String> {
+    let mut named = Vec::new();
+    for name in text.split(',') {
+        match Card::from_name(name) {
+            Some(card) if !named.contains(&card) => named.push(card),
+            Some(_) => return Err(format!("--hide-cards names {name} twice")),
+            None => return Err(format!("--hide-cards does not know the card \"{name}\"")),
+        }
+    }
+    Ok(named)
 }
 
 fn serial(text: String) -> Result<String, String> {
@@ -182,6 +202,8 @@ mod tests {
             "--fake-metrics",
             "--ai-dir",
             "ai-state",
+            "--hide-cards",
+            "disks,clock",
         ];
         let expected = ServeOptions {
             port: PortSetting::Fixed(9090),
@@ -191,6 +213,7 @@ mod tests {
             allow_emulator: true,
             fake_metrics: true,
             ai_dir: Some(PathBuf::from("ai-state")),
+            hidden: vec![Card::Disks, Card::Clock],
         };
         assert_eq!(parse_words(&words), Ok(Mode::Serve(expected)));
         let auto = parse_words(&["--port", "auto"]);
@@ -199,8 +222,13 @@ mod tests {
 
     #[test]
     fn values_are_checked_against_their_grammar() {
-        let bad: [&[&str]; 10] = [
+        let bad: [&[&str]; 15] = [
             &["--ai-dir"],
+            &["--hide-cards"],
+            &["--hide-cards", ""],
+            &["--hide-cards", "gpu,"],
+            &["--hide-cards", "gpu,gpu"],
+            &["--hide-cards", "GPU"],
             &["--port", "80"],
             &["--port", "8080x"],
             &["--port", "65536"],
@@ -241,6 +269,13 @@ mod tests {
         assert!(parse_words(&mixed).is_err());
         let with_ai = ["--check-contract", "http://localhost:8080", "--ai-dir", "x"];
         assert!(parse_words(&with_ai).is_err());
+        let with_cards = [
+            "--check-contract",
+            "http://localhost:8080",
+            "--hide-cards",
+            "gpu",
+        ];
+        assert!(parse_words(&with_cards).is_err());
     }
 
     #[test]
@@ -265,6 +300,7 @@ mod tests {
             "--strict",
             "--print-page-hash",
             "--ai-dir",
+            "--hide-cards",
         ];
         for flag in flags {
             assert!(USAGE.contains(flag), "{flag}");

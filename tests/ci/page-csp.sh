@@ -2,7 +2,8 @@
 # page.yml, job `csp`: the dashboard page in headless Chrome with its Content-Security-Policy,
 # on a desktop and on a phone viewport. Fails on any CSP violation, when the header is missing,
 # or when the page script did not run (the CPU value is still the placeholder). It also
-# checks that the AI card shows a waiting session and the two usage bars of Claude Code.
+# checks that the AI card shows a waiting session and the two usage bars of Claude Code, and
+# that cards turned off (--hide-cards) are hidden, send no data and leave a clean layout.
 #
 #   bash tests/ci/page-csp.sh <pulso-headless binary> <output dir>
 #
@@ -64,21 +65,45 @@ printf '{"tool":"claude","session":"csp-check","state":"waiting","since":%s}' "$
 now="$(date +%s)"
 printf '{"tool":"claude","time":%s,"model":"Opus","fiveHour":{"used":62.0,"length":18000,"resetsAt":%s},"week":{"used":41.0,"length":604800,"resetsAt":%s}}' \
   "$now" "$((now + 3600))" "$((now + 86400))" > "$ai_dir/usage-claude.json"
-"$bin" --fake-metrics --ai-dir "$ai_dir" --port auto > "$out/server.out" 2> "$out/server.log" &
-server=$!
-trap 'kill "$server" 2>/dev/null || true' EXIT
-port=""
-for _ in $(seq 1 100); do
-  port="$(sed -n 's|^Pulso: server at http://localhost:\([0-9]*\)/$|\1|p' "$out/server.out" | head -n 1)"
-  [ -n "$port" ] && break
-  sleep 0.1
-done
-if [ -z "$port" ]; then
-  echo "::error title=Page CSP::pulso-headless did not start."
-  cat "$out/server.log"
-  exit 1
-fi
-url="http://localhost:$port/"
+server=""
+trap '[ -z "$server" ] || kill "$server" 2>/dev/null || true' EXIT
+
+# start_server <name> [extra pulso-headless args...]
+# Stops the server started before, starts one with the fake sampler and the AI folder, waits
+# until /api/stats reports ready and sets $url. Its output goes to <name>.out and <name>.err.
+start_server() {
+  local name="$1" port="" ready=false
+  shift
+  if [ -n "$server" ]; then
+    kill "$server" 2>/dev/null || true
+    wait "$server" 2>/dev/null || true
+  fi
+  "$bin" --fake-metrics --ai-dir "$ai_dir" --port auto "$@" > "$out/$name.out" 2> "$out/$name.err" &
+  server=$!
+  for _ in $(seq 1 100); do
+    port="$(sed -n 's|^Pulso: server at http://localhost:\([0-9]*\)/$|\1|p' "$out/$name.out" | head -n 1)"
+    [ -n "$port" ] && break
+    sleep 0.1
+  done
+  if [ -z "$port" ]; then
+    echo "::error title=Page CSP::pulso-headless did not start ($name)."
+    cat "$out/$name.err"
+    exit 1
+  fi
+  url="http://localhost:$port/"
+  # The fake sampler reports ready only after its first tick (about one second); Chrome's
+  # virtual time would run all the page's polls before that.
+  for _ in $(seq 1 100); do
+    if curl -s "${url}api/stats" | grep -q '"ready":true'; then ready=true; break; fi
+    sleep 0.1
+  done
+  if [ "$ready" != true ]; then
+    echo "::error title=Page CSP::/api/stats never reported ready ($name)."
+    exit 1
+  fi
+}
+
+start_server server
 
 header="$(curl -s -D - -o /dev/null "$url" | tr -d '\r' | sed -n 's/^[Cc]ontent-[Ss]ecurity-[Pp]olicy: //p')"
 if [ -z "$header" ]; then
@@ -86,18 +111,6 @@ if [ -z "$header" ]; then
   exit 1
 fi
 echo "Policy: $header"
-
-# The fake sampler reports ready only after its first tick (about one second); Chrome's virtual
-# time would run all the page's polls before that.
-ready=false
-for _ in $(seq 1 100); do
-  if curl -s "${url}api/stats" | grep -q '"ready":true'; then ready=true; break; fi
-  sleep 0.1
-done
-if [ "$ready" != true ]; then
-  echo "::error title=Page CSP::/api/stats never reported ready."
-  exit 1
-fi
 
 # --- Desktop and phone -----------------------------------------------------------------------
 failed=0
@@ -127,4 +140,89 @@ for name in desktop phone; do
   fi
   [ "$failed" -eq 0 ] && echo "$name: no violation, page script ran."
 done
+
+# --- Hidden cards ----------------------------------------------------------------------------
+# The cards the user turned off: /api/stats lists them, sends no data for them and still keeps
+# the strict contract; the page hides them and lays out the rest, without a violation.
+
+# The classes of the page's #app element in a DOM dump (nothing when the dump has none, so the
+# class checks below report it).
+app_classes() {
+  grep -o -E '<div id="app" class="[^"]*"' "$1" | head -n 1 | sed -e 's/.*class="//' -e 's/"$//' || true
+}
+
+# check_hidden <name> <cards turned off, with commas> <classes wanted> <classes not wanted>
+check_hidden() {
+  local name="$1" list="$2" wanted="$3" unwanted="$4" stats found classes card class
+  start_server "server-$name" --hide-cards "$list"
+  stats="$(curl -s "${url}api/stats")"
+  if ! printf '%s' "$stats" | grep -q -F "\"hidden\":[\"${list//,/\",\"}\"]"; then
+    echo "::error title=Page cards ($name)::/api/stats does not list the hidden cards: $stats"
+    failed=1
+  fi
+  if ! "$bin" --check-contract "$url" --strict > "$out/contract-$name.out" 2>&1; then
+    echo "::error title=Page cards ($name)::The sample with hidden cards breaks the strict contract."
+    cat "$out/contract-$name.out"
+    failed=1
+  fi
+  run_chrome "$name" "$url" --window-size=412,915 --user-agent="$phone_ua" --force-device-scale-factor=2.625
+  found="$(violations "$out/$name.log")"
+  if [ -n "$found" ]; then
+    echo "::error title=Page cards ($name)::The page breaks its policy:"
+    echo "$found"
+    failed=1
+  fi
+  for card in clock ai cpu ram gpu net disks; do
+    case ",$list," in
+      *",$card,"*)
+        if ! grep -q -F "data-card=\"$card\" hidden" "$out/$name.html"; then
+          echo "::error title=Page cards ($name)::The $card card is turned off but the page shows it."
+          failed=1
+        fi ;;
+      *)
+        if grep -q -F "data-card=\"$card\" hidden" "$out/$name.html"; then
+          echo "::error title=Page cards ($name)::The $card card is on but the page hides it."
+          failed=1
+        fi ;;
+    esac
+  done
+  classes="$(app_classes "$out/$name.html")"
+  for class in $wanted; do
+    case " $classes " in
+      *" $class "*) ;;
+      *) echo "::error title=Page cards ($name)::#app lacks the class $class (it has: $classes)."; failed=1 ;;
+    esac
+  done
+  for class in $unwanted; do
+    case " $classes " in
+      *" $class "*) echo "::error title=Page cards ($name)::#app has the class $class (it has: $classes)."; failed=1 ;;
+    esac
+  done
+}
+
+# Clock, GPU and Network off: three cards and the AI card are left.
+check_hidden some clock,gpu,net "m3 has-ai" "has-top m5"
+some_stats="$(curl -s "${url}api/stats")"
+for want in '"host":""' '"gpu":null' '"net":{"down":0,"up":0}'; do
+  if ! printf '%s' "$some_stats" | grep -q -F "$want"; then
+    echo "::error title=Page cards (some)::/api/stats still has data of a hidden card (expected $want)."
+    failed=1
+  fi
+done
+if ! grep -q -E 'id="cpuValue">[0-9]' "$out/some.html"; then
+  echo "::error title=Page cards (some)::The CPU card is on but shows no value."
+  failed=1
+fi
+if ! grep -q -F 'id="gpuValue">--<' "$out/some.html"; then
+  echo "::error title=Page cards (some)::The hidden GPU card was filled in."
+  failed=1
+fi
+
+# Every card off: the page says so instead of staying empty.
+check_hidden none clock,ai,cpu,ram,gpu,net,disks "m0" "has-top has-ai m5"
+if ! grep -q -F '<p id="empty">Every card is turned off' "$out/none.html"; then
+  echo "::error title=Page cards (none)::The page does not say that every card is turned off."
+  failed=1
+fi
+[ "$failed" -eq 0 ] && echo "hidden cards: listed, emptied, hidden by the page, no violation."
 exit "$failed"

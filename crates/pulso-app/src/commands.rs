@@ -7,6 +7,7 @@
 //! the closed enum [`Action`] before anything happens. Unknown names and malformed values are
 //! refused.
 
+use pulso_core::model::Card;
 use pulso_core::validate;
 
 /// The Tauri commands of the app. Keep in sync with `build.rs` and `capabilities/main.json`
@@ -83,10 +84,12 @@ pub enum ActionId {
     AiCodexOn,
     /// "Turn off" Codex usage limits: Pulso stops reading them.
     AiCodexOff,
+    /// Show or hide one card of the dashboard (value: on/off).
+    SetCard(Card),
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 30] = [
+pub const ACTIONS: [(ActionId, &str); 37] = [
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
     (ActionId::TryAgain, "try_again"),
@@ -117,6 +120,13 @@ pub const ACTIONS: [(ActionId, &str); 30] = [
     (ActionId::AiUsageOff, "ai_usage_off"),
     (ActionId::AiCodexOn, "ai_codex_on"),
     (ActionId::AiCodexOff, "ai_codex_off"),
+    (ActionId::SetCard(Card::Clock), "set_card_clock"),
+    (ActionId::SetCard(Card::Ai), "set_card_ai"),
+    (ActionId::SetCard(Card::Cpu), "set_card_cpu"),
+    (ActionId::SetCard(Card::Ram), "set_card_ram"),
+    (ActionId::SetCard(Card::Gpu), "set_card_gpu"),
+    (ActionId::SetCard(Card::Net), "set_card_net"),
+    (ActionId::SetCard(Card::Disks), "set_card_disks"),
 ];
 
 impl ActionId {
@@ -140,7 +150,7 @@ pub enum Action {
     Plain(ActionId),
     /// Use the phone with this serial (grammar-checked).
     ChoosePhone(String),
-    /// Turn one of the three switches on or off.
+    /// Turn a switch on or off: one of the three settings, or a card of the dashboard.
     Switch(ActionId, bool),
 }
 
@@ -185,9 +195,10 @@ impl Action {
                 }
                 _ => Err(ActionError::BadValue),
             },
-            ActionId::SetKeepAwake | ActionId::SetAutostart | ActionId::SetKeepPhone => {
-                Ok(Self::Switch(id, switch_value(value)?))
-            }
+            ActionId::SetKeepAwake
+            | ActionId::SetAutostart
+            | ActionId::SetKeepPhone
+            | ActionId::SetCard(_) => Ok(Self::Switch(id, switch_value(value)?)),
             _ if value.is_some() => Err(ActionError::BadValue),
             _ => Ok(Self::Plain(id)),
         }
@@ -256,6 +267,28 @@ mod tests {
             Action::parse("set_keep_phone", None),
             Err(ActionError::BadValue)
         );
+    }
+
+    #[test]
+    fn every_card_has_a_switch() {
+        let html = include_str!("../ui/index.html");
+        let script = include_str!("../ui/app.js");
+        for card in Card::ALL {
+            let name = format!("set_card_{}", card.as_str());
+            let id = ActionId::SetCard(card);
+            assert_eq!(id.as_str(), name);
+            let off = Action::parse(&name, Some("off"));
+            assert_eq!(off, Ok(Action::Switch(id, false)));
+            let on = Action::parse(&name, Some("on"));
+            assert_eq!(on, Ok(Action::Switch(id, true)));
+            assert_eq!(Action::parse(&name, None), Err(ActionError::BadValue));
+            let checkbox = format!("<input type=\"checkbox\" data-action=\"{name}\">");
+            assert_eq!(html.matches(checkbox.as_str()).count(), 1, "{name}");
+        }
+        let unknown = Action::parse("set_card_battery", Some("off"));
+        assert_eq!(unknown, Err(ActionError::Unknown));
+        // The window reads the state of every card switch from `settings.cards`.
+        assert!(script.contains("setChecked('set_card_' + name, next.settings.cards[name]);"));
     }
 
     #[test]

@@ -7,10 +7,11 @@
 //! Rust server sends integers, empty `cores`, an empty label). The live comparison against
 //! running v0 servers is the `contract` job of `rust-core.yml`.
 
+use pulso_core::cards;
 use pulso_core::contract::{Level, check_document};
 use pulso_core::model::{
-    Ai, AiSession, AiState, AiTool, AiUsage, AiWindow, COLLECTOR_RESTARTING_JSON, Cpu, Disk, Gpu,
-    INITIAL_JSON, Net, Ram, Stats,
+    Ai, AiSession, AiState, AiTool, AiUsage, AiWindow, COLLECTOR_RESTARTING_JSON, Card, Cpu, Disk,
+    Gpu, INITIAL_JSON, Net, Ram, Stats,
 };
 
 const RUST_SAMPLE: &str = include_str!("golden/stats.rust.json");
@@ -61,6 +62,7 @@ fn sample() -> Stats {
         gpu: Some(gpu),
         error: None,
         ai: None,
+        hidden: Vec::new(),
     }
 }
 
@@ -321,4 +323,61 @@ fn ai_usage_is_checked() {
     let missing = RUST_AI_SAMPLE.replace("\"week\":null,", "");
     let problems = check_document(&missing, Level::V0Compat);
     assert_eq!(problems, ["$.ai.usage[1]: key \"week\" is missing"]);
+}
+
+#[test]
+fn hidden_cards_are_optional_and_keep_both_schemas() {
+    // With every card shown the list is left out, so the sample is the v0 shape exactly.
+    assert!(!json_of(&sample()).contains("\"hidden\""));
+    assert!(!json_of(&ai_sample()).contains("\"hidden\""));
+    let mut some = ai_sample();
+    cards::hide(&mut some, &[Card::Ai, Card::Gpu, Card::Disks]);
+    let json = json_of(&some);
+    let tail = ",\"hidden\":[\"ai\",\"gpu\",\"disks\"]}";
+    assert!(json.ends_with(tail), "{json}");
+    assert!(!json.contains("\"ai\":"));
+    assert_clean(&json, Level::V0Compat);
+    assert_clean(&json, Level::Strict);
+    let mut all = ai_sample();
+    cards::hide(&mut all, &Card::ALL);
+    assert_clean(&json_of(&all), Level::V0Compat);
+    assert_clean(&json_of(&all), Level::Strict);
+}
+
+#[test]
+fn hidden_cards_are_checked() {
+    let sample_text = RUST_SAMPLE.trim_end();
+    let unknown = sample_text.replace(
+        "\"error\":null}",
+        "\"error\":null,\"hidden\":[\"battery\"]}",
+    );
+    assert_ne!(unknown, sample_text);
+    assert_clean(&unknown, Level::V0Compat);
+    let problems = check_document(&unknown, Level::Strict);
+    assert_eq!(problems.len(), 1, "{problems:#?}");
+    assert!(problems[0].starts_with("$: does not match the Rust model"));
+    let not_a_list = unknown.replace("[\"battery\"]", "\"gpu\"");
+    for level in [Level::V0Compat, Level::Strict] {
+        let problems = check_document(&not_a_list, level);
+        assert_eq!(problems, ["$.hidden: expected array, found string"]);
+    }
+
+    // A hidden card that still has data, and a card named twice.
+    let mut stats = sample();
+    stats.hidden = vec![Card::Gpu];
+    let expected = ["$.hidden: a hidden card still has data in its section"];
+    assert_eq!(strict_problems(&stats), expected);
+    let mut stats = sample();
+    cards::hide(&mut stats, &[Card::Net, Card::Net]);
+    assert_eq!(strict_problems(&stats), ["$.hidden: a card is named twice"]);
+
+    // An empty host and no memory size are for hidden cards only.
+    let mut stats = sample();
+    stats.host.clear();
+    let expected = ["$.host: empty although the clock card is shown"];
+    assert_eq!(strict_problems(&stats), expected);
+    let mut stats = sample();
+    stats.ram = Ram { used: 0, total: 0 };
+    let expected = ["$.ram.total: 0 although the memory card is shown"];
+    assert_eq!(strict_problems(&stats), expected);
 }
