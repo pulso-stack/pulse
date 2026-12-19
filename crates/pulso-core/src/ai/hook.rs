@@ -112,7 +112,7 @@ pub fn last_paragraph_asks(text: &str) -> bool {
 /// parsing and dropped: only this yes or no leaves the parser. A value that is not a text is
 /// no question, and does not fail the parse.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct Asks(bool);
+pub(super) struct Asks(pub(super) bool);
 
 impl<'de> Deserialize<'de> for Asks {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

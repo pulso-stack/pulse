@@ -196,7 +196,8 @@ not ask. The memory is the part that belongs to the program alone, as in Task Ma
 
 The phone sits next to the keyboard, so it can tell you when Claude Code needs your answer while
 its terminal is behind other windows. The card shows each recent session as **working**,
-**waiting for you** or **done**, with how long, and turns amber while a session waits.
+**waiting for you** or **done**, with how long, and turns amber while a session waits. Codex's
+sessions can be shown the same way, with a switch of their own.
 
 It is off until you turn it on in the Pulso window (**AI coding tools > Allow and turn on**).
 This works only in the installed Pulso (on macOS: Pulso in an Applications folder), because the
@@ -286,11 +287,25 @@ Both are off until you turn them on in the Pulso window.
   minutes; numbers that Claude Code keeps confirming stay fresh on the card.
 - **Codex CLI:** **AI coding tools > Show Codex's usage limits > Turn on** lets Pulso read the
   newest `token_count` event of the last 24 hours from Codex's own logs (`~/.codex/sessions`, or
-  `CODEX_HOME`), at most every 15 seconds and only the end of the newest files. Nothing under
-  that folder is read while this is off, and turning it off drops Codex from the card. This is not
+  `CODEX_HOME`), at most every 15 seconds and only the end of the newest files. Nothing is
+  read for this while it is off, and turning it off drops Codex's limits from the card. This is not
   an official interface, so anything Pulso cannot read is shown as no data, never as zero, and a
   window whose reset time has passed disappears. A session resumed more than 30 days after it
   started is not found.
+
+### What Codex is doing
+
+**AI coding tools > Show on the phone when Codex is working, done or waiting for you > Turn on** lets
+Pulso follow the newest of Codex's own logs, every 2 seconds. Nothing is written to Codex's files or
+settings.
+
+- **What is read:** the lines that say when a task started, ended or was stopped. When a task ends,
+  Pulso looks at whether the last paragraph of Codex's answer asks a question, as it does for Claude
+  Code, and keeps only the state, when it began and the last part of the session id.
+- **Limits:** Codex does not note that it waits for a permission, so such a session shows "working".
+  The sessions of Codex's subagents are not shown. A working session whose log does not grow for 30
+  minutes leaves the card. This is not an official interface: if Codex changes it, its sessions are
+  no longer shown.
 
 ## How it works
 

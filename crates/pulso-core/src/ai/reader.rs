@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use super::codex_sessions::{self, CodexSessions};
 use super::state::{self, SessionFile};
 use super::usage::{self, CLAUDE_USAGE_FILE, Snapshot};
 use super::{SHORT_ID_LEN, codex, unix_now};
@@ -46,22 +47,25 @@ fn rank(state: AiState) -> u8 {
 
 /// Which AI features are on in Pulso's settings, shared by the window and the collector. Data
 /// of a feature that is off is never shown, even if an entry that is still configured
-/// somewhere wrote it, and Codex's folder is not read at all while Codex is off.
+/// somewhere wrote it, and Codex's folder is not read at all while both of its switches are off.
 #[derive(Debug)]
 pub struct AiSwitches {
     waiting: AtomicBool,
     usage: AtomicBool,
     codex: AtomicBool,
+    codex_sessions: AtomicBool,
 }
 
 impl AiSwitches {
     /// Switches for "Show when Claude Code is waiting" (`waiting`), "Show Claude Code's usage
-    /// limits" (`usage`) and "Show Codex's usage limits" (`codex`).
+    /// limits" (`usage`) and "Show Codex's usage limits" (`codex`). "Show what Codex is doing"
+    /// starts off.
     pub fn new(waiting: bool, usage: bool, codex: bool) -> Arc<Self> {
         Arc::new(Self {
             waiting: AtomicBool::new(waiting),
             usage: AtomicBool::new(usage),
             codex: AtomicBool::new(codex),
+            codex_sessions: AtomicBool::new(false),
         })
     }
 
@@ -94,18 +98,32 @@ impl AiSwitches {
     pub fn set_codex(&self, on: bool) {
         self.codex.store(on, Ordering::SeqCst);
     }
+
+    /// "Show what Codex is doing" is on: only then are the task events in its logs read.
+    pub fn codex_sessions(&self) -> bool {
+        self.codex_sessions.load(Ordering::SeqCst)
+    }
+
+    /// Turns "Show what Codex is doing" on or off.
+    pub fn set_codex_sessions(&self, on: bool) {
+        self.codex_sessions.store(on, Ordering::SeqCst);
+    }
 }
 
 /// When Codex's logs were last read, and what they said.
 type CodexRead = (Instant, Option<Snapshot>);
 
-/// Reads the AI folder and, while its switch is on, Codex's folder.
+/// The followed logs of Codex, when they were last read, and the sessions found.
+type CodexTasks = (CodexSessions, Instant, Vec<SessionFile>);
+
+/// Reads the AI folder and, while one of its two switches is on, Codex's folder.
 #[derive(Debug, Clone)]
 pub struct AiReader {
     dir: PathBuf,
     switches: Arc<AiSwitches>,
     codex_home: Option<PathBuf>,
     codex: Arc<Mutex<Option<CodexRead>>>,
+    codex_tasks: Arc<Mutex<Option<CodexTasks>>>,
 }
 
 impl AiReader {
@@ -117,6 +135,7 @@ impl AiReader {
             switches: AiSwitches::new(true, true, true),
             codex_home: None,
             codex: Arc::default(),
+            codex_tasks: Arc::default(),
         }
     }
 
@@ -163,12 +182,41 @@ impl AiReader {
         snapshot
     }
 
+    /// Codex's sessions, read again when the last read is `codex_sessions::READ_EVERY` old.
+    /// Nothing is read, and nothing is kept, while their switch is off.
+    fn codex_tasks(&self, now: u64) -> Vec<SessionFile> {
+        let mut kept = self
+            .codex_tasks
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let home = match (self.switches.codex_sessions(), self.codex_home.as_ref()) {
+            (true, Some(home)) => home,
+            _ => {
+                *kept = None;
+                return Vec::new();
+            }
+        };
+        let mut logs = match kept.take() {
+            Some((logs, read_at, found)) if read_at.elapsed() < codex_sessions::READ_EVERY => {
+                *kept = Some((logs, read_at, found.clone()));
+                return found;
+            }
+            Some((logs, _, _)) => logs,
+            None => CodexSessions::default(),
+        };
+        let found = logs.read(home, now);
+        *kept = Some((logs, Instant::now(), found.clone()));
+        found
+    }
+
     /// The `ai` section at time `now` (Unix seconds); `None` when nothing is to be shown.
     pub fn read(&self, now: u64) -> Option<Ai> {
-        let sessions = match self.switches.waiting() {
-            true => sessions_of(state::read_all(&self.dir), now),
+        let mut files = match self.switches.waiting() {
+            true => state::read_all(&self.dir),
             false => Vec::new(),
         };
+        files.extend(self.codex_tasks(now));
+        let sessions = sessions_of(files, now);
         let claude = match self.switches.usage() {
             true => usage::read(&self.dir.join(CLAUDE_USAGE_FILE)),
             false => None,
@@ -441,6 +489,35 @@ mod tests {
         assert_eq!(ai.usage.len(), 1);
         assert!(ai.usage[0].week.is_some());
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn codex_sessions_have_a_switch_of_their_own() {
+        let base =
+            std::env::temp_dir().join(format!("pulso-core-ai-reader-tasks-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&base);
+        let home = base.join("codex");
+        let now = unix_now();
+        let folder = codex::day_folder(&home, now);
+        fs::create_dir_all(&folder).unwrap();
+        let started = r#"{"type":"event_msg","payload":{"type":"task_started"}}"#;
+        let name = "rollout-2025-12-10T20-53-00-019cd000-0000-7000-8000-0123456789ab.jsonl";
+        fs::write(folder.join(name), format!("{started}\n")).unwrap();
+        let switches = AiSwitches::new(false, false, true);
+        let reader = AiReader::new(base.join("ai"))
+            .with_switches(switches.clone())
+            .with_codex(Some(home));
+        assert_eq!(reader.read(now), None, "the usage switch shows no session");
+        switches.set_codex_sessions(true);
+        let ai = reader.read(now).unwrap();
+        assert_eq!(ai.sessions.len(), 1);
+        assert_eq!(ai.sessions[0].tool, AiTool::Codex);
+        assert_eq!(ai.sessions[0].state, AiState::Working);
+        assert_eq!(ai.sessions[0].id, "01234567");
+        assert!(ai.usage.is_empty());
+        switches.set_codex_sessions(false);
+        assert_eq!(reader.read(now), None, "turned off: dropped at once");
+        let _ = fs::remove_dir_all(&base);
     }
 
     #[test]

@@ -418,6 +418,7 @@ mod desktop {
             }
         };
         let ai_switches = AiSwitches::new(config.ai_waiting, config.ai_usage, config.ai_codex);
+        ai_switches.set_codex_sessions(config.ai_codex_sessions);
         let card_switches = CardSwitches::new(&config.cards);
         let parts = HeadlessParts {
             config,

@@ -204,6 +204,9 @@
     setText(byId('ai-codex-state'), t(ai.codex ? 'ai.on' : 'ai.off'));
     aiButton('ai_codex_on').hidden = ai.codex;
     aiButton('ai_codex_off').hidden = !ai.codex;
+    setText(byId('ai-codex-sessions-state'), t(ai.codexSessions ? 'ai.on' : 'ai.off'));
+    aiButton('ai_codex_sessions_on').hidden = ai.codexSessions;
+    aiButton('ai_codex_sessions_off').hidden = !ai.codexSessions;
     var problem = byId('ai-problem');
     setText(problem, ai.problem);
     problem.hidden = typeof ai.problem !== 'string';
