@@ -77,8 +77,10 @@ In detail:
   write or pass to it on this computer and makes no network request for it. For each Claude Code
   session it keeps the session's id (a random identifier), its state and when that state began;
   for the limits, the usage percentages with their reset times and the model name. No prompt,
-  answer, tool input, file name or folder name is kept or shown. The page shows the first 8
-  characters of the session id to tell sessions apart. The README has the details under
+  answer, tool input, file name or folder name is kept or shown. To tell a turn that ends with
+  a question from a finished one, Pulso looks at whether Claude Code's last answer ends with a
+  question mark and keeps only the resulting state. The page shows the first 8 characters of
+  the session id to tell sessions apart. The README has the details under
   [AI coding agents](README.md#ai-coding-agents-optional).
 - **Pulso's own code makes exactly one network request.** Pulso needs Google's Android
   platform-tools (`adb`) to talk to the phone. If no usable copy is already on the computer,

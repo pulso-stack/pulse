@@ -3,6 +3,9 @@
 # when the page script did not run; a control page first proves that Chrome's log shows
 # violations at all. It also checks the page with some and with all cards turned off.
 #
+# tests/ci/page-layout.sh then measures the layout on a phone screen in landscape with a full AI
+# card and fails when something is cut off; its control is the page with the old grid rules.
+#
 # Shared header, kept by every lane:
 #   - no permissions by default; each job asks for the minimum it needs;
 #   - actions pinned by commit SHA; checkout never persists credentials;
@@ -30,6 +33,7 @@ on:
       - 'crates/pulso-adb/**'
       - 'Cargo.lock'
       - 'tests/ci/page-csp.sh'
+      - 'tests/ci/page-layout.sh'
       - '.github/workflows/page.yml'
   pull_request:
     paths:
@@ -40,6 +44,7 @@ on:
       - 'crates/pulso-adb/**'
       - 'Cargo.lock'
       - 'tests/ci/page-csp.sh'
+      - 'tests/ci/page-layout.sh'
       - '.github/workflows/page.yml'
   schedule:
     - cron: '37 5 * * 1'   # every Monday: a newer Chrome on the runner
@@ -82,6 +87,8 @@ jobs:
         run: cargo build --locked -p pulso-cli --bin pulso-headless
       - name: Desktop and phone viewports, zero violations
         run: bash tests/ci/page-csp.sh target/debug/pulso-headless "$RUNNER_TEMP/page-csp"
+      - name: Phone in landscape with a full AI card, nothing cut off
+        run: bash tests/ci/page-layout.sh target/debug/pulso-headless "$RUNNER_TEMP/page-layout"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -91,5 +98,10 @@ jobs:
             ${{ runner.temp }}/page-csp/*.html
             ${{ runner.temp }}/page-csp/*.out
             ${{ runner.temp }}/page-csp/*.err
+            ${{ runner.temp }}/page-csp/server.out
+            ${{ runner.temp }}/page-layout/*.log
+            ${{ runner.temp }}/page-layout/*.html
+            ${{ runner.temp }}/page-layout/*.txt
+            ${{ runner.temp }}/page-layout/stats.json
           if-no-files-found: ignore
           retention-days: 7
