@@ -354,7 +354,8 @@ pub fn confirm_uninstall() -> bool {
 /// uninstall instead of continuing it.
 pub fn pending_phone_restore() -> PhoneRestoreChoice {
     let text = "Plug in your phone so Pulso can put its screen setting back, or turn off Stay \
-                awake in Developer options yourself.";
+                awake in Developer options yourself. If you used \"Keep the phone in \
+                landscape\", also turn auto-rotate back on yourself.";
     let spec = Spec {
         instruction: "Your phone's screen setting was not put back yet.",
         content: text,

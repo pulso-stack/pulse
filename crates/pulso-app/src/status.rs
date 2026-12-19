@@ -560,6 +560,7 @@ pub const TEXTS: &[(&str, &str)] = &[
         "status.keepAwake",
         "Keep the phone screen on while plugged in",
     ),
+    ("status.keepLandscape", "Keep the phone in landscape"),
     ("advanced.phone", "Phone to use"),
     ("advanced.automatic", "Automatic"),
     ("advanced.browser", "Browser on the phone"),

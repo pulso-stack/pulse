@@ -36,6 +36,8 @@ pub struct PhoneChoice {
 pub struct Settings {
     /// "Keep the phone screen on while plugged in".
     pub keep_awake: bool,
+    /// "Keep the phone in landscape".
+    pub keep_landscape: bool,
     /// "Start Pulso when I sign in".
     pub autostart: bool,
     /// "Leave the phone as it is when Pulso quits".
@@ -157,6 +159,7 @@ pub fn ui_state(core: &AppCore) -> UiState {
     let config = core.config();
     let settings = Settings {
         keep_awake: config.keep_awake,
+        keep_landscape: config.keep_landscape,
         autostart: actions::autostart_enabled(&config),
         keep_phone: config.keep_phone,
         serial_tail: config.serial.as_deref().map(tail),

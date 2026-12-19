@@ -81,9 +81,12 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   data: on Windows a named event that only the same user (and administrators) can signal, used
   by `--quit`, the installer and the uninstaller; on macOS a request file in Pulso's own data
   folder, used by `--quit`. The caller waits up to 15 seconds for the running Pulso to end.
-- **Phone changes are journaled.** The port forwarding and the stay-awake setting are written to
-  a journal before they are applied and undone only if they are still Pulso's own (see the
-  [README](README.md#what-pulso-changes-on-your-phone-and-how-it-is-undone)).
+- **Phone changes are journaled.** The port forwarding, the stay-awake setting and, only with
+  "Keep the phone in landscape" on, the two rotation settings (`accelerometer_rotation` and
+  `user_rotation`) are written to a journal before they are applied and undone only if they are
+  still Pulso's own (see the
+  [README](README.md#what-pulso-changes-on-your-phone-and-how-it-is-undone)). These are the only
+  phone settings Pulso writes.
 - **DLL planting.** The exe calls `SetDefaultDllDirectories(System32)` first and is linked with
   `/DEPENDENTLOADFLAG:0x800`, because it starts from Downloads (install) and from `%TEMP%`
   (uninstall). That flag does not reach the imports of the System32 DLLs themselves, so
@@ -148,6 +151,10 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   can.
 - While the phone is on USB with "Keep the phone screen on" enabled, its screen does not turn
   off or lock by itself.
+- With "Keep the phone in landscape" enabled, the whole phone is held in landscape with
+  auto-rotate off, not only the dashboard, until Pulso quits or the option is turned off. If the
+  phone is unplugged first, it stays that way until Pulso sees it again on this PC and puts it
+  back, or until the user turns auto-rotate on by hand.
 
 ## Claims and the tests that check them
 
@@ -172,7 +179,7 @@ requests. Test names are Rust test functions unless noted.
 | Network code only in `fetch.rs` | whole workspace | `tests/ci/policy.sh` section "ureq: only crates/pulso-adb/src/fetch.rs" | implemented |
 | Foreign adb copies are checked | `pulso-adb/src/locate.rs` | `external_windows_copy_needs_signatures_and_version`, `macos_copy_needs_safe_permissions`, `unacceptable_copies_are_skipped` | implemented |
 | adb server treated as untrusted | `pulso-adb/src/wire.rs`, `pulso-core/src/validate.rs` | `blocks_are_bounded`, `output_is_bounded`, `messages_are_sanitized`, `missing_or_bad_marker_is_a_failure`, `bad_serials_and_free_text_never_reach_the_server`, `serials_follow_the_grammar`, `model_names_are_kept_or_dropped`, `an_old_or_broken_foreign_server_is_a_conflict_and_is_never_killed` | implemented |
-| Phone changes journaled and undone only if still ours | `pulso-adb/src/phone.rs`, `journal.rs` | `a_change_is_journaled_before_it_is_applied`, `a_value_the_user_changed_is_not_restored`, `a_killed_pulso_restores_after_the_restart`, `only_phones_in_the_journal_are_touched`, `an_existing_rule_is_not_ours_and_is_left_in_place` | implemented |
+| Phone changes journaled and undone only if still ours | `pulso-adb/src/phone.rs`, `journal.rs` | `a_change_is_journaled_before_it_is_applied`, `a_value_the_user_changed_is_not_restored`, `a_killed_pulso_restores_after_the_restart`, `only_phones_in_the_journal_are_touched`, `an_existing_rule_is_not_ours_and_is_left_in_place`; for the rotation: `a_rotation_change_is_journaled_before_it_is_applied`, `a_rotation_the_user_changed_is_not_restored`, `a_killed_pulso_restores_the_rotation_after_the_restart`, `landscape_off_reads_and_writes_no_rotation` | implemented |
 | nvidia-smi signer-pinned | `pulso-metrics/src/windows/trust.rs`, `parse.rs`, `gpu_nvidia_smi.rs` | `captured_nvidia_smi_signer_is_accepted_and_adb_signer_is_not`, `an_os_binary_is_not_accepted_as_nvidia_smi`, `signer_rule`, `the_path_is_in_system32`, `a_hung_program_is_killed_at_the_timeout` | implemented |
 | Window: four commands, `main` only, validated actions | `pulso-app/src/commands.rs`, `ipc.rs`, `capabilities/main.json` | `build_script_and_capability_list_the_same_commands`, `values_are_validated`; `--ui-selftest` results `probe_window_denied` and `navigation_to_dashboard_blocked` (`App` workflow) | implemented (macOS self-test not yet run in CI) |
 | One PE file, System32-only imports, `DependentLoadFlags 0x800` | `pulso-app/build.rs`, `src/main.rs` | `tests/ci/build-windows.ps1` PE inventory gate (`App` workflow) | implemented |
