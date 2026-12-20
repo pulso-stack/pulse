@@ -12,10 +12,10 @@ cable and it shows your PC's clock, CPU, memory, GPU, network and disks, updated
 No Wi-Fi, no account, and your computer's data stays on your computer and the phone.
 
 <p align="center">
-  <img src="assets/screenshots/dashboard.png" alt="The Pulso dashboard on a phone: clock, CPU, memory, GPU, network and disks" width="720">
+  <img src="assets/screenshots/dashboard.png" alt="The Pulso dashboard on a phone: clock, CPU, memory, GPU, network, disks, and a card where Claude Code waits for an answer, Codex is working, and the 5-hour and weekly limits of both are shown" width="720">
 </p>
 
-<p align="center"><sub>The dashboard as the phone shows it (example data).</sub></p>
+<p align="center"><sub>The dashboard as the phone shows it (example data). The <a href="#ai-coding-agents-optional">AI agents card</a> is optional and off until you turn it on.</sub></p>
 
 ## Download
 

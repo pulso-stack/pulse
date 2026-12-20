@@ -73,9 +73,15 @@
     #app.has-top.m1 { grid-template-columns: 1.2fr 1fr; }
     #app.has-top.m2, #app.has-top.m4 { grid-template-columns: 1.2fr 2fr; }
     #app.m0 { grid-template-columns: 1fr; }
-    /* Landscape is short: the AI card gets at most half of the height, its rows go in two columns */
+    /* Landscape is short: the AI card gets at most half of the height, its rows go in two columns:
+       sessions on the left and plan limits on the right (.split), or whichever there is in both */
     #app.has-ai { grid-template-rows: 1fr fit-content(50%); }
     #aiList { column-count: 2; column-gap: 24px; }
+    #aiList.split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+    /* The limits start beside the title, which is one line and the gap below it high */
+    #ai .title { line-height: 19px; }
+    .split .ai-limits { margin-top: -23px; }
+    .ai-limits .ai-usage:first-child { margin-top: 0; }
     .ai-row, .ai-usage { break-inside: avoid; }
     /* The AI card alone fills the screen. */
     #app.m0:not(.has-top) { grid-template-rows: 1fr; }
@@ -171,6 +177,9 @@
   .ai-row .tag { color: var(--muted); font-family: ui-monospace, Consolas, "Roboto Mono", monospace; font-size: 12px; margin-left: 8px; }
   .ai-row .note { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); font-size: 13px; }
   .ai-usage .name { flex: none; }
+  /* A phone in landscape: five or six sessions (.many), and on a low one every row, get closer */
+  @media (orientation: landscape) and (max-height: 500px) { .many .ai-row { padding: 0; line-height: 17px; } }
+  @media (orientation: landscape) and (max-height: 380px) { .ai-row { padding: 0; line-height: 17px; } }
   /* The state of a session, as a label like "connected" */
   .pill { flex: none; max-width: 70%; overflow: hidden; text-overflow: ellipsis; padding: 0 10px; border-radius: 99px; font-size: 13px; font-weight: 600; background: #222a3a; color: var(--muted); }
   .ai-row.working .pill { background: #17324a; color: #7fd3fa; }
@@ -602,14 +611,18 @@ function renderAi(ai) {
   card.classList.toggle('waiting', waiting);
   $('aiTitle').textContent = waiting ? 'Needs you' : 'AI agents';
   const list = $('aiList');
+  const left = el('div'), right = el('div', 'ai-limits');   // side by side in landscape, else stacked
   list.textContent = '';
+  list.append(left, right);
+  list.classList.toggle('split', sessions.length > 0 && (usage.length > 0 || noClaudeUsage));
+  list.classList.toggle('many', sessions.length > 4);
   sessions.forEach(x => {
     const row = el('div', 'ai-row ' + (own(AI_STATES, x.state) ? x.state : ''));
     const name = el('span', 'name', own(AI_TOOLS, x.tool) || String(x.tool));
     if (sessions.length > 1) name.appendChild(el('span', 'tag', String(x.id)));
     const state = el('span', 'pill', (own(AI_STATES, x.state) || String(x.state)) + ' · ' + formatAge(Number(x.age) || 0));
     row.append(name, state);
-    list.appendChild(row);
+    left.appendChild(row);
   });
   usage.forEach(u => {
     const box = el('div', 'ai-usage');
@@ -623,9 +636,9 @@ function renderAi(ai) {
     if (usable(u.fiveHour)) windows.appendChild(usageWindow('5 h', u.fiveHour));
     if (usable(u.week)) windows.appendChild(usageWindow('week', u.week));
     box.appendChild(windows);
-    list.appendChild(box);
+    right.appendChild(box);
   });
-  if (noClaudeUsage) list.appendChild(el('div', 'ai-hint', 'Claude plan usage shows after an answer in a terminal.'));
+  if (noClaudeUsage) right.appendChild(el('div', 'ai-hint', 'Claude plan usage shows after an answer in a terminal.'));
 }
 
 function setConnected(ok) {

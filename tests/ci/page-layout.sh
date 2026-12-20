@@ -3,11 +3,13 @@
 # portrait, with a full AI card (six sessions and the two usage bars of Claude Code), a 12-hour
 # clock and a long date. Fails when the clock, the date, the status, a card's value or a row of
 # the AI card is cut off, when the clock is not on one line, or when the AI card takes more than
-# half of the height in landscape. On lower landscape screens only the top card is checked.
+# half of the height in landscape. On lower landscape screens only the top card and the sessions are
+# checked. In landscape the sessions must be on the left of the AI card and the plan limits on the
+# right, also when Codex's limits are shown; in portrait the limits are below the sessions.
 #
 # Not checked, because a screen this small has no room for them in this state: the charts, the
-# small info lines, the list of disks, and the end of the AI card when Codex's usage is shown
-# as well.
+# small info lines, the list of disks, and, in portrait, the end of the AI card when Codex's usage
+# is shown as well.
 #
 #   bash tests/ci/page-layout.sh <pulso-headless binary> <output dir>
 #
@@ -138,6 +140,14 @@ setTimeout(function () {
   card.classList.add('waiting');
   if (calm === 'none' || colour() !== calm) cut.push('aiLabelColour');
   card.classList.remove('waiting');
+  // Where the plan limits are, seen from the sessions.
+  var sessions = [], limits = [];
+  document.querySelectorAll('#aiList .ai-row').forEach(function (el) {
+    (el.closest('.ai-usage') ? limits : sessions).push(el.getBoundingClientRect());
+  });
+  var all = function (test) { return sessions.length > 0 && limits.length > 0 && sessions.every(function (s) { return limits.every(function (l) { return test(s, l); }); }); };
+  var place = all(function (s, l) { return l.left >= s.right; }) && limits[0].top <= sessions[0].top + 1 ? 'right'
+    : all(function (s, l) { return l.top >= s.bottom && Math.abs(l.left - s.left) < 1; }) ? 'below' : 'mixed';
   var ai = document.getElementById('ai').getBoundingClientRect();
   var app = document.getElementById('app').getBoundingClientRect();
   var clock = document.getElementById('clock');
@@ -151,6 +161,7 @@ setTimeout(function () {
     'date=' + document.getElementById('date').textContent,
     'programs=' + (document.getElementById('processes').hidden ? 'hidden' : 'shown'),
     'ai-rows=' + rows.length,
+    'ai-limits=' + place,
     'ai-share=' + Math.round(100 * ai.height / app.height),
     'cut=' + (cut.length ? cut.join(',') : 'none'),
     ''
@@ -223,7 +234,7 @@ value() { sed -n "s/^$2=//p" "$out/$1.txt" | head -n 1; }
 # The page with the old rules must be reported as cut off.
 check_control() {
   local name="$1"
-  if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" landscape)" != "$landscape" ] || [ "$(value "$name" ai-rows)" != 9 ] || [ "$(value "$name" cut)" = none ] || [ -z "$(value "$name" cut)" ] || [ "$(value "$name" clock-lines)" != 2 ]; then
+  if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" landscape)" != "$landscape" ] || [ "$(value "$name" ai-rows)" != 9 ] || [ "$(value "$name" cut)" = none ] || [ -z "$(value "$name" cut)" ] || [ "$(value "$name" clock-lines)" != 2 ] || [ "$(value "$name" ai-limits)" != below ]; then
     echo "::error title=Page layout::Control failed ($name): the page with the old rules was not reported as cut off with a clock on two lines, so this check cannot see a broken layout."
     tail -n 20 "$out/$name.log"
     exit 1
@@ -231,11 +242,35 @@ check_control() {
   echo "Control ($name): a cut-off layout is reported."
 }
 
-# check_page <name>
+# check_place <name>
+# The plan limits are to the right of the sessions in landscape and below them in portrait.
+check_place() {
+  local want=below
+  if [ "$landscape" = true ]; then want=right; fi
+  if [ "$(value "$1" ai-limits)" != "$want" ]; then
+    echo "::error title=Page layout::The plan limits are '$(value "$1" ai-limits)', not '$want' of the sessions ($1)."
+    failed=1
+  fi
+}
+
+# check_clock <name>
+# The clock must not shrink to make room for less important lines.
+check_clock() {
+  local size
+  size="$(value "$1" clock-size)"
+  if ! [[ "$size" =~ ^[0-9]+$ ]] || [ "$size" -lt 40 ]; then
+    echo "::error title=Page layout::The clock is only ${size:-?} px high in $1 (at least 40)."
+    failed=1
+  fi
+}
+
+# check_page <name> [number of rows and bars in the AI card]
 # The page as it is must show everything. Sets failed=1 when it does not.
 check_page() {
-  local name="$1"
-  if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" landscape)" != "$landscape" ] || [ "$(value "$name" status)" != connected ] || [ "$(value "$name" ai-rows)" != 9 ]; then
+  local name="$1" rows="${2:-9}"
+  check_place "$name"
+  check_clock "$name"
+  if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" landscape)" != "$landscape" ] || [ "$(value "$name" status)" != connected ] || [ "$(value "$name" ai-rows)" != "$rows" ]; then
     echo "::error title=Page layout::The page did not render the six sessions and the usage bars ($name)."
     tail -n 20 "$out/$name.log"
     failed=1
@@ -255,6 +290,9 @@ cat > "$out/old-rules.html" <<'EOF'
   @media (orientation: landscape) {
     #app.has-ai { grid-template-rows: 1fr auto; }
     #aiList { column-count: 1; }
+    #aiList.split { display: block; }
+    #aiList.split .ai-limits { margin-top: 0; }
+    #aiList.many .ai-row { padding: 1.5px 0; line-height: 19px; }
     #clock { font-size: clamp(48px, 8.5vw, 150px) !important; white-space: normal !important; }
   }
   @media (orientation: portrait) {
@@ -283,30 +321,40 @@ if ! [[ "$share" =~ ^[0-9]+$ ]] || [ "$share" -gt 50 ]; then
   failed=1
 fi
 
+# The limits of Codex as well, as high as those of Claude Code.
+sed -E 's/("usage":\[)(\{"tool":")claude("[^]]*\})\]/\1\2claude\3,\2codex\3]/' "$out/before.html" > "$out/before-both.html"
+if ! grep -q '"usage":\[{"tool":"claude".*{"tool":"codex"' "$out/before-both.html"; then
+  echo "::error title=Page layout::The sample with the limits of both tools was not made."
+  exit 1
+fi
+before="$out/before-both.html"
+make_page landscape-both
+measure landscape-both
+check_page landscape-both 12
+before="$out/before.html"
+
 # Lower screens: 360 is the height of many phones, 320 is this phone with the bars of the browser
-# on the screen. The other cards have no room for everything here, but the clock, the date and the
-# status must still show, and the clock must not shrink to make room for less important lines.
+# on the screen. The other cards have no room for everything here, but the clock, the date, the
+# status and the AI card must still show, and the clock must not shrink to make room for less
+# important lines.
 for height in 360 320; do
   name="landscape-$height"
   make_page "$name"
   measure "$name"
   cut="$(value "$name" cut)"
-  size="$(value "$name" clock-size)"
   if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" ai-rows)" != 9 ] || [ -z "$cut" ] || [ "$(value "$name" clock-lines)" != 1 ]; then
     echo "::error title=Page layout::The page did not render, or the clock is not on one line ($name)."
     tail -n 20 "$out/$name.log"
     failed=1
   fi
+  check_place "$name"
   case ",$cut," in
-    *,clock,* | *,date,* | *,status,*)
+    *,clock,* | *,date,* | *,status,* | *,ai*)
       echo "::error title=Page layout::Cut off in $name: $cut"
       failed=1
       ;;
   esac
-  if ! [[ "$size" =~ ^[0-9]+$ ]] || [ "$size" -lt 40 ]; then
-    echo "::error title=Page layout::The clock is only ${size:-?} px high in $name (at least 40)."
-    failed=1
-  fi
+  check_clock "$name"
 done
 
 # --- Portrait --------------------------------------------------------------------------------
