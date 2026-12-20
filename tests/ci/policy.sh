@@ -254,6 +254,28 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "Install: the shipped and ci-hooks builds each run their own tests"
+
+install_wf=.github/workflows/install.yml
+install_text="$(tr -d '\r' < "$install_wf")"
+for job in shipped-windows install-windows; do
+  block="$(sed -n "/^  $job:$/,/^  [a-z]/p" <<< "$install_text")"
+  grep -qxF '    needs: gate' <<< "$block" || fail "$install_wf" 1 "$job must depend directly on the gate"
+  invocation="$(sed -n 's|^        run: ./tests/install-windows.ps1 ||p' <<< "$block")"
+  if [ "$job" = shipped-windows ]; then
+    grep -qxF '        run: ./tests/ci/build-windows.ps1 -OutDir "$env:RUNNER_TEMP/shipped"' <<< "$block" ||
+      fail "$install_wf" 1 "the shipped build needs the PE inventory gate"
+    [[ "$invocation" == '-ShippedOnly -Exe "$env:RUNNER_TEMP/shipped/pulso.exe" -OutDir '* ]] ||
+      fail "$install_wf" 1 "the shipped build must reject --quiet"
+  else
+    grep -qxF '          cargo build --release --locked -p pulso-app --features ci-hooks' <<< "$block" ||
+      fail "$install_wf" 1 "the install suite needs the ci-hooks build"
+    [[ "$invocation" == '-Exe "$env:RUNNER_TEMP/ci-hooks/pulso.exe" -OutDir '* && "$invocation" != *-ShippedOnly* ]] ||
+      fail "$install_wf" 1 "ci-hooks must run the full install suite"
+  fi
+done
+
+# ---------------------------------------------------------------------------
 section "Text files: no control characters"
 
 # A backslash sequence expanded by a tool on the way into a file (`\b` in `Git\bin\bash.exe`

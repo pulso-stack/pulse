@@ -4,7 +4,8 @@
 #
 #   -Exe         pulso.exe built WITH the cargo feature ci-hooks (accepts --quiet and writes the
 #                trace file named by PULSO_CI_TRACE)
-#   -ShippedExe  pulso.exe built WITHOUT it (must reject --quiet)
+#   -ShippedExe  also check a second pulso.exe built WITHOUT it (must reject --quiet)
+#   -ShippedOnly  -Exe is the shipped build. Only test rejection of --quiet.
 #   -OutDir      trace, results.json, screenshots (uploaded as an artifact)
 #
 # Every phase ends in one public annotation (check-run annotations are readable without
@@ -12,10 +13,11 @@
 # the script fails at the end when any assertion failed. Phases marked "observation" only
 # warn.
 
-[CmdletBinding()]
+[CmdletBinding(DefaultParameterSetName = 'Install')]
 param(
     [Parameter(Mandatory = $true)][string]$Exe,
-    [string]$ShippedExe = '',
+    [Parameter(ParameterSetName = 'Install')][string]$ShippedExe = '',
+    [Parameter(Mandatory = $true, ParameterSetName = 'Shipped')][switch]$ShippedOnly,
     [Parameter(Mandatory = $true)][string]$OutDir
 )
 
@@ -373,8 +375,14 @@ function Get-UiaDescendants($Top) {
     }
 }
 
+function Write-InstallReport {
+    $script:Results['failures'] = @($script:Failures)
+    $script:Results | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'results.json') -Encoding utf8
+}
+
 # --------------------------------------------------------------------------------------------
 
+if ($ShippedOnly) { $ShippedExe = $Exe }
 if ($ShippedExe) {
     Invoke-Phase 'shipped build has no --quiet' {
         $shipped = Join-Path $downloads 'Pulso-shipped-Setup.exe'
@@ -382,6 +390,11 @@ if ($ShippedExe) {
         $code = Invoke-Pulso $shipped @('--install', '--quiet') 30
         Assert-That ($code -eq 64) "exe built without ci-hooks rejects --quiet (exit code $code, expected 64)"
         Assert-NothingInstalled 'after the rejected --quiet'
+    }
+    if ($ShippedOnly) {
+        Write-InstallReport
+        if ($script:Failures.Count -gt 0) { exit 1 }
+        return
     }
 }
 
@@ -1130,8 +1143,7 @@ Invoke-Phase 'final state' {
     if ($script:Results.Contains('stage2_copy_left')) { Add-Fact "stage-2 copy left in TEMP after uninstall: $($script:Results['stage2_copy_left'])" }
 }
 
-$script:Results['failures'] = @($script:Failures)
-$script:Results | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $OutDir 'results.json') -Encoding utf8
+Write-InstallReport
 Reset-Install
 
 if ($script:Failures.Count -gt 0) {
