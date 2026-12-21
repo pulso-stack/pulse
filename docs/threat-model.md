@@ -51,7 +51,12 @@ implemented yet. The claims and the tests that check them are listed in
 9. **Files of the AI coding tools**: Claude Code's `settings.json` (read and changed), Codex's
    session logs (read), and Pulso's own AI folder (written by the two commands, read by the
    collector). The environment chooses where they are: `CLAUDE_CONFIG_DIR`, `CODEX_HOME`,
-   `CLAUDE_CODE_GIT_BASH_PATH` and the user folder variables.
+   `CLAUDE_CODE_GIT_BASH_PATH` and the user folder variables. On Windows also the
+   `settings.json` of Claude Code inside WSL distributions, reached through `\\wsl$`: which
+   distributions exist and their default user come from the registry (`HKCU\...\Lxss`), which
+   ones run from `wsl.exe --list --running`, and the home folder from the distribution's
+   `/etc/passwd`. An explicit `[user] default` in `/etc/wsl.conf` takes precedence over the
+   registry UID. Pulso validates the distribution name and each home directory component.
 
 ## Threats and mitigations
 
@@ -73,7 +78,7 @@ implemented yet. The claims and the tests that check them are listed in
 | T14 | Web content in the window calls privileged commands | The window loads only bundled assets (CSP: no inline, no `eval`); exactly four commands, each needing an explicit permission granted only to the window labelled `main`, re-checked in Rust; actions validated into a closed enum; device- and log-derived text written with `textContent`; the window cannot navigate to the dashboard, and the dashboard gets no IPC. Self-test proves a second webview is denied | implemented (Windows self-test in CI; macOS self-test not yet run) |
 | T15 | Shell injection through phone commands | Fixed command templates; port, serial and package validated by grammar before they reach a template; the stay-awake and rotation values are single digits checked against their range (0 to 7, 0 to 1, 0 to 3) | implemented |
 | T16 | DLL planting next to the exe (Downloads, `%TEMP%` copy of the uninstaller) | `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` first in `main`; linked with `/DEPENDENTLOADFLAG:0x800`; `powrprof.dll` and `advapi32.dll` delay-loaded, because their own imports (`umpdc.dll`, the `cryptbase.dll` forwarder) searched the exe's folder; CI checks one PE file with System32-only imports and both delay-loads. Canary DLLs beside the Setup exe and the uninstall copy, all at once and one name at a time | implemented |
-| T17 | Uninstall deletes the wrong files (reparse points, path arguments) | Stage 2 takes no path argument, recomputes the fixed install folder, deletes a fixed list of names there and refuses reparse points, then removes Pulso's settings, data, log and WebView2 folders the same way. `tests/install-windows.ps1` puts junctions and symbolic links in place of the install, settings, data and WebView2 folders. The one file it changes outside Pulso's folders is Claude Code's settings file (T23), where a symbolic link is followed on purpose | implemented (Windows; the macOS in-app uninstall is not tested in CI) |
+| T17 | Uninstall deletes the wrong files (reparse points, path arguments) | Stage 2 takes no path argument, recomputes the fixed install folder, deletes a fixed list of names there and refuses reparse points, then removes Pulso's settings, data, log and WebView2 folders the same way. `tests/install-windows.ps1` puts junctions and symbolic links in place of the install, settings, data and WebView2 folders. Outside Pulso's folders it edits only Claude Code's settings files on Windows and in WSL (T23), where a symbolic link is followed on purpose | implemented (Windows; the macOS in-app uninstall is not tested in CI) |
 
 | T18 | Support report leaks personal data | PC name, user name and most of each serial replaced before copying | implemented |
 | T19 | A tampered release | Built only in GitHub Actions from tags; SHA-256 sums, SLSA provenance attestation, SBOM; from `0.1.0` an Authenticode signature through SignPath with manual approval | release pipeline implemented (`release-rust.yml`; the `0.1.0-beta.N` pre-releases are unsigned); signing **planned** for `0.1.0` |

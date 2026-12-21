@@ -610,7 +610,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "ai.waiting.about",
-        "Pulso adds its own hook entries to Claude Code's settings (.claude/settings.json in your user folder), next to yours. The hook keeps only the state (working, waiting for you, done) and when it began, on this PC: nothing from your conversations. To tell a question from a finished task it looks at whether the last paragraph of Claude's last answer asks a question. Turn off removes only Pulso's entries.",
+        "Pulso adds hooks to .claude/settings.json in each location shown above. It keeps the session state and when it began on this computer. To tell a question from a finished task, it checks the last paragraph of Claude's answer. Pulso saves nothing from your conversations. Turn off removes only Pulso's entries.",
     ),
     (
         "ai.usage.label",
@@ -618,7 +618,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "ai.usage.about",
-        "Claude Code tells its limits only to its status line, and only while it runs in a terminal: the desktop app, for example, does not pass them on. Turning this on makes Pulso its status line: Pulso keeps only the percentages, the reset times and the model name. If you already have a status line, it keeps working: Claude Code runs it after Pulso with the same input. Turn off puts your status line back.",
+        "Pulso updates the status line in .claude/settings.json in each location shown above. Claude Code sends limits only in a terminal. Pulso keeps only the percentages, reset times and model name. If you have a status line, it still runs with the same input. Turn off restores it.",
     ),
     (
         "ai.codex.label",
@@ -641,11 +641,7 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("ai.off", "Off."),
     (
         "ai.outdated",
-        "Pulso's entries in Claude Code's settings come from an older version of Pulso or start another copy of it. Update them to keep this working.",
-    ),
-    (
-        "ai.noGitBash",
-        "Pulso did not find Git Bash on this PC, so Claude Code would not run Pulso's entries with Git Bash, the only shell they are written for. Install Git for Windows to use this. If Git Bash is elsewhere, set CLAUDE_CODE_GIT_BASH_PATH in your Windows user environment variables (a terminal profile is not enough) and restart Pulso.",
+        "Pulso's entries in Claude Code's settings come from an older version of Pulso, start another copy of it, or are missing in one of the places where Claude Code is. Update them to keep this working.",
     ),
     ("ai.update", "Update"),
     (
@@ -653,7 +649,15 @@ pub const TEXTS: &[(&str, &str)] = &[
         "Off, but Pulso's entries are still in Claude Code's settings. Remove them, or turn this on again.",
     ),
     ("ai.remove", "Remove entries"),
-    ("ai.notFound", "Claude Code was not found on this PC."),
+    (
+        "ai.notFound",
+        if cfg!(windows) {
+            "Claude Code was not found on this PC or in a running WSL distribution."
+        } else {
+            "Claude Code was not found on this Mac."
+        },
+    ),
+    ("ai.places", "Claude Code found in:"),
     ("ai.turnOn", "Allow and turn on"),
     ("ai.turnOff", "Turn off"),
     (

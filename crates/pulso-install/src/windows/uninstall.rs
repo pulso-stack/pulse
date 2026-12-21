@@ -261,13 +261,20 @@ fn stage2_inner() -> Result<(), InstallError> {
 
     // 5. Pulso's hook entries and status line in Claude Code's settings, if the user turned
     //    them on (only Pulso's; the user's status line is put back, the rest stays). A
-    //    problem does not stop the uninstall; it is listed in the final message.
+    //    problem does not stop the uninstall; it is listed in the final message. WSL
+    //    distributions Pulso wrote into are opened even when they are not running.
     let app = paths::app_paths()?;
-    if let Some(claude_dir) = pulso_core::ai::claude::config_dir() {
-        match pulso_core::ai::claude::turn_off_all(&claude_dir, &app.data_dir) {
-            Ok(changed) => trace::line(&format!("stage2: Claude Code entries removed: {changed}")),
+    let (places, left_out) = crate::claude_places(&app.data_dir, crate::WslPick::Written);
+    problems.extend(left_out);
+    for place in places {
+        match pulso_core::ai::claude::turn_off_all(&place.dir, &place.data) {
+            Ok(changed) => trace::line(&format!(
+                "stage2: Claude Code entries removed ({}): {changed}",
+                place.label()
+            )),
             Err(error) => problems.push(format!(
-                "Pulso's entries in Claude Code's settings: {error}"
+                "Pulso's entries in Claude Code's settings ({}): {error}",
+                place.label()
             )),
         }
     }

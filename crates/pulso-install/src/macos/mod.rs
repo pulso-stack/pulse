@@ -78,3 +78,12 @@ pub fn installed_copy() -> Result<Option<std::path::PathBuf>, InstallError> {
 pub fn listener_owner() -> Box<dyn ListenerOwner> {
     Box::new(listener_owner::LsofOwner)
 }
+
+/// No WSL on macOS.
+pub fn wsl_distros() -> Vec<pulso_core::ai::wsl::Distro> {
+    Vec::new()
+}
+
+pub fn wsl_running() -> Vec<String> {
+    Vec::new()
+}
