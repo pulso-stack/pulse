@@ -46,36 +46,32 @@ function Add-Failure([string]$Text) {
     $failures.Add($Text)
 }
 
-# A command in the distribution, its arguments passed as they are (--exec: no shell joins them).
-function Invoke-Wsl([string]$As, [string[]]$Arguments) {
-    $output = & wsl.exe -d $Distro -u $As --exec @Arguments 2>&1
-    [pscustomobject]@{ Code = $LASTEXITCODE; Text = ("$output").Trim() }
-}
-
 # The Linux path of a Windows file (drives under /mnt/, the default).
 function ConvertTo-LinuxPath([string]$Path) {
     '/mnt/' + $Path.Substring(0, 1).ToLowerInvariant() + $Path.Substring(2).Replace('\', '/')
 }
 
 # 1. A user with a Claude Code folder, the registry's default user.
-if ((Invoke-Wsl 'root' @('id', '-u', $user)).Code -ne 0) {
-    $made = Invoke-Wsl 'root' @('useradd', '--create-home', '--shell', '/bin/bash', $user)
-    if ($made.Code -ne 0) { Add-Failure "useradd failed: $($made.Text)" }
-}
-$uid = (Invoke-Wsl 'root' @('id', '-u', $user)).Text
+& wsl.exe -d $Distro -u root --exec /bin/bash -ec 'id -u ana >/dev/null 2>&1 || /usr/sbin/useradd -m -s /bin/bash ana'
+if ($LASTEXITCODE -ne 0) { throw "Could not create $user" }
+$uid = & wsl.exe -d $Distro -u root --exec /usr/bin/id -u $user
 if ($uid -notmatch '^[1-9][0-9]*$') { throw "Invalid uid for $user (uid $uid)" }
 $facts['uid'] = $uid
 $settings = Join-Path $OutDir 'settings.json'
 $userSettings = "{`n  `"model`": `"opus`",`n  `"statusLine`": {`n    `"type`": `"command`",`n    `"command`": `"cat`",`n    `"padding`": 0`n  }`n}`n"
 [IO.File]::WriteAllText($settings, $userSettings, $utf8)
-$copied = Invoke-Wsl $user @('sh', '-c', "mkdir -p ~/.claude && cp '$(ConvertTo-LinuxPath $settings)' ~/.claude/settings.json")
-if ($copied.Code -ne 0) { Add-Failure "the settings file could not be put in place: $($copied.Text)" }
+& wsl.exe -d $Distro -u $user --exec mkdir -p "/home/$user/.claude"
+if ($LASTEXITCODE -ne 0) { throw 'Could not create the Claude Code folder' }
+& wsl.exe -d $Distro -u $user --exec cp (ConvertTo-LinuxPath $settings) "/home/$user/.claude/settings.json"
+if ($LASTEXITCODE -ne 0) { throw 'Could not copy settings.json' }
+& wsl.exe --manage $Distro --set-default-user $user
+if ($LASTEXITCODE -ne 0) { throw "Could not make $user the default user" }
 $lxss = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Lxss'
 $key = Get-ChildItem -LiteralPath $lxss | Where-Object { $_.GetValue('DistributionName') -eq $Distro } | Select-Object -First 1
 if ($null -eq $key) {
     Add-Failure "$Distro is not under $lxss"
 } else {
-    Set-ItemProperty -LiteralPath $key.PSPath -Name 'DefaultUid' -Value ([int]$uid) -Type DWord
+    $facts['registry_uid'] = $key.GetValue('DefaultUid')
     $facts['registry_key'] = $key.PSChildName
 }
 $facts['wsl_version'] = ((& wsl.exe --version 2>&1) -join ' ').Replace("`0", '')
