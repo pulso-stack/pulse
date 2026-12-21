@@ -171,8 +171,8 @@ Step-by-step verification: [SECURITY.md](SECURITY.md#verifying-a-download).
 - Network (download/upload)
 - Disks (usage and free space)
 - Computer name and uptime
-- Optional: whether Claude Code is working, waiting for you or done, and how much of the
-  5-hour and weekly limits of Claude Code and Codex is used (see
+- Optional: sessions in Claude Code, Codex and Kiro, credits for Kiro's latest reported turn,
+  and the 5-hour and weekly limits of Claude Code and Codex (see
   [AI coding agents](#ai-coding-agents-optional))
 
 Each card has a small chart of the last 60 seconds. On Windows, the GPU temperature, name and
@@ -319,6 +319,26 @@ settings.
   The sessions of Codex's subagents are not shown. A working session whose log does not grow for 30
   minutes leaves the card. This is not an official interface: if Codex changes it, its sessions are
   no longer shown.
+
+### Kiro CLI and IDE
+
+In **AI coding tools**, choose **Show Kiro CLI and IDE sessions and credits** and press
+**Turn on**. Start a task in Kiro CLI v3 or IDE 1.x. The phone labels both clients **Kiro**
+because they share a local session format. An approval request or a question recorded as a
+pending interaction shows **waiting for you** until Kiro records the response. A finished or
+stopped turn shows **done**. A working session silent for 30 minutes disappears.
+
+The number beside Kiro (for example, **0.75 cr**) is the credit usage in the latest turn
+summary Pulso could read. It is omitted when unavailable. Check `/usage` in the CLI for your
+account balance.
+
+The switch starts off. Every five seconds Pulso looks for recent sessions under
+`~/.kiro/sessions` (or an absolute `KIRO_HOME` on the host). On Windows it also checks
+the default user of running WSL distributions. Pulso reads metadata and the end of
+`messages.jsonl` for up to 12 sessions. It saves no conversation text, installs no hooks
+and makes no requests to Kiro. **Turn off** removes Kiro from the card. Older CLI 2.x
+logs, cloud-only sessions and custom paths set only inside WSL are outside this reader.
+Kiro may change this local format.
 
 ## How it works
 

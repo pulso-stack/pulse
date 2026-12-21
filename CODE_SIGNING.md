@@ -75,7 +75,8 @@ In detail:
   name only, no path, command line or window title. Pulso asks Windows for its list of processes
   and opens none of them; while the card is off, it does not ask.
 - **AI coding tools (optional, each switch off by default).** If the user turns them on, the
-  page also shows whether Claude Code or Codex is working, waiting for the user or done, and how
+  page also shows whether Claude Code, Codex or Kiro is working, waiting for the user or done,
+  the credits Kiro reported for the latest turn, and how
   much of the plan limits of Claude Code and Codex is used. Pulso reads this only from what those
   tools write or pass to it on this computer and makes no network request for it. For each session
   it keeps the session's id or a part of it (a random identifier), its state and when that began;
@@ -147,7 +148,8 @@ keeps working, because Pulso passes its input on to it. The user's entries and e
 setting stay as they are, and Pulso keeps a copy of the file as it was in its own data folder
 (`%LOCALAPPDATA%\Pulso\`), removed when Pulso is uninstalled. **Turn off** removes only Pulso's
 entries and puts the user's status line back. The two switches for Codex only read Codex's log
-files and change no file of Codex.
+files and change no file of Codex. Kiro has its own switch to read recent session logs on
+the host and in running WSL distributions. Pulso leaves Kiro's files unchanged.
 
 **To uninstall on Windows:** open **Settings > Apps > Installed apps**, find **Pulso**, choose
 **Uninstall** and confirm (or use **Help > Uninstall Pulso** in the Pulso window). Pulso quits,

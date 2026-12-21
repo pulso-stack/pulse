@@ -161,6 +161,7 @@ setTimeout(function () {
     'date=' + document.getElementById('date').textContent,
     'programs=' + (document.getElementById('processes').hidden ? 'hidden' : 'shown'),
     'ai-rows=' + rows.length,
+    'kiro-credits=' + document.querySelector('#aiList .name').textContent.includes('Kiro · 0.75 cr'),
     'ai-limits=' + place,
     'ai-share=' + Math.round(100 * ai.height / app.height),
     'cut=' + (cut.length ? cut.join(',') : 'none'),
@@ -315,6 +316,17 @@ check_control control
 make_page landscape
 measure landscape
 check_page landscape
+# One Kiro row alongside the five other sessions. The credits must fit the phone.
+sed 's/"tool":"claude"/"tool":"kiro","lastTurnCredits":0.75/' "$out/before.html" > "$out/before-kiro.html"
+before="$out/before-kiro.html"
+make_page landscape-kiro
+measure landscape-kiro
+check_page landscape-kiro
+if [ "$(value landscape-kiro kiro-credits)" != true ]; then
+  echo "::error title=Page layout::The Kiro session lacks its reported turn credits."
+  failed=1
+fi
+before="$out/before.html"
 share="$(value landscape ai-share)"
 if ! [[ "$share" =~ ^[0-9]+$ ]] || [ "$share" -gt 50 ]; then
   echo "::error title=Page layout::The AI card takes ${share:-?} % of the height in landscape (at most 50)."

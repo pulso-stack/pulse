@@ -119,6 +119,22 @@ pub fn wsl_running() -> Vec<String> {
     os::wsl_running()
 }
 
+/// Read-only Kiro stores, discovered on the Kiro worker only after opt-in.
+pub fn kiro_homes() -> Vec<std::path::PathBuf> {
+    use pulso_core::ai::{kiro, wsl};
+    let mut homes: Vec<_> = kiro::home().into_iter().collect();
+    let registered = wsl_distros();
+    if !registered.is_empty() {
+        let running = wsl_running();
+        for distro in registered.iter().filter(|d| running.contains(&d.name)) {
+            if let Ok((home, _)) = wsl::user_home(std::path::Path::new(wsl::UNC_ROOT), distro) {
+                homes.push(home.join(".kiro"));
+            }
+        }
+    }
+    homes
+}
+
 /// Which WSL distributions [`claude_places`] opens. Opening a distribution's files starts it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WslPick {

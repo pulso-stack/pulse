@@ -419,6 +419,7 @@ mod desktop {
         };
         let ai_switches = AiSwitches::new(config.ai_waiting, config.ai_usage, config.ai_codex);
         ai_switches.set_codex_sessions(config.ai_codex_sessions);
+        ai_switches.set_kiro(config.ai_kiro);
         let card_switches = CardSwitches::new(&config.cards);
         let parts = HeadlessParts {
             config,
@@ -427,7 +428,8 @@ mod desktop {
                     pulso_metrics::system_sampler(&card_switches),
                     AiReader::new(paths.ai_dir())
                         .with_switches(ai_switches)
-                        .with_codex(codex::home()),
+                        .with_codex(codex::home())
+                        .with_kiro(pulso_install::kiro_homes),
                 ),
                 card_switches,
             ),

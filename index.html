@@ -529,7 +529,7 @@ function renderDisks(s) {
 /* ================= AI coding agents ================= */
 // s.ai is optional: absent while no agent has reported anything (and on older servers);
 // s.ai.usage is optional too (left out while no agent reported its plan limits).
-const AI_TOOLS = { claude: 'Claude Code', codex: 'Codex' };
+const AI_TOOLS = { claude: 'Claude Code', codex: 'Codex', kiro: 'Kiro' };
 const AI_STATES = { waiting: 'waiting for you', working: 'working', done: 'done', idle: 'ready' };
 // Own keys only: a state named like an Object method ("constructor") is not a label.
 const own = (map, key) => (Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null);
@@ -619,6 +619,13 @@ function renderAi(ai) {
   sessions.forEach(x => {
     const row = el('div', 'ai-row ' + (own(AI_STATES, x.state) ? x.state : ''));
     const name = el('span', 'name', own(AI_TOOLS, x.tool) || String(x.tool));
+    if (x.tool === 'kiro' && Number.isFinite(x.lastTurnCredits) && x.lastTurnCredits >= 0) {
+      const value = x.lastTurnCredits;
+      const amount = value > 0 && value < 0.01 ? '<0.01' : value.toFixed(2);
+      const credits = el('span', 'note', ' · ' + amount + ' cr');
+      credits.title = 'Credits in the latest reported turn';
+      name.appendChild(credits);
+    }
     if (sessions.length > 1) name.appendChild(el('span', 'tag', String(x.id)));
     const state = el('span', 'pill', (own(AI_STATES, x.state) || String(x.state)) + ' · ' + formatAge(Number(x.age) || 0));
     row.append(name, state);

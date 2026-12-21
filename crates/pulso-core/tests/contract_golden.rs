@@ -208,6 +208,7 @@ fn ai_sample() -> Stats {
         id: id.to_string(),
         state,
         age,
+        last_turn_credits: None,
     };
     Stats {
         ai: Some(Ai {
@@ -276,6 +277,21 @@ fn the_ai_section_keeps_both_schemas_and_is_optional() {
     assert!(!text.contains("\"usage\":["));
     assert_clean(&text, Level::V0Compat);
     assert_clean(&text, Level::Strict);
+}
+
+#[test]
+fn kiro_turn_credits_are_optional_and_nonnegative() {
+    let mut stats = ai_sample();
+    let first = &mut stats.ai.as_mut().unwrap().sessions[0];
+    first.tool = AiTool::Kiro;
+    first.last_turn_credits = Some(0.125);
+    let text = json_of(&stats);
+    assert_eq!(text.matches("lastTurnCredits").count(), 1);
+    assert!(text.contains("\"tool\":\"kiro\""));
+    for level in [Level::Strict, Level::V0Compat] {
+        assert_clean(&text, level);
+        assert!(!check_document(&text.replace("0.125", "-0.125"), level).is_empty());
+    }
 }
 
 #[test]

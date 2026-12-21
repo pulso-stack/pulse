@@ -28,6 +28,7 @@ pub mod codex;
 pub mod codex_sessions;
 pub mod hook;
 pub mod json;
+pub mod kiro;
 pub mod reader;
 pub mod shell;
 pub mod state;

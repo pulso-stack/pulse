@@ -4,12 +4,13 @@
 //! - "Show Claude Code's usage limits": Pulso's status line bridge.
 //! - "Show Codex's usage limits" and "Show what Codex is doing": reading Codex's session logs
 //!   (nothing to write anywhere).
+//! - Kiro IDE and CLI v3 sessions and turn credits, from read-only local logs.
 //!
 //! The first two edit `~/.claude/settings.json` through `pulso_core::ai::claude`, which owns
 //! the rules for that file, on this PC and in every running WSL distribution where Claude Code
 //! has its folder (`pulso_core::ai::wsl`); pressing "Allow and turn on" is the user's agreement and nothing is
 //! written before it. Each switch itself lives in Pulso's settings (`Config::ai_waiting`,
-//! `ai_usage`, `ai_codex`, `ai_codex_sessions`, mirrored in [`AiSwitches`] for the collector):
+//! `ai_usage`, `ai_codex`, `ai_codex_sessions`, `ai_kiro`, mirrored in [`AiSwitches`] for the collector):
 //! while a switch is off the hook, the bridge and the collector do nothing for it, whatever
 //! Claude Code's settings still say, and Codex's folder is not read at all while both of its
 //! switches are off.
@@ -54,6 +55,8 @@ pub struct AiView {
     pub codex: bool,
     /// "Show what Codex is doing" is on.
     pub codex_sessions: bool,
+    /// Kiro sessions and turn credits are enabled.
+    pub kiro: bool,
     /// Why the settings could not be read or changed, in one sentence.
     pub problem: Option<String>,
 }
@@ -102,6 +105,7 @@ impl AiPanel {
     pub fn new(config: &Config) -> Self {
         let switches = AiSwitches::new(config.ai_waiting, config.ai_usage, config.ai_codex);
         switches.set_codex_sessions(config.ai_codex_sessions);
+        switches.set_kiro(config.ai_kiro);
         Self {
             switches,
             problem: Mutex::new(None),
@@ -189,6 +193,7 @@ pub fn view(core: &AppCore) -> AiView {
     view.usage_on = panel.switches.usage();
     view.codex = panel.switches.codex();
     view.codex_sessions = panel.switches.codex_sessions();
+    view.kiro = panel.switches.kiro();
     if let Some(problem) = lock(&panel.problem).clone() {
         view.problem = Some(problem);
     }
@@ -417,6 +422,12 @@ pub fn codex_sessions_off(core: &AppCore) {
     core.update_config(|config| config.ai_codex_sessions = false);
     core.ai.switches.set_codex_sessions(false);
     log::info!("Codex sessions: turned off");
+}
+
+/// Only Pulso's own configuration changes.
+pub fn set_kiro(core: &AppCore, enabled: bool) {
+    core.update_config(|config| config.ai_kiro = enabled);
+    core.ai.switches.set_kiro(enabled);
 }
 
 fn finish(core: &AppCore, what: &str, result: Result<bool, String>) {

@@ -343,7 +343,8 @@ pub fn start_services(core: &Arc<AppCore>) {
                             pulso_metrics::system_sampler(&core.cards),
                             AiReader::new(core.paths.ai_dir())
                                 .with_switches(Arc::clone(&core.ai.switches))
-                                .with_codex(codex::home()),
+                                .with_codex(codex::home())
+                                .with_kiro(pulso_install::kiro_homes),
                         ),
                         Arc::clone(&core.cards),
                     ),

@@ -90,12 +90,16 @@ pub enum ActionId {
     AiCodexSessionsOn,
     /// "Turn off" Codex's sessions: Pulso stops reading them.
     AiCodexSessionsOff,
+    /// Start reading local Kiro sessions.
+    AiKiroOn,
+    /// Stop reading Kiro sessions.
+    AiKiroOff,
     /// Show or hide one card of the dashboard (value: on/off).
     SetCard(Card),
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 41] = [
+pub const ACTIONS: [(ActionId, &str); 43] = [
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
     (ActionId::TryAgain, "try_again"),
@@ -129,6 +133,8 @@ pub const ACTIONS: [(ActionId, &str); 41] = [
     (ActionId::AiCodexOff, "ai_codex_off"),
     (ActionId::AiCodexSessionsOn, "ai_codex_sessions_on"),
     (ActionId::AiCodexSessionsOff, "ai_codex_sessions_off"),
+    (ActionId::AiKiroOn, "ai_kiro_on"),
+    (ActionId::AiKiroOff, "ai_kiro_off"),
     (ActionId::SetCard(Card::Clock), "set_card_clock"),
     (ActionId::SetCard(Card::Ai), "set_card_ai"),
     (ActionId::SetCard(Card::Cpu), "set_card_cpu"),

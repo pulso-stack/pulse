@@ -149,6 +149,8 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
         ActionId::AiCodexOff => ai_setup::codex_off(core),
         ActionId::AiCodexSessionsOn => ai_setup::codex_sessions_on(core),
         ActionId::AiCodexSessionsOff => ai_setup::codex_sessions_off(core),
+        ActionId::AiKiroOn => ai_setup::set_kiro(core, true),
+        ActionId::AiKiroOff => ai_setup::set_kiro(core, false),
         ActionId::CloseWindow => {
             core.close_hint_done();
             window::close(app);

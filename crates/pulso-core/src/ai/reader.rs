@@ -20,7 +20,7 @@ use std::time::Instant;
 use super::codex_sessions::{self, CodexSessions};
 use super::state::{self, SessionFile};
 use super::usage::{self, CLAUDE_USAGE_FILE, Snapshot};
-use super::{SHORT_ID_LEN, codex, unix_now};
+use super::{SHORT_ID_LEN, codex, kiro, unix_now};
 use crate::model::{Ai, AiSession, AiState, AiTool, AiUsage, Stats};
 use crate::sampler::Sampler;
 
@@ -54,6 +54,7 @@ pub struct AiSwitches {
     usage: AtomicBool,
     codex: AtomicBool,
     codex_sessions: AtomicBool,
+    kiro: AtomicBool,
 }
 
 impl AiSwitches {
@@ -66,6 +67,7 @@ impl AiSwitches {
             usage: AtomicBool::new(usage),
             codex: AtomicBool::new(codex),
             codex_sessions: AtomicBool::new(false),
+            kiro: AtomicBool::new(false),
         })
     }
 
@@ -108,6 +110,15 @@ impl AiSwitches {
     pub fn set_codex_sessions(&self, on: bool) {
         self.codex_sessions.store(on, Ordering::SeqCst);
     }
+
+    /// Read Kiro's local session events and reported turn credits.
+    pub fn set_kiro(&self, on: bool) {
+        self.kiro.store(on, Ordering::SeqCst);
+    }
+
+    pub fn kiro(&self) -> bool {
+        self.kiro.load(Ordering::SeqCst)
+    }
 }
 
 /// When Codex's logs were last read, and what they said.
@@ -124,6 +135,8 @@ pub struct AiReader {
     codex_home: Option<PathBuf>,
     codex: Arc<Mutex<Option<CodexRead>>>,
     codex_tasks: Arc<Mutex<Option<CodexTasks>>>,
+    kiro_homes: Option<fn() -> Vec<PathBuf>>,
+    kiro: Arc<Mutex<kiro::Monitor>>,
 }
 
 impl AiReader {
@@ -136,6 +149,8 @@ impl AiReader {
             codex_home: None,
             codex: Arc::default(),
             codex_tasks: Arc::default(),
+            kiro_homes: None,
+            kiro: Arc::default(),
         }
     }
 
@@ -149,6 +164,23 @@ impl AiReader {
     pub fn with_codex(mut self, home: Option<PathBuf>) -> Self {
         self.codex_home = home;
         self
+    }
+
+    /// Discover native and WSL Kiro stores only when the user opts in.
+    pub fn with_kiro(mut self, homes: fn() -> Vec<PathBuf>) -> Self {
+        self.kiro_homes = Some(homes);
+        self
+    }
+
+    fn kiro_tasks(&self, now: u64) -> Vec<(SessionFile, Option<f64>)> {
+        let mut monitor = self.kiro.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.switches.kiro()
+            && let Some(homes) = self.kiro_homes
+        {
+            return monitor.poll(homes, now, Arc::clone(&self.switches));
+        }
+        *monitor = kiro::Monitor::default();
+        Vec::new()
     }
 
     /// The folder read.
@@ -212,11 +244,20 @@ impl AiReader {
     /// The `ai` section at time `now` (Unix seconds); `None` when nothing is to be shown.
     pub fn read(&self, now: u64) -> Option<Ai> {
         let mut files = match self.switches.waiting() {
-            true => state::read_all(&self.dir),
+            true => state::read_all(&self.dir)
+                .into_iter()
+                .filter(|f| f.tool == AiTool::Claude)
+                .collect(),
             false => Vec::new(),
         };
         files.extend(self.codex_tasks(now));
-        let sessions = sessions_of(files, now);
+        let sessions = ordered_sessions(
+            files
+                .into_iter()
+                .map(|f| (f, None))
+                .chain(self.kiro_tasks(now)),
+            now,
+        );
         let claude = match self.switches.usage() {
             true => usage::read(&self.dir.join(CLAUDE_USAGE_FILE)),
             false => None,
@@ -248,9 +289,15 @@ impl AiReader {
 
 /// The sessions to show: expired ones dropped, the rest ordered and capped.
 pub fn sessions_of(files: Vec<SessionFile>, now: u64) -> Vec<AiSession> {
+    ordered_sessions(files.into_iter().map(|f| (f, None)), now)
+}
+
+fn ordered_sessions(
+    files: impl Iterator<Item = (SessionFile, Option<f64>)>,
+    now: u64,
+) -> Vec<AiSession> {
     let mut sessions: Vec<AiSession> = files
-        .into_iter()
-        .filter_map(|file| {
+        .filter_map(|(file, last_turn_credits)| {
             // A `since` in the future (a clock moved back) counts as just now.
             let age = now.saturating_sub(file.since);
             (age <= shown_for(file.state)).then(|| AiSession {
@@ -258,6 +305,7 @@ pub fn sessions_of(files: Vec<SessionFile>, now: u64) -> Vec<AiSession> {
                 id: file.session.chars().take(SHORT_ID_LEN).collect(),
                 state: file.state,
                 age,
+                last_turn_credits,
             })
         })
         .collect();
@@ -316,6 +364,54 @@ mod tests {
             state,
             since,
         }
+    }
+
+    #[test]
+    fn kiro_requires_opt_in_and_turning_it_off_clears_the_card() {
+        use std::sync::atomic::AtomicUsize;
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        fn homes() -> Vec<PathBuf> {
+            CALLS.fetch_add(1, Ordering::SeqCst);
+            vec![std::env::temp_dir().join(format!("pulso-kiro-switch-{}", std::process::id()))]
+        }
+        let dir = homes().pop().unwrap();
+        let session = dir.join("sessions/0123456789abcdef/sess_12345678-hide");
+        fs::create_dir_all(&session).unwrap();
+        fs::write(
+            session.join("session.json"),
+            r#"{"id":"sess_12345678-hide","title":"secret"}"#,
+        )
+        .unwrap();
+        fs::write(session.join("messages.jsonl"), concat!(
+            r#"{"timestamp":"2025-12-10T20:53:19Z","payload":{"type":"usage_summary","promptTurnSummaries":[{"unit":"credit","usage":0.25}]}}"#, "\n",
+            r#"{"timestamp":"2025-12-10T20:53:20Z","payload":{"type":"pending_interaction","question":"secret"}}"#, "\n"
+        )).unwrap();
+        let switches = AiSwitches::new(false, false, false);
+        let reader = AiReader::new(&dir)
+            .with_switches(switches.clone())
+            .with_kiro(homes);
+        let now = 1_765_400_001;
+        assert_eq!(reader.read(now), None);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 1);
+        switches.set_kiro(true);
+        let start = Instant::now();
+        let ai = loop {
+            if let Some(ai) = reader.read(now) {
+                break ai;
+            }
+            assert!(start.elapsed().as_secs() < 5);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        };
+        assert_eq!(
+            serde_json::to_value(ai).unwrap(),
+            serde_json::json!({
+                "sessions":[{"tool":"kiro","id":"12345678","state":"waiting","age":1,"lastTurnCredits":0.25}]
+            })
+        );
+        switches.set_kiro(false);
+        assert_eq!(reader.read(now), None);
+        assert_eq!(CALLS.load(Ordering::SeqCst), 2);
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
