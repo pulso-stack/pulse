@@ -11,6 +11,7 @@ pub mod quit;
 mod registry;
 mod shortcuts;
 mod uninstall;
+mod wsl;
 
 use pulso_adb::owner::ListenerOwner;
 
@@ -80,4 +81,12 @@ pub fn installed_copy() -> Result<Option<std::path::PathBuf>, InstallError> {
 
 pub fn listener_owner() -> Box<dyn ListenerOwner> {
     Box::new(listener_owner::TcpTableOwner)
+}
+
+pub fn wsl_distros() -> Vec<pulso_core::ai::wsl::Distro> {
+    registry::wsl_distros()
+}
+
+pub fn wsl_running() -> Vec<String> {
+    wsl::running()
 }

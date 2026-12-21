@@ -6,7 +6,8 @@
 //!   (nothing to write anywhere).
 //!
 //! The first two edit `~/.claude/settings.json` through `pulso_core::ai::claude`, which owns
-//! the rules for that file; pressing "Allow and turn on" is the user's agreement and nothing is
+//! the rules for that file, on this PC and in every running WSL distribution where Claude Code
+//! has its folder (`pulso_core::ai::wsl`); pressing "Allow and turn on" is the user's agreement and nothing is
 //! written before it. Each switch itself lives in Pulso's settings (`Config::ai_waiting`,
 //! `ai_usage`, `ai_codex`, `ai_codex_sessions`, mirrored in [`AiSwitches`] for the collector):
 //! while a switch is off the hook, the bridge and the collector do nothing for it, whatever
@@ -17,10 +18,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant, SystemTime};
 
-use pulso_core::ai::claude::{self, SettingsError, Setup, Status};
-use pulso_core::ai::shell::{self, Shell};
+use pulso_core::ai::claude::{self, Place, SettingsError, Setup, Status};
 use pulso_core::ai::{AiSwitches, state, usage};
 use pulso_core::config::Config;
+use pulso_install::WslPick;
 use serde::Serialize;
 
 use crate::app::AppCore;
@@ -32,12 +33,15 @@ const CACHE_FOR: Duration = Duration::from_secs(10);
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AiView {
-    /// Claude Code's folder exists on this PC.
+    /// Claude Code's folder exists on this PC or in a running WSL distribution.
     pub found: bool,
-    /// Claude Code would run Pulso's commands with bash (false: Windows without Git Bash).
+    /// Claude Code can run Pulso in at least one place where it was found.
     pub shell_ok: bool,
+    /// Where Claude Code was found, with Pulso's entries there.
+    pub places: Vec<PlaceView>,
     /// Pulso's hook entries in Claude Code's settings: `off` (none), `on` or `outdated`
-    /// (older or for another copy of Pulso: update needed).
+    /// (older, for another copy of Pulso, or on in one place and off in another: update
+    /// needed).
     pub waiting: Setup,
     /// Pulso's own switch for "Show when Claude Code is waiting for you". It can differ from the
     /// entries: after a failed "Turn off" the switch is off and the entries are still there.
@@ -54,6 +58,22 @@ pub struct AiView {
     pub problem: Option<String>,
 }
 
+/// One place where Claude Code was found: this PC or a WSL distribution.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlaceView {
+    /// "Windows", "this Mac" or "<distribution> (WSL)".
+    pub name: String,
+    /// A WSL distribution.
+    pub wsl: bool,
+    /// Why this particular installation cannot start Pulso.
+    pub unavailable: Option<String>,
+    /// Pulso's hook entries there.
+    pub waiting: Setup,
+    /// Pulso's status line there.
+    pub usage: Setup,
+}
+
 /// The section's state kept by the app: the switches, the last problem and a cache of what
 /// Claude Code's settings say, so the window's polling does not parse the file twice a second.
 #[derive(Debug)]
@@ -68,8 +88,7 @@ pub struct AiPanel {
 struct Cached {
     key: Option<(SystemTime, u64)>,
     at: Instant,
-    shell: Shell,
-    status: Result<Status, String>,
+    places: Vec<(Place, Result<Status, String>)>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -133,22 +152,12 @@ fn file_key(dir: &Path) -> Option<(SystemTime, u64)> {
     Some((meta.modified().ok()?, meta.len()))
 }
 
-/// The section's state: Claude Code's settings as they are now, Pulso's own switches, and the
-/// error of the last action.
+/// The section's state: Claude Code's settings as they are now (on this PC and in the running
+/// WSL distributions, looked at again every 10 seconds or when this PC's file changes),
+/// Pulso's own switches, and the error of the last action.
 pub fn view(core: &AppCore) -> AiView {
     let panel = &core.ai;
-    let problem = lock(&panel.problem).clone();
-    let codex = panel.switches.codex();
-    let codex_sessions = panel.switches.codex_sessions();
-    let Some(dir) = claude::config_dir() else {
-        return AiView {
-            codex,
-            codex_sessions,
-            problem,
-            ..AiView::default()
-        };
-    };
-    let key = file_key(&dir);
+    let key = claude::config_dir().and_then(|dir| file_key(&dir));
     let mut cache = lock(&panel.cache);
     let fresh = cache
         .as_ref()
@@ -158,67 +167,186 @@ pub fn view(core: &AppCore) -> AiView {
         // installed copy's entries outdated and offer "Update": with no program to compare
         // with, every Pulso entry counts as on.
         let exe = installed_program().ok().flatten();
-        let status = claude::status(&dir, exe.as_deref()).map_err(|error| error.to_string());
+        // A running distribution that cannot be looked at (one without users, such as Docker's)
+        // is simply not a place where Claude Code was found.
+        let (places, _) = pulso_install::claude_places(&core.paths.data_dir, WslPick::Running);
+        let places = places
+            .into_iter()
+            .map(|place| {
+                let status = claude::status_at(&place, exe.as_deref());
+                (place, status.map_err(|error| error.to_string()))
+            })
+            .collect();
         *cache = Some(Cached {
             key,
             at: Instant::now(),
-            shell: shell::detect(),
-            status,
+            places,
         });
     }
-    let Some(cached) = cache.as_ref() else {
-        return AiView::default();
-    };
-    match &cached.status {
-        Ok(status) => AiView {
-            found: status.found,
-            shell_ok: cached.shell.is_supported(),
-            waiting: status.waiting,
-            waiting_on: panel.switches.waiting(),
-            usage: status.usage,
-            usage_on: panel.switches.usage(),
-            codex,
-            codex_sessions,
-            problem,
-        },
-        Err(error) => AiView {
-            found: dir.is_dir(),
-            shell_ok: cached.shell.is_supported(),
-            waiting: Setup::Off,
-            waiting_on: panel.switches.waiting(),
-            usage: Setup::Off,
-            usage_on: panel.switches.usage(),
-            codex,
-            codex_sessions,
-            problem: problem.or_else(|| Some(error.clone())),
-        },
+    let places = cache.as_ref().map(|cached| cached.places.as_slice());
+    let mut view = combine(places.unwrap_or_default());
+    view.waiting_on = panel.switches.waiting();
+    view.usage_on = panel.switches.usage();
+    view.codex = panel.switches.codex();
+    view.codex_sessions = panel.switches.codex_sessions();
+    if let Some(problem) = lock(&panel.problem).clone() {
+        view.problem = Some(problem);
+    }
+    view
+}
+
+/// One setup for several places: `off` when no place has Pulso's entries, `on` when every
+/// place has this Pulso's, else `outdated` ("Update" writes them everywhere).
+fn combined(setups: &[Setup]) -> Setup {
+    if setups.iter().all(|setup| *setup == Setup::Off) {
+        Setup::Off
+    } else if setups.iter().all(|setup| *setup == Setup::On) {
+        Setup::On
+    } else {
+        Setup::Outdated
     }
 }
 
-type TurnOn = fn(&Path, &Path, &Path, &Shell) -> Result<bool, SettingsError>;
-
-/// Writes Pulso's entry with `change`; true when it worked.
-fn write_entry(core: &AppCore, what: &str, change: TurnOn) -> bool {
-    let result = match (claude::config_dir(), entry_program(installed_program())) {
-        (None, _) => Err("Claude Code's folder was not found".to_string()),
-        (_, Err(problem)) => Err(problem),
-        (Some(dir), Ok(exe)) => change(&dir, &exe, &core.paths.data_dir, &shell::detect())
-            .map_err(|error| error.to_string()),
-    };
-    let worked = result.is_ok();
-    finish(core, what, result);
-    worked
+/// The view of Claude Code's places (Pulso's switches are filled in by the caller). A place
+/// whose Claude Code cannot run Pulso's commands (Windows without Git Bash) and has none of
+/// Pulso's entries does not count: "Turn on" skips it when another place can.
+fn combine(places: &[(Place, Result<Status, String>)]) -> AiView {
+    let mut view = AiView::default();
+    let mut waiting = Vec::new();
+    let mut usage = Vec::new();
+    let mut problems = Vec::new();
+    let many = places.len() > 1;
+    for (place, status) in places {
+        let status = match status {
+            Ok(status) => *status,
+            Err(error) => {
+                problems.push(labelled(place, error, many));
+                Status {
+                    found: place.found(),
+                    ..Status::default()
+                }
+            }
+        };
+        if !status.found {
+            continue;
+        }
+        view.found = true;
+        let unavailable = place.runnable().err().map(|error| error.to_string());
+        let runnable = unavailable.is_none();
+        view.shell_ok |= runnable;
+        view.places.push(PlaceView {
+            name: place.label(),
+            wsl: place.wsl.is_some(),
+            unavailable,
+            waiting: status.waiting,
+            usage: status.usage,
+        });
+        if runnable || status.waiting != Setup::Off {
+            waiting.push(status.waiting);
+        }
+        if runnable || status.usage != Setup::Off {
+            usage.push(status.usage);
+        }
+    }
+    view.waiting = combined(&waiting);
+    view.usage = combined(&usage);
+    view.problem = (!problems.is_empty()).then(|| problems.join(". "));
+    view
 }
 
-/// Removes Pulso's entry with `change`.
+/// `text` about `place`, with the place's name when there are several.
+fn labelled(place: &Place, text: &str, many: bool) -> String {
+    match many {
+        true => format!("{}: {text}", place.label()),
+        false => text.to_string(),
+    }
+}
+
+type TurnOn = fn(&Place, &Path) -> Result<bool, SettingsError>;
+
+/// What writing Pulso's entry into several places did.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Written {
+    /// At least one place has the entry now.
+    worked: bool,
+    /// The settings changed (`Ok`), or why some place could not be written.
+    result: Result<bool, String>,
+}
+
+/// Writes Pulso's entry for `exe` with `change` at every place where Claude Code was found.
+/// A place whose Claude Code cannot run Pulso's commands is skipped when another one can;
+/// alone, it says why.
+fn write_places(places: &[Place], exe: &Path, change: TurnOn) -> Written {
+    let found: Vec<&Place> = places.iter().filter(|place| place.found()).collect();
+    if found.is_empty() {
+        return Written {
+            worked: false,
+            result: Err("Claude Code's folder was not found".to_string()),
+        };
+    }
+    let any_runnable = found.iter().any(|place| place.runnable().is_ok());
+    let many = found.len() > 1;
+    let (mut worked, mut changed, mut problems) = (false, false, Vec::new());
+    for place in found {
+        if any_runnable && place.runnable().is_err() {
+            continue;
+        }
+        match change(place, exe) {
+            Ok(written) => {
+                worked = true;
+                changed |= written;
+            }
+            Err(error) => problems.push(labelled(place, &error.to_string(), many)),
+        }
+    }
+    let result = match problems.is_empty() {
+        true => Ok(changed),
+        false => Err(problems.join(". ")),
+    };
+    Written { worked, result }
+}
+
+/// Writes Pulso's entry with `change` on this PC and in the running WSL distributions; true
+/// when at least one place has it now.
+fn write_entry(core: &AppCore, what: &str, change: TurnOn) -> bool {
+    let written = match entry_program(installed_program()) {
+        Err(problem) => Written {
+            worked: false,
+            result: Err(problem),
+        },
+        Ok(exe) => {
+            let (places, left_out) =
+                pulso_install::claude_places(&core.paths.data_dir, WslPick::Running);
+            for why in left_out {
+                log::info!("{why}");
+            }
+            write_places(&places, &exe, change)
+        }
+    };
+    finish(core, what, written.result);
+    written.worked
+}
+
+/// Removes Pulso's entry with `change` wherever Pulso wrote it: this PC, and the WSL
+/// distributions Pulso wrote into (one that is not running is started for this).
 fn remove_entry(
     core: &AppCore,
     what: &str,
     change: fn(&Path, &Path) -> Result<bool, SettingsError>,
 ) {
-    let result = match claude::config_dir() {
-        None => Ok(false),
-        Some(dir) => change(&dir, &core.paths.data_dir).map_err(|error| error.to_string()),
+    let (places, mut problems) =
+        pulso_install::claude_places(&core.paths.data_dir, WslPick::Written);
+    let many = places.len() > 1;
+    let mut changed = false;
+    for place in &places {
+        match change(&place.dir, &place.data) {
+            Ok(written) => changed |= written,
+            Err(error) => problems.push(labelled(place, &error.to_string(), many)),
+        }
+    }
+    let result = match problems.is_empty() {
+        true => Ok(changed),
+        false => Err(problems.join(". ")),
     };
     finish(core, what, result);
 }
@@ -226,7 +354,7 @@ fn remove_entry(
 /// "Allow and turn on" (or "Update") the waiting status: writes Pulso's hook, then turns
 /// Pulso's own switch on.
 pub fn waiting_on(core: &AppCore) {
-    if write_entry(core, "the hook on", claude::turn_on_waiting) {
+    if write_entry(core, "the hook on", claude::turn_on_waiting_at) {
         // A state a running session wrote after the last "Turn off" must not come back. The
         // hook records nothing until the switch below is on.
         state::remove_all(&core.paths.ai_dir());
@@ -248,7 +376,7 @@ pub fn waiting_off(core: &AppCore) {
 /// "Allow and turn on" (or "Update") usage limits: Pulso's status line bridge, wrapping the
 /// user's own status line, then Pulso's own switch.
 pub fn usage_on(core: &AppCore) {
-    if write_entry(core, "the status line on", claude::turn_on_usage) {
+    if write_entry(core, "the status line on", claude::turn_on_usage_at) {
         core.update_config(|config| config.ai_usage = true);
         core.ai.switches.set_usage(true);
     }
@@ -316,6 +444,181 @@ mod tests {
         assert_eq!(entry_program(Ok(None)), Err(NOT_INSTALLED.to_string()));
         let unknown = entry_program(Err("no folder".to_string())).unwrap_err();
         assert!(unknown.contains("no folder"), "{unknown}");
+    }
+
+    use pulso_core::ai::shell::Shell;
+    use pulso_core::ai::wsl;
+
+    fn scratch(name: &str) -> PathBuf {
+        let unique = format!("pulso-app-ai-setup-{}-{name}", std::process::id());
+        let dir = std::env::temp_dir().join(unique);
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    /// This PC (with or without Git Bash) and a WSL distribution, each with a Claude Code
+    /// folder under `root`.
+    fn two_places(root: &Path, git_bash: bool) -> (Place, Place) {
+        let shell = match git_bash {
+            true => Shell::GitBash(root.join("bash.exe")),
+            false => Shell::NoGitBash,
+        };
+        let windows = root.join("windows").join(".claude");
+        let linux = root.join("Ubuntu").join("home").join("ana").join(".claude");
+        std::fs::create_dir_all(&windows).unwrap();
+        std::fs::create_dir_all(&linux).unwrap();
+        let data = root.join("data");
+        let native = Place::native(&windows, &data, shell);
+        let ubuntu = Place::wsl("Ubuntu", &linux, &data, wsl::Conf::default());
+        (native, ubuntu)
+    }
+
+    fn status(waiting: Setup, usage: Setup) -> Result<Status, String> {
+        Ok(Status {
+            found: true,
+            waiting,
+            usage,
+        })
+    }
+
+    #[test]
+    fn the_places_combine_into_one_state() {
+        let root = scratch("combine");
+        let (native, ubuntu) = two_places(&root, true);
+        let both_on = combine(&[
+            (native.clone(), status(Setup::On, Setup::Off)),
+            (ubuntu.clone(), status(Setup::On, Setup::Off)),
+        ]);
+        assert!(both_on.found && both_on.shell_ok);
+        assert_eq!((both_on.waiting, both_on.usage), (Setup::On, Setup::Off));
+        let names: Vec<&str> = both_on.places.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!(names[1], "Ubuntu (WSL)");
+        assert!(!both_on.places[0].wsl && both_on.places[1].wsl);
+
+        // On in one place and off in another: "Update" writes it everywhere.
+        let mixed = combine(&[
+            (native.clone(), status(Setup::On, Setup::Off)),
+            (ubuntu.clone(), status(Setup::Off, Setup::Off)),
+        ]);
+        assert_eq!(mixed.waiting, Setup::Outdated);
+
+        // A place that cannot be read says why, with its name.
+        let unreadable = combine(&[
+            (native, status(Setup::Off, Setup::Off)),
+            (ubuntu.clone(), Err("not valid JSON".to_string())),
+        ]);
+        assert_eq!(
+            unreadable.problem.as_deref(),
+            Some("Ubuntu (WSL): not valid JSON")
+        );
+        assert!(unreadable.found);
+
+        // Nothing found.
+        let gone = Place::native(&root.join("missing"), &root, Shell::Posix);
+        let none = combine(&[(gone, Ok(Status::default()))]);
+        assert!(!none.found && none.places.is_empty());
+        assert_eq!(none.waiting, Setup::Off);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn windows_without_git_bash_does_not_hold_wsl_back() {
+        let root = scratch("no-git-bash");
+        let (native, ubuntu) = two_places(&root, false);
+        let view = combine(&[
+            (native.clone(), status(Setup::Off, Setup::Off)),
+            (ubuntu.clone(), status(Setup::On, Setup::On)),
+        ]);
+        assert!(view.shell_ok);
+        assert_eq!((view.waiting, view.usage), (Setup::On, Setup::On));
+        assert_eq!(view.places.len(), 2);
+
+        // Pulso's old entries in Windows still count.
+        let old = combine(&[
+            (native.clone(), status(Setup::Outdated, Setup::Off)),
+            (ubuntu.clone(), status(Setup::On, Setup::Off)),
+        ]);
+        assert_eq!(old.waiting, Setup::Outdated);
+
+        // Only Windows without Git Bash: nothing can run Pulso's commands.
+        let alone = combine(&[(native.clone(), status(Setup::Off, Setup::Off))]);
+        assert!(alone.found && !alone.shell_ok);
+
+        // "Turn on" writes the distribution and skips Windows.
+        fn wsl_only(place: &Place, _exe: &Path) -> Result<bool, SettingsError> {
+            assert!(place.wsl.is_some(), "Windows without Git Bash was written");
+            Ok(true)
+        }
+        let places = [native.clone(), ubuntu];
+        let exe = Path::new(r"C:\Pulso\pulso.exe");
+        let written = write_places(&places, exe, wsl_only);
+        assert_eq!(
+            written,
+            Written {
+                worked: true,
+                result: Ok(true)
+            }
+        );
+
+        // Windows alone says why it cannot.
+        fn refuse(place: &Place, _exe: &Path) -> Result<bool, SettingsError> {
+            place.runnable().map(|()| true)
+        }
+        let written = write_places(&places[..1], exe, refuse);
+        assert!(!written.worked);
+        assert!(written.result.unwrap_err().contains("Git Bash"));
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn disabled_interop_is_reported_even_when_windows_can_run_pulso() {
+        let root = scratch("interop");
+        let (native, ubuntu) = two_places(&root, true);
+        let disabled = Place::wsl(
+            "Ubuntu",
+            &ubuntu.dir,
+            &native.data,
+            wsl::Conf {
+                interop: false,
+                ..wsl::Conf::default()
+            },
+        );
+        let view = combine(&[
+            (native, status(Setup::On, Setup::On)),
+            (disabled.clone(), status(Setup::On, Setup::Off)),
+        ]);
+        assert!(view.shell_ok);
+        assert_eq!(view.usage, Setup::On);
+        assert!(view.places[0].unavailable.is_none());
+        let reason = view.places[1].unavailable.as_deref().unwrap();
+        assert!(reason.contains("interop") && !reason.contains("Git Bash"));
+        let alone = combine(&[(disabled, status(Setup::Off, Setup::Off))]);
+        assert!(alone.found && !alone.shell_ok);
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_place_that_fails_is_named_and_the_others_are_written() {
+        let root = scratch("partly");
+        let (native, ubuntu) = two_places(&root, true);
+        fn busy_in_wsl(place: &Place, _exe: &Path) -> Result<bool, SettingsError> {
+            match place.wsl {
+                Some(_) => Err(SettingsError::Busy),
+                None => Ok(false),
+            }
+        }
+        let places = [native, ubuntu];
+        let written = write_places(&places, Path::new("pulso.exe"), busy_in_wsl);
+        assert!(written.worked);
+        let problem = written.result.unwrap_err();
+        assert!(problem.starts_with("Ubuntu (WSL): "), "{problem}");
+
+        let nowhere = [Place::native(&root.join("missing"), &root, Shell::Posix)];
+        let written = write_places(&nowhere, Path::new("pulso.exe"), busy_in_wsl);
+        assert!(!written.worked);
+        assert!(written.result.unwrap_err().contains("not found"));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

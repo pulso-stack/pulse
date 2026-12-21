@@ -140,6 +140,7 @@ for f in "${rust_files[@]}"; do
     crates/pulso-metrics/src/macos/host_clock.rs | \
     crates/pulso-adb/src/server.rs | \
     crates/pulso-install/src/windows/uninstall.rs | \
+    crates/pulso-install/src/windows/wsl.rs | \
     crates/pulso-install/src/macos/uninstall.rs | \
     crates/pulso-install/src/macos/launch_agent.rs | \
     crates/pulso-install/src/macos/listener_owner.rs | \

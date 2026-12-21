@@ -169,7 +169,7 @@
   // The "AI coding tools" section: one switch-like pair of buttons, the state and the last
   // problem (a sentence from Rust, written with textContent).
   // `waiting` is 'off', 'on' or 'outdated' (entries of an older Pulso or of another copy of it:
-  // the same button then says "Update"). Without Git Bash only "Turn off" is offered.
+  // the same button then says "Update").
   function aiButton(action) {
     return document.querySelector('#ai-tools button[data-action="' + action + '"]');
   }
@@ -188,19 +188,36 @@
     var onButton = aiButton(prefix + '_on');
     var offButton = aiButton(prefix + '_off');
     setText(onButton, t(entries === 'outdated' ? 'ai.update' : 'ai.turnOn'));
-    // "Update" stays visible whenever the text asks for it (without Git Bash it explains why
-    // it cannot); "Allow and turn on" needs Git Bash.
+    // A running WSL installation can use Linux bash even without Git Bash on Windows.
     var complete = entries === 'on' && on;
-    onButton.hidden = !ai.found || complete || (entries !== 'outdated' && !ai.shellOk);
+    onButton.hidden = !ai.found || complete || !ai.shellOk;
     var hasEntries = entries !== 'off';
     setText(offButton, t(hasEntries && !on ? 'ai.remove' : 'ai.turnOff'));
     offButton.hidden = !hasEntries && !on;
   }
 
+  // Both switches apply to the listed locations that can run Pulso.
+  function renderPlaces(places) {
+    var line = byId('ai-places');
+    var names = [];
+    var warnings = [];
+    for (var i = 0; i < places.length; i += 1) {
+      names.push(places[i].name);
+      if (places[i].unavailable) {
+        warnings.push(places[i].name + ': ' + places[i].unavailable + '.');
+      }
+    }
+    setText(line, t('ai.places') + ' ' + names.join(', ') + '.');
+    line.hidden = !names.length;
+    var shell = byId('ai-shell');
+    setText(shell, warnings.join(' '));
+    shell.hidden = !warnings.length;
+  }
+
   function renderAi(ai) {
+    renderPlaces(ai.places);
     renderClaudeEntry(ai, ai.waiting, ai.waitingOn, 'ai-state', 'ai_waiting');
     renderClaudeEntry(ai, ai.usage, ai.usageOn, 'ai-usage-state', 'ai_usage');
-    byId('ai-shell').hidden = !ai.found || ai.shellOk;
     setText(byId('ai-codex-state'), t(ai.codex ? 'ai.on' : 'ai.off'));
     aiButton('ai_codex_on').hidden = ai.codex;
     aiButton('ai_codex_off').hidden = !ai.codex;

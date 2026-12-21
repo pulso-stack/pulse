@@ -36,6 +36,7 @@ use serde::Serialize;
 
 use super::json::{self, Json, Style};
 use super::shell::Shell;
+use super::wsl;
 use crate::atomic;
 
 /// Name of the settings file inside Claude Code's folder.
@@ -102,6 +103,9 @@ pub enum SettingsError {
     Program(String),
     /// Windows without Git Bash: Claude Code would run Pulso's commands with PowerShell.
     NoGitBash,
+    /// A WSL distribution whose `/etc/wsl.conf` turns interop off: Claude Code there could not
+    /// start `pulso.exe`.
+    NoInterop,
     /// The user's status line command would break inside Pulso's wrapper; the text says why.
     CannotWrap(&'static str),
 }
@@ -141,6 +145,10 @@ impl fmt::Display for SettingsError {
             Self::NoGitBash => write!(
                 f,
                 "Pulso did not find Git Bash, so Claude Code would not run Pulso's commands with Git Bash, the only shell they are written for. Install Git for Windows, then try again. If Git Bash is in an unusual place, set CLAUDE_CODE_GIT_BASH_PATH in your Windows user environment variables and restart Pulso: a value set only in a terminal profile is not visible to Pulso"
+            ),
+            Self::NoInterop => write!(
+                f,
+                "this WSL distribution cannot start Windows programs ([interop] enabled=false in /etc/wsl.conf), so Claude Code there could not start Pulso. Turn interop on, then try again"
             ),
         }
     }
@@ -199,6 +207,121 @@ fn program_text_for(exe: &Path, windows_paths: bool) -> Result<String, SettingsE
     })
 }
 
+/// How Claude Code at a [`Place`] runs Pulso's commands.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Runner {
+    /// On this computer: bash, on Windows Git Bash when it is there ([`super::shell`]).
+    Native(Shell),
+    /// In a WSL distribution: bash in Linux, which starts `pulso.exe` through WSL's interop.
+    Wsl(wsl::Conf),
+}
+
+/// One place where Claude Code keeps its user settings: this computer, or a WSL distribution.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Place {
+    /// The distribution's name; `None` for this computer.
+    pub wsl: Option<String>,
+    /// Claude Code's folder, as Pulso reaches it (`\\wsl$\<name>\home\<user>\.claude`).
+    pub dir: PathBuf,
+    /// Pulso's folder for the backups and records of this place.
+    pub data: PathBuf,
+    /// How Claude Code there runs Pulso's commands.
+    pub runner: Runner,
+}
+
+impl Place {
+    /// This computer's own Claude Code folder `dir`, with Pulso's data folder `data`.
+    pub fn native(dir: &Path, data: &Path, shell: Shell) -> Self {
+        Self {
+            wsl: None,
+            dir: dir.to_path_buf(),
+            data: data.to_path_buf(),
+            runner: Runner::Native(shell),
+        }
+    }
+
+    /// The WSL distribution `name`, whose Claude Code folder is `dir` (see [`wsl::locate`]).
+    /// Its backups and records go to `wsl\<name>` in Pulso's data folder `data`.
+    pub fn wsl(name: &str, dir: &Path, data: &Path, conf: wsl::Conf) -> Self {
+        Self {
+            wsl: Some(name.to_string()),
+            dir: dir.to_path_buf(),
+            data: wsl::data_dir(data, name),
+            runner: Runner::Wsl(conf),
+        }
+    }
+
+    /// The name shown to the user: the distribution's name with "(WSL)", else this system's.
+    pub fn label(&self) -> String {
+        match &self.wsl {
+            Some(name) => format!("{name} (WSL)"),
+            None if cfg!(windows) => "Windows".to_string(),
+            None => "this Mac".to_string(),
+        }
+    }
+
+    /// Claude Code's folder exists here.
+    pub fn found(&self) -> bool {
+        self.dir.is_dir()
+    }
+
+    /// Why Claude Code here cannot run Pulso's commands, if it cannot.
+    pub fn runnable(&self) -> Result<(), SettingsError> {
+        match &self.runner {
+            Runner::Native(shell) if !shell.is_supported() => Err(SettingsError::NoGitBash),
+            Runner::Wsl(conf) if !conf.interop => Err(SettingsError::NoInterop),
+            _ => Ok(()),
+        }
+    }
+
+    /// The program part of Pulso's commands here (see [`program_text`]): in a distribution,
+    /// the Linux path of `exe`.
+    pub fn program(&self, exe: &Path) -> Result<String, SettingsError> {
+        match &self.runner {
+            Runner::Native(_) => program_text(exe),
+            Runner::Wsl(conf) => {
+                let path = wsl::linux_path(exe, &conf.mount_root).ok_or_else(|| {
+                    SettingsError::Program("it is not on a drive letter".to_string())
+                })?;
+                program_text_for(Path::new(&path), false)
+            }
+        }
+    }
+
+    /// The settings file.
+    pub fn settings(&self) -> PathBuf {
+        self.dir.join(SETTINGS_FILE)
+    }
+}
+
+/// The places to look at: this computer's Claude Code folder `native` (when known), then each
+/// distribution of `distros` found under `wsl_root` ([`wsl::UNC_ROOT`]). The caller picks the
+/// distributions (the running ones, or the ones Pulso wrote into): opening one starts it. A
+/// distribution that cannot be located is left out, with a sentence that says why.
+pub fn places(
+    native: Option<&Path>,
+    shell: Shell,
+    data: &Path,
+    distros: &[wsl::Distro],
+    wsl_root: &Path,
+) -> (Vec<Place>, Vec<String>) {
+    let mut found = Vec::new();
+    let mut problems = Vec::new();
+    if let Some(dir) = native {
+        found.push(Place::native(dir, data, shell));
+    }
+    for distro in distros {
+        match wsl::locate(wsl_root, distro) {
+            Ok((dir, conf)) => found.push(Place::wsl(&distro.name, &dir, data, conf)),
+            Err(why) => problems.push(format!(
+                "Pulso could not look at Claude Code in {} (WSL): {why}",
+                distro.name
+            )),
+        }
+    }
+    (found, problems)
+}
+
 /// What follows the flag in the hook command. The entry stays in the settings when the program
 /// behind it is deleted, or replaced by an older Pulso that does not know the flag and ends with
 /// exit code 2, which tells Claude Code to block the prompt. With this ending neither can stop or
@@ -208,7 +331,12 @@ const HOOK_GUARD: &str = ">/dev/null 2>&1 || true";
 
 /// The hook command for `exe`: `<program> --ai-hook >/dev/null 2>&1 || true`.
 pub fn hook_command(exe: &Path) -> Result<String, SettingsError> {
-    Ok(format!("{} {HOOK_FLAG} {HOOK_GUARD}", program_text(exe)?))
+    Ok(hook_command_for(&program_text(exe)?))
+}
+
+/// The hook command for the program part `program` (see [`program_text`]).
+pub fn hook_command_for(program: &str) -> String {
+    format!("{program} {HOOK_FLAG} {HOOK_GUARD}")
 }
 
 /// Splits a command into its first word (quotes removed) and the rest.
@@ -706,21 +834,30 @@ pub struct Status {
 /// Reads the status from Claude Code's folder `dir`, comparing Pulso's entries with what `exe`
 /// would write (without `exe`, any Pulso entry counts as on).
 pub fn status(dir: &Path, exe: Option<&Path>) -> Result<Status, SettingsError> {
+    let program = exe.and_then(|exe| program_text(exe).ok());
+    status_for(dir, program.as_deref())
+}
+
+/// [`status`] at `place`, comparing with the program part Pulso would write there.
+pub fn status_at(place: &Place, exe: Option<&Path>) -> Result<Status, SettingsError> {
+    let program = exe.and_then(|exe| place.program(exe).ok());
+    status_for(&place.dir, program.as_deref())
+}
+
+fn status_for(dir: &Path, program: Option<&str>) -> Result<Status, SettingsError> {
     if !dir.is_dir() {
         return Ok(Status::default());
     }
     let doc = load(&dir.join(SETTINGS_FILE))?;
-    let command = exe.and_then(|exe| hook_command(exe).ok());
-    let waiting = match command {
-        Some(command) => hooks_setup(&doc, &command),
+    let waiting = match program {
+        Some(program) => hooks_setup(&doc, &hook_command_for(program)),
         None if has_hooks(&doc) => Setup::On,
         None => Setup::Off,
     };
-    let program = exe.and_then(|exe| program_text(exe).ok());
     Ok(Status {
         found: true,
         waiting,
-        usage: statusline_setup(&doc, program.as_deref()),
+        usage: statusline_setup(&doc, program),
     })
 }
 
@@ -771,11 +908,15 @@ pub fn turn_on_waiting(
     data: &Path,
     shell: &Shell,
 ) -> Result<bool, SettingsError> {
-    if !shell.is_supported() {
-        return Err(SettingsError::NoGitBash);
-    }
-    let command = hook_command(exe)?;
-    let path = dir.join(SETTINGS_FILE);
+    turn_on_waiting_at(&Place::native(dir, data, shell.clone()), exe)
+}
+
+/// [`turn_on_waiting`] at `place`.
+pub fn turn_on_waiting_at(place: &Place, exe: &Path) -> Result<bool, SettingsError> {
+    place.runnable()?;
+    let command = hook_command_for(&place.program(exe)?);
+    let path = place.settings();
+    let data = place.data.as_path();
     let earlier = read_created(data, &path).unwrap_or_default();
     let mut created = Vec::new();
     let changed = edit(&path, Some(data), |doc| {
@@ -1874,11 +2015,15 @@ pub fn turn_on_usage(
     data: &Path,
     shell: &Shell,
 ) -> Result<bool, SettingsError> {
-    if !shell.is_supported() {
-        return Err(SettingsError::NoGitBash);
-    }
-    let program = program_text(exe)?;
-    let path = dir.join(SETTINGS_FILE);
+    turn_on_usage_at(&Place::native(dir, data, shell.clone()), exe)
+}
+
+/// [`turn_on_usage`] at `place`.
+pub fn turn_on_usage_at(place: &Place, exe: &Path) -> Result<bool, SettingsError> {
+    place.runnable()?;
+    let program = place.program(exe)?;
+    let path = place.settings();
+    let data = place.data.as_path();
     edit(&path, Some(data), |doc| {
         let (changed, previous) = add_statusline(doc, &program)?;
         if let Some(previous) = previous {
@@ -2270,5 +2415,143 @@ mod statusline_tests {
         let mut hooks = doc("{}");
         add_hooks(&mut hooks, &format!("{program} --ai-hook")).unwrap();
         assert!(has_hooks(&hooks));
+    }
+}
+
+#[cfg(test)]
+mod place_tests {
+    use super::*;
+
+    fn scratch_dir(name: &str) -> PathBuf {
+        let unique = format!("pulso-core-ai-claude-place-{}-{name}", std::process::id());
+        let dir = std::env::temp_dir().join(unique);
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn ubuntu(dir: &Path, data: &Path, conf: wsl::Conf) -> Place {
+        Place::wsl("Ubuntu", dir, data, conf)
+    }
+
+    #[test]
+    fn a_distribution_names_pulso_by_its_linux_path() {
+        let exe = Path::new(r"C:\Users\Ana Maria\AppData\Local\Programs\Pulso\pulso.exe");
+        let place = ubuntu(Path::new("x"), Path::new("data"), wsl::Conf::default());
+        let program = place.program(exe).unwrap();
+        assert_eq!(
+            program,
+            "\"/mnt/c/Users/Ana Maria/AppData/Local/Programs/Pulso/pulso.exe\""
+        );
+        assert_eq!(
+            hook_command_for(&program),
+            format!("{program} --ai-hook >/dev/null 2>&1 || true")
+        );
+        assert!(is_pulso_command(&hook_command_for(&program), HOOK_FLAG));
+        let moved = wsl::Conf {
+            mount_root: "/".to_string(),
+            interop: true,
+        };
+        let plain = Path::new(r"D:\Pulso\pulso.exe");
+        let place = ubuntu(Path::new("x"), Path::new("data"), moved);
+        assert_eq!(place.program(plain).unwrap(), "/d/Pulso/pulso.exe");
+        let share = Path::new(r"\\server\share\pulso.exe");
+        assert!(matches!(
+            place.program(share),
+            Err(SettingsError::Program(_))
+        ));
+        assert_eq!(place.label(), "Ubuntu (WSL)");
+        assert_eq!(place.data, Path::new("data").join("wsl").join("Ubuntu"));
+    }
+
+    #[test]
+    fn interop_off_or_no_git_bash_cannot_run_pulso() {
+        let off = wsl::Conf {
+            interop: false,
+            ..wsl::Conf::default()
+        };
+        let place = ubuntu(Path::new("x"), Path::new("data"), off);
+        assert!(matches!(place.runnable(), Err(SettingsError::NoInterop)));
+        let native = Place::native(Path::new("x"), Path::new("data"), Shell::NoGitBash);
+        assert!(matches!(native.runnable(), Err(SettingsError::NoGitBash)));
+        assert!(
+            Place::native(Path::new("x"), Path::new("d"), Shell::Posix)
+                .runnable()
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn entries_go_into_the_distribution_and_its_own_data_folder() {
+        let root = scratch_dir("entries");
+        let etc = root.join("wsl").join("Ubuntu").join("etc");
+        fs::create_dir_all(&etc).unwrap();
+        fs::write(
+            etc.join("passwd"),
+            "root:x:0:0:root:/root:/bin/bash\nana:x:1000:1000::/home/ana:/bin/bash\n",
+        )
+        .unwrap();
+        let claude = root
+            .join("wsl")
+            .join("Ubuntu")
+            .join("home")
+            .join("ana")
+            .join(".claude");
+        fs::create_dir_all(&claude).unwrap();
+        let original = "{\n  \"model\": \"opus\"\n}\n";
+        fs::write(claude.join(SETTINGS_FILE), original).unwrap();
+        let distros = [
+            wsl::Distro {
+                name: "Ubuntu".to_string(),
+                default_uid: 1000,
+            },
+            wsl::Distro {
+                name: "docker-desktop-data".to_string(),
+                default_uid: 0,
+            },
+        ];
+        let data = root.join("data");
+        let (found, problems) = places(None, Shell::Posix, &data, &distros, &root.join("wsl"));
+        assert_eq!(found.len(), 1);
+        assert_eq!(problems.len(), 1);
+        assert!(
+            problems[0].contains("docker-desktop-data (WSL)"),
+            "{}",
+            problems[0]
+        );
+        let place = &found[0];
+        assert!(place.found());
+        assert_eq!(place.dir, claude);
+
+        let exe = Path::new(r"C:\Pulso\pulso.exe");
+        assert!(turn_on_waiting_at(place, exe).unwrap());
+        let status = status_at(place, Some(exe)).unwrap();
+        assert_eq!(status.waiting, Setup::On);
+        let text = fs::read_to_string(place.settings()).unwrap();
+        assert!(text.contains("/mnt/c/Pulso/pulso.exe --ai-hook"), "{text}");
+        assert!(
+            data.join("wsl")
+                .join("Ubuntu")
+                .join(ORIGINAL_FILE)
+                .is_file()
+        );
+        assert!(
+            !data.join(ORIGINAL_FILE).exists(),
+            "this PC's backups are apart"
+        );
+        assert!(wsl::was_written(&data, "Ubuntu"));
+        assert!(turn_off_waiting(&place.dir, &place.data).unwrap());
+        assert_eq!(fs::read_to_string(place.settings()).unwrap(), original);
+
+        let with_native = places(
+            Some(&root),
+            Shell::Posix,
+            &data,
+            &distros[..1],
+            &root.join("wsl"),
+        );
+        assert_eq!(with_native.0.len(), 2);
+        assert!(with_native.0[0].wsl.is_none());
+        let _ = fs::remove_dir_all(&root);
     }
 }

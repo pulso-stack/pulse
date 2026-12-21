@@ -66,6 +66,14 @@ pub fn listener_owner() -> Box<dyn ListenerOwner> {
     Box::new(UnknownOwner)
 }
 
+pub fn wsl_distros() -> Vec<pulso_core::ai::wsl::Distro> {
+    Vec::new()
+}
+
+pub fn wsl_running() -> Vec<String> {
+    Vec::new()
+}
+
 /// Never claims to know the owner, so nothing is ever stopped.
 struct UnknownOwner;
 

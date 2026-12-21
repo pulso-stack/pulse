@@ -139,7 +139,8 @@ The README lists the details under
 Pulso changes a file of another program only if the user asks for it. The optional
 **AI coding tools** switches for Claude Code are off by default, and the window says what will
 be changed next to each **Allow and turn on** button. Pressing one adds Pulso's own entries to
-Claude Code's user settings file (`.claude/settings.json` in the user's folder). For the waiting
+Claude Code's user settings file (`.claude/settings.json` in the user's folder, and the same file
+in each running WSL distribution where Claude Code is). For the waiting
 status these are hook entries that run `pulso.exe --ai-hook`, which records the state and exits.
 For the usage limits Pulso becomes the status line command; a status line the user already has
 keeps working, because Pulso passes its input on to it. The user's entries and every other

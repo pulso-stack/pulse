@@ -17,6 +17,8 @@
 //!   plan limits and the model name ([`usage`]); wrapping the user's own status line, it hands
 //!   its input on. [`codex`] reads the same numbers from Codex's logs, only while its switch
 //!   is on.
+//! - [`wsl`]: Claude Code inside a WSL distribution has settings of its own; Pulso writes the
+//!   same entries there, naming `pulso.exe` by its Linux path.
 //!
 //! No network and no new endpoint: the hook is a command, not Claude Code's `http` hook type,
 //! because a localhost endpoint that accepts POSTs could be reached by any web page.
@@ -31,6 +33,7 @@ pub mod shell;
 pub mod state;
 pub mod statusline;
 pub mod usage;
+pub mod wsl;
 
 use std::time::{SystemTime, UNIX_EPOCH};
 

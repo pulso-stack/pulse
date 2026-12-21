@@ -36,6 +36,8 @@ pub const INFINITE: u32 = 0xFFFF_FFFF;
 pub const REG_SZ: u32 = 1;
 pub const REG_DWORD: u32 = 4;
 pub const RRF_RT_REG_SZ: u32 = 0x0000_0002;
+pub const RRF_RT_REG_DWORD: u32 = 0x0000_0010;
+pub const KEY_READ: u32 = 0x0002_0019;
 
 pub const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0000_0800;
 
@@ -105,6 +107,24 @@ unsafe extern "system" {
     pub fn RegDeleteKeyValueW(key: Hkey, sub_key: *const u16, value_name: *const u16) -> i32;
     pub fn RegDeleteTreeW(key: Hkey, sub_key: *const u16) -> i32;
     pub fn RegDeleteKeyW(key: Hkey, sub_key: *const u16) -> i32;
+    pub fn RegOpenKeyExW(
+        key: Hkey,
+        sub_key: *const u16,
+        options: u32,
+        access: u32,
+        result: *mut Hkey,
+    ) -> i32;
+    pub fn RegEnumKeyExW(
+        key: Hkey,
+        index: u32,
+        name: *mut u16,
+        name_len: *mut u32,
+        reserved: *mut u32,
+        class: *mut u16,
+        class_len: *mut u32,
+        last_write_time: *mut c_void,
+    ) -> i32;
+    pub fn RegCloseKey(key: Hkey) -> i32;
 }
 
 #[link(name = "iphlpapi")]

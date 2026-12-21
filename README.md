@@ -217,6 +217,17 @@ Code 2.1.335 or later, and older versions show a warning such as `Unknown hook e
   Claude Code does: `CLAUDE_CODE_GIT_BASH_PATH`, then `Git\bin\bash.exe` under Program Files,
   then beside the first `git.exe` on `PATH`. Set `CLAUDE_CODE_GIT_BASH_PATH` in the Windows user
   environment variables, not only in a terminal profile, or Pulso does not see it.
+- **Claude Code in WSL.** Claude Code started inside a WSL distribution reads the settings of
+  that distribution (`~/.claude/settings.json` of its default user), not the Windows ones. Pulso
+  writes the same entries there, in every running distribution where Claude Code's folder
+  exists, and names `pulso.exe` by its Linux path (`/mnt/c/...`): Claude Code there starts the
+  Windows program through WSL's interop, so this needs no Git for Windows. Pulso looks only at
+  running distributions, because opening one starts it; one that starts later shows up in the
+  window within about 10 seconds, and **Update** adds the entries there. **Turn off** and
+  uninstalling open the distributions Pulso wrote into, running or not. A `CLAUDE_CONFIG_DIR`
+  set inside the distribution is not followed, and a distribution with interop turned off
+  (`[interop] enabled = false` in `/etc/wsl.conf`) is refused. Its copies of the settings go to
+  `%LOCALAPPDATA%\Pulso\wsl\<distribution>`.
 - **What is kept:** for each session, one small file in `%LOCALAPPDATA%\Pulso\ai` with the state
   and when it began. The hook reads only the event name, the session id, the notification type,
   whether the event comes from a subagent and, when a turn ends, whether the last paragraph of

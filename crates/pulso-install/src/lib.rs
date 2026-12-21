@@ -107,6 +107,59 @@ pub fn installed_copy() -> Result<Option<std::path::PathBuf>, InstallError> {
     os::installed_copy()
 }
 
+/// The WSL distributions registered for this Windows user (name and default user), from the
+/// registry. Empty without WSL and on any other OS.
+pub fn wsl_distros() -> Vec<pulso_core::ai::wsl::Distro> {
+    os::wsl_distros()
+}
+
+/// The WSL distributions running now (`wsl.exe --list --running`, no window, at most 5
+/// seconds). Empty without WSL and on any other OS.
+pub fn wsl_running() -> Vec<String> {
+    os::wsl_running()
+}
+
+/// Which WSL distributions [`claude_places`] opens. Opening a distribution's files starts it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WslPick {
+    /// The running ones: for looking and for "Turn on", never starting anything.
+    Running,
+    /// The ones Pulso wrote into before, running or not: for removing Pulso's entries
+    /// ("Turn off", the uninstaller). Pulso writes nowhere else.
+    Written,
+}
+
+/// The places where Claude Code keeps settings on this computer: its own folder (see
+/// `pulso_core::ai::claude::config_dir`) and, on Windows, the WSL distributions picked by
+/// `pick`. `data` is Pulso's data folder. The sentences say why a distribution was left out.
+pub fn claude_places(
+    data: &std::path::Path,
+    pick: WslPick,
+) -> (Vec<pulso_core::ai::claude::Place>, Vec<String>) {
+    use pulso_core::ai::{claude, shell, wsl};
+    let registered = wsl_distros();
+    // wsl.exe is asked only when it matters and the registry lists a distribution.
+    let running = match pick == WslPick::Running && !registered.is_empty() {
+        true => wsl_running(),
+        false => Vec::new(),
+    };
+    let picked: Vec<wsl::Distro> = registered
+        .into_iter()
+        .filter(|distro| match pick {
+            WslPick::Running => running.contains(&distro.name),
+            WslPick::Written => wsl::was_written(data, &distro.name),
+        })
+        .collect();
+    let native = claude::config_dir();
+    claude::places(
+        native.as_deref(),
+        shell::detect(),
+        data,
+        &picked,
+        std::path::Path::new(wsl::UNC_ROOT),
+    )
+}
+
 /// Returns the lookup for "which process owns this TCP port" on this OS.
 pub fn listener_owner() -> Box<dyn ListenerOwner> {
     os::listener_owner()
