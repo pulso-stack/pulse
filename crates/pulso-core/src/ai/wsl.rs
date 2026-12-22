@@ -239,6 +239,11 @@ fn read_small(path: &Path) -> Option<String> {
 /// [`UNC_ROOT`]): `.claude` in the default user's home folder, and the distribution's
 /// `/etc/wsl.conf`. Opening these files starts a distribution that is not running.
 pub fn locate(root: &Path, distro: &Distro) -> Result<(PathBuf, Conf), String> {
+    user_home(root, distro).map(|(dir, conf)| (dir.join(".claude"), conf))
+}
+
+/// The default user's home and drive configuration in this distribution.
+pub fn user_home(root: &Path, distro: &Distro) -> Result<(PathBuf, Conf), String> {
     if !is_valid_name(&distro.name) {
         return Err("the distribution's name cannot be used as a folder name".to_string());
     }
@@ -261,7 +266,6 @@ pub fn locate(root: &Path, distro: &Distro) -> Result<(PathBuf, Conf), String> {
     for part in linux_components(home).unwrap_or_default() {
         dir.push(part);
     }
-    dir.push(".claude");
     Ok((dir, conf))
 }
 

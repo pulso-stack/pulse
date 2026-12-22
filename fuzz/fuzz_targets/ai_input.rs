@@ -13,12 +13,13 @@ use pulso_core::ai::claude::{
 use pulso_core::ai::json::{Style, parse_file};
 use pulso_core::ai::state::SessionFile;
 use pulso_core::ai::usage::{Snapshot, merge};
-use pulso_core::ai::{codex, codex_sessions, hook, statusline};
+use pulso_core::ai::{codex, codex_sessions, hook, kiro, statusline};
 
 const COMMAND: &str = "C:/Users/me/AppData/Local/Programs/Pulso/pulso.exe --ai-hook";
 const PROGRAM: &str = "C:/Pulso/pulso.exe";
 
 fuzz_target!(|data: &[u8]| {
+    let _ = kiro::parse_event(data);
     if let Some(event) = hook::parse(data) {
         assert!(pulso_core::ai::is_valid_session(&event.session));
     }

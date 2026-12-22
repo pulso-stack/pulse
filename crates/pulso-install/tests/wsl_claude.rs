@@ -69,6 +69,33 @@ fn ai_dir() -> PathBuf {
 
 #[test]
 #[ignore = "needs a running WSL distribution prepared by tests/wsl-windows.ps1"]
+fn kiro_session_in_wsl_is_visible_without_any_hook() {
+    let distro = env("PULSO_WSL_DISTRO");
+    let user = env("PULSO_WSL_USER");
+    let script = r#"set -eu
+dir="$HOME/.kiro/sessions/0123456789abcdef/sess_abcdef01-sample"
+mkdir -p "$dir"
+echo '{"id":"sess_abcdef01-sample"}' > "$dir/session.json"
+stamp=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+cat > "$dir/messages.jsonl" <<EOF
+{"timestamp":"$stamp","payload":{"type":"usage_summary","promptTurnSummaries":[{"unit":"credit","usage":0.75}]}}
+{"timestamp":"$stamp","payload":{"type":"pending_interaction","interactionType":"tool_approval"}}
+EOF
+"#;
+    let (code, output) = in_wsl(&distro, &user, script, "");
+    assert_eq!(code, 0, "{output}");
+    let homes = pulso_install::kiro_homes();
+    let expected = PathBuf::from(format!(r"\\wsl$\{distro}\home\{user}\.kiro"));
+    assert!(homes.contains(&expected));
+    let results = pulso_core::ai::kiro::read(&[expected], pulso_core::ai::unix_now());
+    let (session, credits) = &results[0];
+    assert_eq!(session.session, "abcdef01");
+    assert_eq!(session.state, pulso_core::model::AiState::Waiting);
+    assert_eq!(*credits, Some(0.75));
+}
+
+#[test]
+#[ignore = "needs a running WSL distribution prepared by tests/wsl-windows.ps1"]
 fn claude_code_in_wsl_runs_the_windows_pulso() {
     let distro = env("PULSO_WSL_DISTRO");
     let user = env("PULSO_WSL_USER");

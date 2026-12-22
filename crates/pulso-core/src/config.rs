@@ -113,6 +113,8 @@ pub struct Config {
     pub ai_codex: bool,
     /// "Show what Codex is doing" is on: only then does Pulso read the task events in those logs.
     pub ai_codex_sessions: bool,
+    /// Read Kiro's local sessions and reported turn credits.
+    pub ai_kiro: bool,
     /// Which cards the dashboard shows (`Cards`: all but Top processes until the user changes it).
     pub cards: Cards,
 }
@@ -133,6 +135,7 @@ impl Default for Config {
             ai_usage: false,
             ai_codex: false,
             ai_codex_sessions: false,
+            ai_kiro: false,
             cards: Cards::default(),
         }
     }
@@ -245,7 +248,7 @@ mod tests {
             \"browser\": null,\n  \"keep_awake\": true,\n  \"keep_landscape\": false,\n  \
             \"keep_phone\": false,\n  \
             \"autostart\": true,\n  \"adb_consent_version\": null,\n  \"ai_waiting\": false,\n  \"ai_usage\": false,\n  \"ai_codex\": false,\n  \"ai_codex_sessions\": false,\n  \
-            \"cards\": {\n    \"clock\": true,\n    \"ai\": true,\n    \"cpu\": true,\n    \
+            \"ai_kiro\": false,\n  \"cards\": {\n    \"clock\": true,\n    \"ai\": true,\n    \"cpu\": true,\n    \
             \"ram\": true,\n    \"gpu\": true,\n    \"net\": true,\n    \"processes\": false,\n    \"disks\": true\n  }\n}\n";
         assert_eq!(text, expected);
         assert_eq!(Config::from_json(&text).unwrap(), Config::default());
@@ -267,6 +270,7 @@ mod tests {
             ai_usage: true,
             ai_codex: true,
             ai_codex_sessions: true,
+            ai_kiro: true,
             cards: Cards::without(&[Card::Clock, Card::Gpu]),
         };
         let text = config.to_json().unwrap();

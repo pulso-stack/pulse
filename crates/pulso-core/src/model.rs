@@ -188,8 +188,7 @@ impl Card {
 }
 
 /// What the AI coding agents on this PC are doing (`pulso_core::ai`). Only states, ages, short
-/// session tags, usage percentages and model names: nothing from a conversation, no folder
-/// names, no cost.
+/// session tags, usage percentages, turn credits and model names. No conversation or folder names.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Ai {
@@ -233,7 +232,7 @@ pub struct AiWindow {
 }
 
 /// One session of an AI coding agent.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AiSession {
     /// Which agent.
@@ -244,6 +243,13 @@ pub struct AiSession {
     pub state: AiState,
     /// Seconds since the session entered this state.
     pub age: u64,
+    /// Credits in Kiro's latest turn summary, when available.
+    #[serde(
+        rename = "lastTurnCredits",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub last_turn_credits: Option<f64>,
 }
 
 /// An AI coding agent Pulso knows.
@@ -254,6 +260,8 @@ pub enum AiTool {
     Claude,
     /// OpenAI Codex CLI.
     Codex,
+    /// Kiro CLI v3 or IDE.
+    Kiro,
 }
 
 impl AiTool {
@@ -262,6 +270,7 @@ impl AiTool {
         match self {
             Self::Claude => "claude",
             Self::Codex => "codex",
+            Self::Kiro => "kiro",
         }
     }
 }

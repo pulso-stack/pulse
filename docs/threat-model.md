@@ -57,8 +57,17 @@ implemented yet. The claims and the tests that check them are listed in
    ones run from `wsl.exe --list --running`, and the home folder from the distribution's
    `/etc/passwd`. An explicit `[user] default` in `/etc/wsl.conf` takes precedence over the
    registry UID. Pulso validates the distribution name and each home directory component.
+   With Kiro enabled, Pulso reads local Kiro session files on the host (respecting an absolute
+   `KIRO_HOME`) and under the default user's home in running WSL distributions.
 
 ## Threats and mitigations
+
+Kiro logs also contain conversations. The Kiro switch defaults to off. A background scan
+checks at most 256 workspace entries per store, 4096 session entries overall and 12 recent
+logs. It skips links, checks the metadata ID against the directory name and reads at most
+64 KiB of metadata and the last 512 KiB of events per session, plus a boundary byte each.
+Only event fields determine the state and credits. Text inside prompts and answers cannot
+trigger a state change. The reader never opens a path supplied in JSON.
 
 | # | Threat | Mitigation | Status |
 |---|---|---|---|
@@ -109,7 +118,7 @@ implemented yet. The claims and the tests that check them are listed in
   and apps on the phone can also read, for up to 6 sessions, the tool, up to 8 characters of
   the session id, the state (working, waiting, done, ready) and for how long; and for each tool
   the model name, the 5-hour and weekly percentages, when each window resets and how old the
-  numbers are.
+  numbers are. Kiro sessions can also show the credit amount in the latest turn summary.
 - The copies of Claude Code's settings file that Pulso keeps in its data folder (the first
   original, never overwritten, and the one before the latest change) are full copies and may
   hold tokens the user put there, also tokens the user removed from the settings later. On

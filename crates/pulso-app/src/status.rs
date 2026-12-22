@@ -637,6 +637,18 @@ pub const TEXTS: &[(&str, &str)] = &[
         "ai.codexSessions.about",
         "Codex notes in its own session logs on this PC when a task starts and ends. Turning this on lets Pulso follow the newest logs; it keeps only the state, when it began and a short part of the session id. To tell a question from a finished task it looks at whether the last paragraph of Codex's last answer asks a question. Codex does not note that it waits for a permission. Nothing is written to Codex's files, and nothing is read for this while it is off.",
     ),
+    (
+        "ai.kiro.label",
+        "Show Kiro CLI and IDE sessions and credits",
+    ),
+    (
+        "ai.kiro.about",
+        if cfg!(windows) {
+            "Pulso reads recent Kiro CLI v3 and IDE 1.x session logs on this PC and in running WSL distributions. The phone shows a short ID, activity, time and credits from the latest reported turn. Pulso saves no chat text and leaves Kiro's files unchanged."
+        } else {
+            "Pulso reads recent Kiro CLI v3 and IDE 1.x session logs on this Mac. The phone shows a short ID, activity, time and credits from the latest reported turn. Pulso saves no chat text and leaves Kiro's files unchanged."
+        },
+    ),
     ("ai.on", "On."),
     ("ai.off", "Off."),
     (

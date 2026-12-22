@@ -201,6 +201,7 @@ mod tests {
             id: "2f3c1a9e".to_string(),
             state: AiState::Waiting,
             age: 3,
+            last_turn_credits: None,
         };
         let disk = Disk {
             name: "C:".to_string(),

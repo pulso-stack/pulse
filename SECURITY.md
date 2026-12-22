@@ -144,6 +144,10 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   12 logs, reading up to 8 MB every 2 seconds. It keeps file positions to resume incomplete lines
   without retaining conversation text. Only the state, its time and a short part of the session id
   are used for the card. No file of Codex is changed.
+- **Kiro sessions** are off by default. Once enabled, Pulso reads local session metadata and
+  recent events, including those in running WSL distributions. Only the state, age, up to
+  eight characters of the session ID and the latest reported turn credits reach the page.
+  Pulso does not write to Kiro, read its credentials or send it network requests.
 - **Support report.** "Copy report for support" hides the PC name, the user name and most of
   each phone serial.
 
