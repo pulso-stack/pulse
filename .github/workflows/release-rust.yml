@@ -104,7 +104,7 @@ jobs:
           persist-credentials: false
       - name: Show Rust diagnostics as annotations
         run: echo "::add-matcher::.github/matchers/rust.json"
-      - uses: jdx/mise-action@138657d3802327733c2c415677eb495ff96a46ca # v5.6.0
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: "2026.12.5"
           install_args: rust cargo:cargo-auditable
@@ -235,7 +235,7 @@ jobs:
       actions: read   # SignPath downloads the windows-unsigned artifact through this
     steps:
       - name: Submit the signing request and wait
-        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3.3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
