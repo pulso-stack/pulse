@@ -590,6 +590,17 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("help.page", "Help page"),
     ("help.uninstall", "Uninstall Pulso"),
     ("help.terms", "Android SDK terms"),
+    ("themes.title", "Themes"),
+    (
+        "themes.about",
+        "Choose a look for this window and the dashboard. Changes are saved automatically.",
+    ),
+    ("themes.classic", "Classic"),
+    ("themes.aurora", "Aurora"),
+    ("themes.orbita", "Órbita"),
+    ("themes.serra", "Serra"),
+    ("themes.terminal", "Terminal"),
+    ("themes.blocos", "Blocos"),
     ("cards.title", "Dashboard cards"),
     (
         "cards.about",

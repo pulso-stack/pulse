@@ -83,3 +83,85 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .report { width: 100%; height: 120px; font: 12px/1.3 ui-monospace, Consolas, monospace; }
 
 .footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); }
+
+/* The original window continues to follow the operating system. */
+:root[data-theme="aurora"] {
+  color-scheme: dark;
+  --bg: #0c1022; --panel: #1b2138; --text: #f6f5ff; --muted: #b1bbd9;
+  --accent: #b9aaff; --attention: #ffcb84; --line: #394265;
+}
+[data-theme="aurora"] body {
+  background: radial-gradient(ellipse at 100% 0%, #133853, transparent 55%),
+              radial-gradient(ellipse at 0% 25%, #302551, transparent 60%), var(--bg);
+  background-attachment: fixed;
+}
+[data-theme="aurora"] .panel { border-radius: 14px; }
+:root[data-theme="orbita"] {
+  color-scheme: dark;
+  --bg: #101214; --panel: #1b1e20; --text: #f9fafb; --muted: #b8bec4;
+  --accent: #cefa58; --attention: #ffbe67; --line: #373c40;
+}
+[data-theme="orbita"] .dot { outline: 1px solid var(--muted); outline-offset: 3px; }
+[data-theme="orbita"] button { border-radius: 22px; }
+:root[data-theme="serra"] {
+  color-scheme: light;
+  --bg: #faf7ef; --panel: #f1eee4; --text: #232e29; --muted: #556057;
+  --accent: #14634e; --attention: #ab401e; --line: #d4d1c4;
+}
+[data-theme="serra"] button.primary { color: #fff; }
+[data-theme="serra"] h1 { font: 24px Georgia, serif; }
+[data-theme="serra"] .status-line {
+  padding: 12px 12px 34px; border-radius: 12px;
+  background: radial-gradient(ellipse 45% 32% at 15% 106%, #20483c 98%, transparent),
+              radial-gradient(ellipse 60% 37% at 80% 111%, #597467 98%, transparent),
+              radial-gradient(circle at 60% 100%, #f87a45 24px, transparent 25px), #eee7d5;
+}
+:root[data-theme="terminal"] {
+  color-scheme: dark;
+  --bg: #0b121c; --panel: #101d2a; --text: #e3f2ff; --muted: #a5b6cf;
+  --accent: #52e1eb; --attention: #ffb462; --line: #2b4157;
+}
+[data-theme="terminal"] body { font: 14px/1.45 Consolas, monospace; }
+[data-theme="terminal"] .panel, [data-theme="terminal"] button { border-radius: 2px; }
+[data-theme="terminal"] summary { color: var(--accent); }
+:root[data-theme="blocos"] {
+  color-scheme: dark;
+  --bg: #19191b; --panel: #29292d; --text: #fdfcf7; --muted: #c7c6cf;
+  --accent: #d9f881; --attention: #ffaf85; --line: #48474e;
+}
+[data-theme="blocos"] .panel, [data-theme="blocos"] button { border-radius: 14px; }
+[data-theme="blocos"] .status-line { background: #c2b1ff; color: #19191b; padding: 14px; border-radius: 18px; }
+[data-theme="blocos"] .dot { border: 2px solid #19191b; }
+[data-theme="blocos"] #cards summary { color: #ffaf85; }
+[data-theme="blocos"] #ai-tools summary { color: #c2b1ff; }
+
+#current-theme { float: right; color: var(--accent); font-size: 14px; }
+.theme-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 8px; margin: 8px 0; }
+.theme-options button { position: relative; padding: 5px; background: var(--bg); font-size: 14px; }
+.theme-options button::before {
+  content: ""; display: block; height: 38px; margin-bottom: 4px; border-radius: 6px;
+  background: linear-gradient(110deg, #141925 35%, #4fc3f7 35% 55%, #ba68c8 55% 75%, #81c784 75%);
+}
+.theme-options [data-value="aurora"]::before {
+  background: linear-gradient(155deg, #151937 23%, #9676ff 47%, #4cd4ed 58%, #112844 80%);
+}
+.theme-options [data-value="orbita"]::before {
+  background: radial-gradient(circle, #101214 10px, #cefa58 11px 13px, #101214 14px);
+}
+.theme-options [data-value="serra"]::before {
+  background: linear-gradient(159deg, transparent 59%, #285445 60%),
+              linear-gradient(22deg, #66806b 37%, transparent 38%),
+              radial-gradient(circle, #f87a45 11px, #f0ead9 12px);
+}
+.theme-options [data-value="terminal"]::before {
+  background: linear-gradient(155deg, transparent 48%, #52e1eb 49% 51%, transparent 52%),
+              linear-gradient(15deg, transparent 44%, #be9bff 45% 47%, transparent 48%), #0b121c;
+}
+.theme-options [data-value="blocos"]::before {
+  background: linear-gradient(90deg, #c2b1ff 33%, #19191b 33% 35%, #d9f881 35% 66%, #19191b 66% 68%, #ffaf85 68%);
+}
+.theme-options button[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.theme-options button[aria-pressed="true"]::after {
+  content: "✓"; position: absolute; right: 8px; top: 8px; width: 20px; line-height: 20px;
+  color: var(--bg); background: var(--text); border-radius: 50%; font-weight: bold;
+}

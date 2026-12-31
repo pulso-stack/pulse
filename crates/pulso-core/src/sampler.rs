@@ -164,6 +164,7 @@ mod tests {
                 ai: None,
                 processes: None,
                 hidden: Vec::new(),
+                theme: Default::default(),
             }
         }
     }

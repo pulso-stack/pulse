@@ -36,7 +36,8 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(20);
 /// Actions that must be reachable from the setup view in every state (plan 4.3): the
 /// footer, the card switches, Advanced and Help. The buttons of the state itself are checked
 /// on top.
-pub const SETUP_ACTIONS: [&str; 25] = [
+pub const SETUP_ACTIONS: [&str; 26] = [
+    "set_theme",
     "preview_on_pc",
     "quit",
     "show_on_phone",

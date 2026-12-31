@@ -60,6 +60,12 @@ pub fn perform(app: &AppHandle, core: &Arc<AppCore>, action: Action) -> Option<S
     log::info!("action: {}", action.id().as_str());
     match action {
         Action::Plain(id) => return plain(app, core, id),
+        Action::Theme(theme) => {
+            core.update_config(|config| {
+                config.theme = theme;
+                core.cards.set_theme(theme);
+            });
+        }
         Action::ChoosePhone(serial) => {
             core.update_config(|config| config.serial = Some(serial.clone()));
             core.phone(PhoneCommand::Choose(Some(serial)));
@@ -167,8 +173,9 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
                 log::warn!("uninstall could not start: {error}");
             }
         }
-        // These need a value and arrive as `Action::ChoosePhone` / `Action::Switch`.
-        ActionId::ChoosePhone
+        // These arrive as validated actions with values.
+        ActionId::SetTheme
+        | ActionId::ChoosePhone
         | ActionId::SetKeepAwake
         | ActionId::SetKeepLandscape
         | ActionId::SetAutostart

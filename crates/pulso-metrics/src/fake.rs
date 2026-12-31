@@ -62,6 +62,7 @@ impl Sampler for FakeSampler {
             ai: None,
             processes: Some(programs()),
             hidden: Vec::new(),
+            theme: Default::default(),
         }
     }
 }

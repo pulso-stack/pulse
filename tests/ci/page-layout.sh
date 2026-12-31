@@ -151,6 +151,24 @@ setTimeout(function () {
   var ai = document.getElementById('ai').getBoundingClientRect();
   var app = document.getElementById('app').getBoundingClientRect();
   var clock = document.getElementById('clock');
+  // Cycle a single live page through the built-in themes, then an older sample.
+  // Keep this separate from the negative controls and deliberately short viewports.
+  var sample = JSON.parse(document.getElementById('layoutStats').textContent);
+  if ((innerWidth === 785 && innerHeight === 393) || (innerWidth === 393 && innerHeight === 785)) {
+    var initial = getComputedStyle(document.body).backgroundColor;
+    ['aurora', 'orbita', 'serra', 'terminal', 'blocos', undefined].forEach(function (name) {
+      sample.theme = name;
+      render(sample);
+      fitClock();
+      var root = document.documentElement;
+      if (root.dataset.theme !== name || (getComputedStyle(document.body).backgroundColor === initial) !== !name) {
+        cut.push('theme-' + name);
+      }
+      ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue'].forEach(function (id) {
+        check(document.getElementById(id), name + '-' + id);
+      });
+    });
+  }
   window.parent.postMessage([
     'viewport=' + window.innerWidth + 'x' + window.innerHeight,
     'landscape=' + window.matchMedia('(orientation: landscape)').matches,

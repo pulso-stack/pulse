@@ -180,6 +180,11 @@ total memory come from NVIDIA's `nvidia-smi` when an NVIDIA driver is installed.
 GPU card shows usage and memory in use only; the GPU name and total memory for other GPUs are
 planned.
 
+**Themes.** In the Pulso window, open **Themes** and choose Classic (the original look),
+Aurora, Órbita, Serra, Terminal or Blocos. The window and dashboard share your choice.
+The dashboard changes on its next update, and Pulso remembers the theme after you quit.
+Use **Preview on this PC** to try a theme without a phone.
+
 **You choose the cards.** Open the Pulso window and look under **Dashboard cards**. Each card
 (Clock, AI agents, CPU, Memory, GPU, Network, Top processes, Disks) has a switch, and all of them
 but Top processes are on at first. Turn a card off and it disappears from the phone within two
@@ -414,7 +419,8 @@ The `/api/stats` contract and `index.html` are the same as in the script version
 cards that are off. A program that reads `/api/stats` should look at it first, because
 the section of a hidden card is empty: zeros for CPU, memory and network, an empty `host`
 without the clock, no GPU, and no disks and no `uptime` without the Disks card. Another optional key,
-`processes`, is there only while the Top processes card is on.
+`processes`, is there only while the Top processes card is on. The optional `theme` key is
+one of `aurora`, `orbita`, `serra`, `terminal` or `blocos`. Its absence selects Classic.
 
 ### The older PowerShell / Perl version
 
