@@ -115,7 +115,7 @@ jobs:
           persist-credentials: false
       - name: Show Rust diagnostics as annotations
         run: echo "::add-matcher::.github/matchers/rust.json"
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         with:
           version: "2026.12.5"
           install_args: rust
@@ -290,7 +290,7 @@ jobs:
           echo "::notice title=adb-pin architectures of adb::$(lipo -info "$adb")"
 
       # The real archive through Pulso's own extraction (allowlist, zip-slip and size rules).
-      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
         if: needs.gate.outputs.ready == 'true'
         with:
           version: "2026.12.5"
