@@ -124,6 +124,7 @@ impl Sampler for WindowsSampler {
             ai: None,
             processes: None,
             hidden: Vec::new(),
+            theme: Default::default(),
         }
     }
 }

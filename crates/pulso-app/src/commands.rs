@@ -7,8 +7,9 @@
 //! the closed enum [`Action`] before anything happens. Unknown names and malformed values are
 //! refused.
 
-use pulso_core::model::Card;
+use pulso_core::model::{Card, Theme};
 use pulso_core::validate;
+use serde::Deserialize;
 
 /// The Tauri commands of the app. Keep in sync with `build.rs` and `capabilities/main.json`
 /// (a unit test checks both files).
@@ -96,10 +97,13 @@ pub enum ActionId {
     AiKiroOff,
     /// Show or hide one card of the dashboard (value: on/off).
     SetCard(Card),
+    /// Pick one built-in theme.
+    SetTheme,
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 43] = [
+pub const ACTIONS: [(ActionId, &str); 44] = [
+    (ActionId::SetTheme, "set_theme"),
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
     (ActionId::TryAgain, "try_again"),
@@ -168,6 +172,8 @@ pub enum Action {
     ChoosePhone(String),
     /// Turn a switch on or off: one of the four settings, or a card of the dashboard.
     Switch(ActionId, bool),
+    /// Apply a built-in appearance.
+    Theme(Theme),
 }
 
 /// Why the window's request was refused.
@@ -205,6 +211,13 @@ impl Action {
         }
         let id = ActionId::from_name(name).ok_or(ActionError::Unknown)?;
         match id {
+            ActionId::SetTheme => {
+                let name = value.ok_or(ActionError::BadValue)?;
+                let input = serde::de::value::StrDeserializer::<serde::de::value::Error>::new(name);
+                Theme::deserialize(input)
+                    .map(Self::Theme)
+                    .map_err(|_| ActionError::BadValue)
+            }
             ActionId::ChoosePhone => match value {
                 Some(serial) if validate::is_valid_serial(serial) => {
                     Ok(Self::ChoosePhone(serial.to_string()))
@@ -226,6 +239,7 @@ impl Action {
         match self {
             Self::Plain(id) | Self::Switch(id, _) => *id,
             Self::ChoosePhone(_) => ActionId::ChoosePhone,
+            Self::Theme(_) => ActionId::SetTheme,
         }
     }
 }
@@ -292,6 +306,22 @@ mod tests {
             Action::parse("set_keep_phone", None),
             Err(ActionError::BadValue)
         );
+    }
+
+    #[test]
+    fn themes_are_closed_and_have_matching_buttons() {
+        let html = include_str!("../ui/index.html");
+        for name in ["classic", "aurora", "orbita", "serra", "terminal", "blocos"] {
+            let action = Action::parse("set_theme", Some(name)).unwrap();
+            assert_eq!(action.id(), ActionId::SetTheme);
+            assert!(html.contains(&format!("data-action=\"set_theme\" data-value=\"{name}\"")));
+        }
+        for value in [None, Some(""), Some("Aurora"), Some("custom.css")] {
+            assert_eq!(
+                Action::parse("set_theme", value),
+                Err(ActionError::BadValue)
+            );
+        }
     }
 
     #[test]

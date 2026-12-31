@@ -10,6 +10,32 @@ pub const INITIAL_JSON: &str = r#"{"ready":false}"#;
 /// The exact body served while a hung collector is being restarted.
 pub const COLLECTOR_RESTARTING_JSON: &str = r#"{"ready":false,"error":"collector restarting"}"#;
 
+/// Built-in styles shared by the window and dashboard. No paths or custom CSS.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Theme {
+    /// The original Pulso design.
+    #[default]
+    Classic,
+    /// Indigo waves and filled charts.
+    Aurora,
+    /// Circular gauges.
+    Orbita,
+    /// Light landscape.
+    Serra,
+    /// Monospaced system monitor.
+    Terminal,
+    /// Pastel tiles.
+    Blocos,
+}
+
+impl Theme {
+    /// Keep legacy settings and samples unchanged until a new theme is selected.
+    pub fn is_classic(&self) -> bool {
+        *self == Self::Classic
+    }
+}
+
 /// One complete sample, serialized as the `/api/stats` response body.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -47,6 +73,9 @@ pub struct Stats {
     /// carries no data: an empty `host`, zeros, an empty list, null or no `ai` at all.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hidden: Vec<Card>,
+    /// Dashboard appearance. Absent on older servers and for the original style.
+    #[serde(default, skip_serializing_if = "Theme::is_classic")]
+    pub theme: Theme,
 }
 
 /// Processor usage in percent.
@@ -337,6 +366,7 @@ mod tests {
             ai: None,
             processes: None,
             hidden: Vec::new(),
+            theme: Default::default(),
         }
     }
 

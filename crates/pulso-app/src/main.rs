@@ -421,6 +421,7 @@ mod desktop {
         ai_switches.set_codex_sessions(config.ai_codex_sessions);
         ai_switches.set_kiro(config.ai_kiro);
         let card_switches = CardSwitches::new(&config.cards);
+        card_switches.set_theme(config.theme);
         let parts = HeadlessParts {
             config,
             sampler: cards::with_cards(

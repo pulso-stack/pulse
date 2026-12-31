@@ -232,6 +232,17 @@
     problem.hidden = typeof ai.problem !== 'string';
   }
 
+  function renderTheme(theme) {
+    var root = document.documentElement;
+    if (root.getAttribute('data-theme') === theme) { return; }
+    root.setAttribute('data-theme', theme);
+    setText(byId('current-theme'), t('themes.' + theme));
+    var choices = byId('themes').querySelectorAll('button');
+    for (var i = 0; i < choices.length; i += 1) {
+      choices[i].setAttribute('aria-pressed', String(choices[i].getAttribute('data-value') === theme));
+    }
+  }
+
   function render(next) {
     state = next;
     setText(byId('status-text'), next.status.text);
@@ -252,6 +263,7 @@
       lastHelpPanel = next.helpPanel;
     }
 
+    renderTheme(next.settings.theme || 'classic');
     setChecked('set_autostart', next.settings.autostart);
     setChecked('set_keep_awake', next.settings.keepAwake);
     setChecked('set_keep_landscape', next.settings.keepLandscape);

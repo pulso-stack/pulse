@@ -216,11 +216,178 @@
 
   /* Shown instead of the cards when there is none to show */
   #empty { align-self: center; text-align: center; font-size: 16px; color: var(--muted); }
+
+  /* Themes keep the same cards and change with the next sample. */
+  #art { display: none; }
+  [data-theme] #top { position: relative; isolation: isolate; }
+  [data-theme] #hint { color: var(--muted); }
+  [data-theme] #metrics .card { min-width: 0; }
+  [data-theme] #metrics .title { font-weight: 600; letter-spacing: .07em; }
+  [data-theme] #cpu .title { color: var(--cpu); }
+  [data-theme] #ram .title { color: var(--ram); }
+  [data-theme] #gpu .title { color: var(--gpu); }
+  [data-theme] #gpuValue span { font-size: .65em; }
+  [data-theme] #gpuValue small { color: inherit; }
+  [data-theme] .chart { min-height: 0; }
+  [data-theme] #cores { flex-shrink: 0; }
+  [data-theme] .bar { background: var(--border); }
+  [data-theme] #metrics .value { letter-spacing: -.035em; }
+  [data-theme] #clock { font-weight: 500; letter-spacing: -.055em; }
+  [data-theme="aurora"] #art, [data-theme="serra"] #art {
+    display: block; position: absolute; left: 0; bottom: 0; width: 100%; height: 100%; z-index: -1;
+  }
+  [data-theme="aurora"] {
+    --bg: #0c1022; --card: #181e34; --border: #303854; --text: #f6f5ff; --muted: #b1bbd9;
+    --cpu: #ad9bff; --ram: #56e4d6; --gpu: #ffa884; --down: #56e4d6; --up: #ffa884;
+  }
+  [data-theme="aurora"] body {
+    background: radial-gradient(ellipse at 84% 0%, #133853, transparent 58%),
+                radial-gradient(ellipse at 12% 15%, #332958, transparent 64%), var(--bg);
+  }
+  [data-theme="aurora"] .card { border-radius: 20px; }
+  [data-theme="aurora"] #top { background: transparent; border-color: transparent; }
+  [data-theme="aurora"] #art { opacity: .52; }
+  [data-theme="aurora"] .chart { width: calc(100% + 24px); margin: 5px -12px -10px; }
+  [data-theme="aurora"] #ai.waiting { background: #2c2331; }
+  /* The clock and wave form a banner when there is room for two rows below. */
+  @media (orientation: landscape) and (min-height: 550px) and (min-width: 700px) {
+    [data-theme="aurora"] #app.has-top:not(.m0) {
+      grid-template-columns: 1fr; grid-template-rows: 22% 1fr;
+    }
+    [data-theme="aurora"] #app.has-top.has-ai:not(.m0) {
+      grid-template-rows: 18% 1fr fit-content(46%);
+    }
+    [data-theme="aurora"] #app:not(.m0) #top {
+      display: grid; grid-template-columns: max-content 1fr auto; grid-template-rows: 1fr 1fr;
+      column-gap: 18px; text-align: left; padding: 0 10px;
+    }
+    [data-theme="aurora"] #app:not(.m0) #top::before,
+    [data-theme="aurora"] #app:not(.m0) #top::after { display: none; }
+    [data-theme="aurora"] #app:not(.m0) #art { opacity: .95; }
+    [data-theme="aurora"] #app:not(.m0) #clock { grid-row: 1/3; font-size: min(8vw, 13vh); }
+    [data-theme="aurora"] #app:not(.m0) #date { align-self: end; margin: 0; font-size: clamp(14px, 2vw, 24px); color: var(--text); }
+    [data-theme="aurora"] #app:not(.m0) #host { grid-area: 2 / 2; align-self: start; margin-top: 2px; }
+    [data-theme="aurora"] #app:not(.m0) #top > div:nth-last-child(2) { text-align: right; }
+    [data-theme="aurora"] #app:not(.m0) #hint { margin: 0; }
+  }
+  [data-theme="orbita"] {
+    --bg: #101214; --card: #1b1e20; --border: #34393c; --text: #fafafa; --muted: #b6bcc1;
+    --cpu: #cefa58; --ram: #55d8fe; --gpu: #c8a7ff; --down: #55d8fe; --up: #cefa58;
+  }
+  [data-theme="orbita"] #top { background: radial-gradient(circle at center, #2c3031, #16181a); }
+  [data-theme="orbita"] #status:not(.off) { background: #28321b; color: var(--cpu); }
+  [data-theme="orbita"] #metrics .meter {
+    position: relative; justify-content: center; text-align: center; padding: 0; background: transparent; border-color: transparent;
+  }
+  [data-theme="orbita"] .meter .chart { position: absolute; top: 0; left: 0; height: 100%; margin: 0; }
+  [data-theme="orbita"] .meter .title { font-size: .7em; }
+  [data-theme="orbita"] #metrics .meter .title { font-size: max(10px, .7em); }
+  [data-theme="orbita"] .meter .value { font-size: 1.62em; }
+  [data-theme="orbita"] .meter .info { font-size: max(10px, .66em); max-width: 10em; align-self: center; flex-shrink: 0; }
+  [data-theme="orbita"] #metrics .meter.compact {
+    padding-left: 45%; font-size: 14px; text-align: left;
+  }
+  [data-theme="orbita"] .compact .chart { width: 42%; }
+  [data-theme="orbita"] .compact .info { align-self: stretch; }
+  [data-theme="orbita"] .compact #gpuValue span { display: block; margin-top: 2px; }
+  [data-theme] #gpuValue span small { font-size: .67em; }
+  [data-theme="orbita"] .meter #cores { display: none; }
+  [data-theme="orbita"] #disks .bar, [data-theme="terminal"] #disks .bar {
+    -webkit-mask-image: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px);
+    mask-image: repeating-linear-gradient(90deg, #000 0 7px, transparent 7px 9px);
+  }
+  [data-theme="serra"] {
+    --bg: #ede9de; --card: #faf7ef; --border: #d6d1c3; --text: #232e29; --muted: #536055;
+    --cpu: #ba401c; --ram: #18755e; --gpu: #936017; --down: #18755e; --up: #ba401c;
+    --wait: #a63815; --alert: #bb1821;
+  }
+  [data-theme="serra"] .card { border-radius: 5px; }
+  [data-theme="serra"] #top { background: #f2ebda; }
+  [data-theme="serra"] #art { height: 46%; }
+  [data-theme="serra"] #clock { font-family: Georgia, serif; font-weight: 400; }
+  [data-theme="serra"] #status:not(.off) { background: #174d40; color: white; }
+  [data-theme="serra"] #status.off { color: #ffafac; }
+  [data-theme="serra"] #hint, [data-theme="serra"] #host { background: #f2ebdaed; border-radius: 6px; padding: 0 4px; }
+  [data-theme="serra"] #ai.waiting { background: #fff0dc; }
+  [data-theme="serra"] .ai-row.waiting .pill { color: #fff; }
+  [data-theme="serra"] #top::before { flex: .09; }
+  [data-theme="serra"] #date { background: #f2ebdaed; border-radius: 6px; }
+  @media (orientation: portrait), (max-height: 510px) {
+    [data-theme="serra"] #art { height: 32%; }
+    [data-theme="serra"] #top { padding-bottom: 34px; }
+    [data-theme="serra"] #app.has-ai #top { padding-bottom: 10px; }
+  }
+  [data-theme="terminal"] {
+    --bg: #0b121c; --card: #101d2a; --border: #2b4157; --text: #e3f2ff; --muted: #a5b6cf;
+    --cpu: #52e1eb; --ram: #be9bff; --gpu: #ffb462; --down: #52e1eb; --up: #ffb462;
+  }
+  [data-theme="terminal"] body { font-family: Consolas, ui-monospace, monospace; }
+  [data-theme="terminal"] .card, [data-theme="terminal"] .pill, [data-theme="terminal"] #status { border-radius: 3px; }
+  [data-theme="terminal"] #ai { font-family: system-ui, sans-serif; border-left: 3px solid var(--cpu); }
+  [data-theme="terminal"] #ai.waiting { border-left-color: var(--wait); }
+  [data-theme="terminal"] #metrics .title::before { content: "> "; }
+  [data-theme="terminal"] #metrics .value { font-weight: 500; }
+  [data-theme="terminal"] #top { border-top: 3px solid var(--cpu); }
+  [data-theme="terminal"] #clock { color: var(--cpu); }
+  [data-theme="blocos"] {
+    --bg: #19191b; --card: #29292d; --border: #49494e; --text: #fdfcf7; --muted: #c7c6cf;
+    --cpu: #241d3a; --ram: #24311c; --gpu: #39241b; --down: #d9f881; --up: #ffaf85;
+  }
+  [data-theme="blocos"] .card { border-radius: 22px; border: 0; }
+  [data-theme="blocos"] #ai.waiting { box-shadow: inset 0 0 0 2px var(--wait); }
+  [data-theme="blocos"] .bar div:not(.full):not(.ahead) { background: #c2b1ff; }
+  [data-theme="blocos"] #top, [data-theme="blocos"] .meter-card {
+    color: #19191c; --muted: #39373d; --alert: #8a1519;
+  }
+  [data-theme="blocos"] #top {
+    background: radial-gradient(circle at 100% 100%, #f6f4ec 24px, transparent 25px 60px, #f6f4ec 61px),
+                repeating-conic-gradient(from 0deg at 100% 100%, #ff693d 0deg 9deg, #f6f4ec 9deg 16deg);
+    background-color: #f6f4ec;
+  }
+  [data-theme="blocos"] #clock { font-weight: 700; }
+  [data-theme="blocos"] #status.off { color: #ffafac; }
+  [data-theme="blocos"] #cpu { background: #c2b1ff; }
+  [data-theme="blocos"] #ram { background: #d9f881; }
+  [data-theme="blocos"] #gpu { background: #ffaf85; }
+  [data-theme="blocos"] #metrics .title { text-transform: none; letter-spacing: 0; }
+  [data-theme="blocos"] #cores { display: none; }
+  @media (orientation: landscape) and (max-height: 540px), (orientation: portrait) and (max-height: 850px) {
+    [data-theme] #metrics .card:not(.meter) { padding: 6px 9px; }
+    [data-theme] #metrics .value { font-size: clamp(22px, 6vmin, 33px); }
+    [data-theme] #metrics .title { font-size: 12px; }
+    [data-theme] #metrics .meter .title { font-size: .7em; }
+    [data-theme] #metrics .meter .value { font-size: 1.62em; }
+    [data-theme] #metrics .net-row { gap: 0 10px; }
+    [data-theme] #metrics .net-row .value { font-size: 18px; }
+    [data-theme] #metrics .info, [data-theme] .disk-row, [data-theme] #date { font-size: 13px; }
+    [data-theme] #cores { height: 12px; }
+    [data-theme="aurora"] .chart { width: calc(100% + 18px); margin: 3px -9px -6px; }
+  }
+  #combined { display: none; }
+  /* A single CPU/RAM/GPU time axis when all three fit the same row. */
+  @media (orientation: landscape) and (min-height: 380px) and (min-width: 760px) {
+    [data-theme="terminal"] #metrics.linked {
+      position: relative; grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    [data-theme="terminal"] .m4 .linked .last { grid-column: 1/-1; }
+    [data-theme="terminal"] .linked .meter-card { border-bottom: none; }
+    [data-theme="terminal"] .linked .meter-card .chart, [data-theme="terminal"] .linked #cores { display: none; }
+    [data-theme="terminal"] .linked #combined {
+      display: block; position: absolute; grid-area: 1/1/2/-1; bottom: 0; width: 100%;
+      height: calc(100% - 122px); background: var(--card); pointer-events: none;
+    }
+  }
+  @media (orientation: landscape) and (min-height: 380px) and (max-height: 540px) and (min-width: 760px) {
+    [data-theme="terminal"] .linked #combined { height: calc(100% - 66px); }
+    [data-theme="terminal"] #metrics.linked .value { font-size: 22px; }
+    [data-theme="terminal"] #metrics.linked .net-row .value { font-size: 17px; }
+  }
 </style>
 </head>
 <body>
 <div id="app" class="disconnected has-top m5">
   <section class="card" id="top" data-card="clock">
+    <canvas id="art" aria-hidden="true"></canvas>
     <div id="clock">--:--</div>
     <div id="date">&nbsp;</div>
     <div id="host">&nbsp;</div>
@@ -234,21 +401,22 @@
   </section>
 
   <div id="metrics">
-  <section class="card" id="cpu" data-card="cpu">
+  <canvas id="combined" aria-hidden="true"></canvas>
+  <section class="card meter-card" id="cpu" data-card="cpu">
     <div class="title">CPU</div>
     <div class="value" id="cpuValue">--<small>%</small></div>
     <div id="cores"></div>
     <canvas class="chart" id="cpuChart"></canvas>
   </section>
 
-  <section class="card" id="ram" data-card="ram">
+  <section class="card meter-card" id="ram" data-card="ram">
     <div class="title">Memory</div>
     <div class="value" id="ramValue">--<small>%</small></div>
     <div class="info" id="ramInfo">&nbsp;</div>
     <canvas class="chart" id="ramChart"></canvas>
   </section>
 
-  <section class="card" id="gpu" data-card="gpu">
+  <section class="card meter-card" id="gpu" data-card="gpu">
     <div class="title">GPU</div>
     <div class="value" id="gpuValue">--<small>%</small></div>
     <div class="info" id="gpuInfo">&nbsp;</div>
@@ -318,6 +486,81 @@ function updateClock() {
 updateClock();
 setInterval(updateClock, 1000);
 
+/* Theme artwork stays local. Paint once per theme or size, not once per sample. */
+let theme = 'classic', artKey = '';
+function setTheme(value) {
+  const next = ['aurora', 'orbita', 'serra', 'terminal', 'blocos'].includes(value) ? value : 'classic';
+  if (next === theme) return;
+  theme = next;
+  const root = document.documentElement;
+  if (theme === 'classic') root.removeAttribute('data-theme');
+  else root.setAttribute('data-theme', theme);
+  document.querySelector('meta[name="theme-color"]').content = cssVar('--bg');
+}
+function paintClock() {
+  if (theme !== 'aurora' && theme !== 'serra') return;
+  const c = $('art'), w = c.clientWidth, h = c.clientHeight, dpr = window.devicePixelRatio || 1;
+  const key = [theme, w, h, dpr].join();
+  if (!w || !h || key === artKey) return;
+  artKey = key;
+  c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
+  const ctx = c.getContext('2d');
+  ctx.scale(dpr, dpr);
+  if (theme === 'aurora') {
+    ctx.scale(w / 960, h / 250);
+    const ink = ctx.createLinearGradient(0, 0, 960, 0);
+    ink.addColorStop(0, 'transparent'); ink.addColorStop(.48, '#9179ff');
+    ink.addColorStop(.75, '#5986fe'); ink.addColorStop(1, '#5fffe6');
+    ctx.strokeStyle = ink;
+    for (let j = 0; j < 64; j++) {
+      const f = j / 63;
+      ctx.globalAlpha = .18 + .54 * Math.pow(Math.cos(f * 5), 6);
+      ctx.beginPath(); ctx.moveTo(0, 155 + f * 96);
+      ctx.bezierCurveTo(360, 336 - f * 388, 400, 12 + f * 120, 556, 121 + f * 54);
+      ctx.bezierCurveTo(712, 230 - f * 12, 800, -64 + f * 418, 1020, 131 - f * 126);
+      ctx.stroke();
+    }
+  } else {
+    ctx.fillStyle = '#f87a45';
+    const sunset = h < 130;
+    ctx.beginPath(); ctx.arc(w * (sunset ? .13 : .5), h * .36, Math.min(w * (sunset ? .1 : .23), h * .29), 0, 2 * Math.PI); ctx.fill();
+    ctx.scale(w / 360, h / 290);
+    ['#e3aa72', '#bb6845', '#597467', '#2e5649', '#183b34'].forEach((color, layer) => {
+      ctx.fillStyle = color;
+      ctx.beginPath(); ctx.moveTo(0, 290);
+      for (let x = 0; x <= 360; x++) {
+        const ridge = 29 * Math.sin(x * .016 + layer * 2.3 + 2) + 7 * Math.cos(x * .067 + layer);
+        const trees = layer > 2 ? 12 * Math.max(0, Math.sin(x * 2.3)) : 0;
+        ctx.lineTo(x, 124 + layer * 30 + ridge + 2 * Math.sin(x * .9) - trees);
+      }
+      ctx.lineTo(360, 290); ctx.fill();
+    });
+  }
+}
+
+function gauge(ctx, w, h, value, color) {
+  const size = Math.min(w, h);
+  ctx.translate(w / 2, h / 2);
+  const start = Math.PI * .75, sweep = Math.PI * 1.5;
+  const end = Math.min(1, Math.max(0, value / 100));
+  function arc(fraction, ink) {
+    ctx.beginPath(); ctx.strokeStyle = ink; ctx.lineWidth = size * .04;
+    ctx.arc(0, 0, size * .464, start, start + fraction * sweep);
+    ctx.stroke();
+  }
+  ctx.lineCap = 'round';
+  arc(1, '#383c40');
+  if (end > 0) arc(end, color);
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 40; i++) {
+    const angle = start + sweep * i / 40;
+    const x = size * Math.cos(angle), y = size * Math.sin(angle);
+    const inner = i % 5 ? .405 : .38;
+    ctx.strokeStyle = i / 40 <= end ? color : '#55595c';
+    ctx.beginPath(); ctx.moveTo(x * .43, y * .43); ctx.lineTo(x * inner, y * inner); ctx.stroke();
+  }
+}
+
 /* ================= Sparklines (last 60 s) ================= */
 const POINTS = 60;
 class Chart {
@@ -338,6 +581,16 @@ class Chart {
   clear() { this.data = this.series.map(() => []); }
   draw() {
     const c = this.canvas, dpr = window.devicePixelRatio || 1;
+    const card = c.parentElement;
+    const last = this.data[0][this.data[0].length - 1];
+    if (card.classList.contains('meter-card') && (theme === 'orbita' || card.classList.contains('meter'))) {
+      const diameter = Math.min(card.clientWidth, card.clientHeight);
+      const compact = diameter < 132 && card.clientWidth >= 148;
+      const meter = theme === 'orbita' && diameter >= (compact ? 76 : 108) && last != null;
+      card.classList.toggle('meter', meter);
+      card.classList.toggle('compact', meter && compact);
+      card.style.fontSize = meter && !compact ? Math.min(34, diameter / 9.6) + 'px' : '';
+    }
     const w = c.clientWidth, h = c.clientHeight;
     if (!w || !h) return;
     if (c.width !== Math.round(w * dpr) || c.height !== Math.round(h * dpr)) {
@@ -346,6 +599,17 @@ class Chart {
     const ctx = c.getContext('2d');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.clearRect(0, 0, w, h);
+    if (card.classList.contains('meter')) {
+      gauge(ctx, w, h, last, cssVar(this.series[0].color));
+      return;
+    }
+    if (theme === 'terminal') {
+      ctx.strokeStyle = '#2b4157'; ctx.lineWidth = 1;
+      ctx.beginPath();
+      for (let x = 0; x <= w; x += w / 12) { ctx.moveTo(x, 0); ctx.lineTo(x, h); }
+      for (let y = 0; y <= h; y += h / 4) { ctx.moveTo(0, y); ctx.lineTo(w, y); }
+      ctx.stroke();
+    }
     let max = this.max;
     if (!max) {   // automatic scale with some headroom
       max = 1;
@@ -354,7 +618,16 @@ class Chart {
     }
     const step = w / (POINTS - 1);
     this.data.forEach((d, i) => {
-      const color = this.series[i].color;
+      const color = cssVar(this.series[i].color);
+      if (theme === 'blocos' && (c.id === 'cpuChart' || c.id === 'ramChart')) {
+        ctx.fillStyle = color;
+        d.forEach((v, j) => {
+          if (v == null) return;
+          const height = v / max * h;
+          ctx.fillRect(w - (d.length - j) * w / POINTS, h - height, Math.max(1, w / POINTS * .72), height);
+        });
+        return;
+      }
       const startX = w - (d.length - 1) * step;
       ctx.beginPath();
       let first = true, firstX = 0, lastX = 0;
@@ -366,19 +639,36 @@ class Chart {
       });
       if (first) return;
       ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
+      if (theme === 'terminal' || theme === 'serra') return;
       // Soft fill under the line
       ctx.lineTo(lastX, h); ctx.lineTo(firstX, h); ctx.closePath();
-      ctx.globalAlpha = .15; ctx.fillStyle = color; ctx.fill(); ctx.globalAlpha = 1;
+      if (theme === 'aurora') {
+        const gradient = ctx.createLinearGradient(0, 0, 0, h);
+        gradient.addColorStop(0, color); gradient.addColorStop(1, 'transparent');
+        ctx.globalAlpha = .52; ctx.fillStyle = gradient;
+      } else {
+        ctx.globalAlpha = .15; ctx.fillStyle = color;
+      }
+      ctx.fill(); ctx.globalAlpha = 1;
     });
   }
 }
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-const cpuChart = new Chart($('cpuChart'), [{ color: cssVar('--cpu') }], 100);
-const ramChart = new Chart($('ramChart'), [{ color: cssVar('--ram') }], 100);
-const gpuChart = new Chart($('gpuChart'), [{ color: cssVar('--gpu') }], 100);
-const netChart = new Chart($('netChart'), [{ color: cssVar('--down') }, { color: cssVar('--up') }], null);
+const cpuChart = new Chart($('cpuChart'), [{ color: '--cpu' }], 100);
+const ramChart = new Chart($('ramChart'), [{ color: '--ram' }], 100);
+const gpuChart = new Chart($('gpuChart'), [{ color: '--gpu' }], 100);
+const netChart = new Chart($('netChart'), [{ color: '--down' }, { color: '--up' }], null);
 const charts = [cpuChart, ramChart, gpuChart, netChart];
-window.addEventListener('resize', () => { fitClock(); charts.forEach(c => c.draw()); });
+const combined = new Chart($('combined'), [cpuChart.series[0], ramChart.series[0], gpuChart.series[0]], 100);
+function drawCombined() {
+  if (theme !== 'terminal' || !$('combined').clientHeight) {
+    combined.clear();
+    return;
+  }
+  combined.data = [cpuChart.data[0], ramChart.data[0], gpuChart.data[0]];
+  combined.draw();
+}
+window.addEventListener('resize', () => { fitClock(); paintClock(); charts.forEach(c => c.draw()); drawCombined(); });
 
 /* ================= Cards ================= */
 // The user chooses the cards in the Pulso window. Each sample lists the cards that are off in
@@ -411,6 +701,7 @@ function layout() {
   $('top').hidden = !top;
   $('ai').hidden = !aiShown;
   $('metrics').hidden = count === 0;
+  $('metrics').classList.toggle('linked', ['cpu', 'ram', 'gpu'].every(isShown));
   // Portrait, four or five cards: Disks has its own row, and with an odd number of other cards the
   // last of them is alone in its row. Landscape, five cards: the last one is two columns wide.
   const small = metrics.filter(name => name !== 'disks');
@@ -443,15 +734,19 @@ layout();
 
 /* ================= Data update ================= */
 function render(s) {
+  setTheme(s.theme);
   setCards(s.hidden, s.processes);
   if (isShown('clock')) $('host').textContent = s.host || '';
+  // Settle the height of the AI rows before sizing the charts and gauges.
+  renderAi(isShown('ai') ? s.ai : null);
   if (isShown('cpu')) renderCpu(s.cpu);
   if (isShown('ram')) renderRam(s.ram);
   if (isShown('gpu')) renderGpu(s.gpu);
   if (isShown('net')) renderNet(s.net);
-  renderAi(isShown('ai') ? s.ai : null);
   if (isShown('processes')) renderProcesses(s.processes);
   if (isShown('disks')) renderDisks(s);
+  drawCombined();
+  paintClock();
 }
 
 function renderCpu(cpu) {
@@ -485,6 +780,8 @@ function renderGpu(gpu) {
   } else {
     $('gpuValue').innerHTML = '--';
     $('gpuInfo').textContent = 'no GPU data';
+    gpuChart.clear();
+    gpuChart.draw();
   }
 }
 

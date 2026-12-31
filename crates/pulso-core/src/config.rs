@@ -15,6 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::atomic;
 use crate::cards::Cards;
 use crate::error::CoreError;
+use crate::model::Theme;
 use crate::validate::{is_valid_package, is_valid_port, is_valid_serial, is_valid_version};
 
 /// Name of the settings file inside `AppPaths::config_dir`.
@@ -117,6 +118,9 @@ pub struct Config {
     pub ai_kiro: bool,
     /// Which cards the dashboard shows (`Cards`: all but Top processes until the user changes it).
     pub cards: Cards,
+    /// The built-in theme for the window and dashboard.
+    #[serde(skip_serializing_if = "Theme::is_classic")]
+    pub theme: Theme,
 }
 
 impl Default for Config {
@@ -137,6 +141,7 @@ impl Default for Config {
             ai_codex_sessions: false,
             ai_kiro: false,
             cards: Cards::default(),
+            theme: Theme::Classic,
         }
     }
 }
@@ -272,6 +277,7 @@ mod tests {
             ai_codex_sessions: true,
             ai_kiro: true,
             cards: Cards::without(&[Card::Clock, Card::Gpu]),
+            theme: Theme::Serra,
         };
         let text = config.to_json().unwrap();
         assert!(text.contains("\"port\": 9090"));
@@ -282,6 +288,8 @@ mod tests {
 
     #[test]
     fn missing_keys_take_their_defaults() {
+        assert_eq!(Config::from_json("{}").unwrap().theme, Theme::Classic);
+        assert!(Config::from_json(r#"{"theme":"custom.css"}"#).is_err());
         let config = Config::from_json("{\"keep_phone\": true}").unwrap();
         assert!(config.keep_phone);
         assert_eq!(config.port, PortSetting::Auto);

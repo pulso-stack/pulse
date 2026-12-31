@@ -126,6 +126,7 @@ impl AppCore {
         };
         let ai = AiPanel::new(&file_config);
         let cards = CardSwitches::new(&file_config.cards);
+        cards.set_theme(file_config.theme);
         Self {
             paths,
             start,

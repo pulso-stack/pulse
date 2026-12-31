@@ -8,12 +8,12 @@
 //! data of a hidden card is never sent. The page (`index.html`) reads `hidden` and lays out
 //! the cards that are left.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Card, Net, Ram, Stats};
+use crate::model::{Card, Net, Ram, Stats, Theme};
 use crate::sampler::Sampler;
 
 /// The `cards` object of the settings file: one key per card, true while the card is shown.
@@ -100,6 +100,7 @@ impl Cards {
 #[derive(Debug)]
 pub struct CardSwitches {
     hidden: AtomicU8,
+    theme: Mutex<Theme>,
 }
 
 // One bit for each card.
@@ -118,7 +119,13 @@ impl CardSwitches {
             .fold(0, |bits, card| bits | bit(*card));
         Arc::new(Self {
             hidden: AtomicU8::new(hidden),
+            theme: Mutex::default(),
         })
+    }
+
+    /// Update the appearance without restarting the collector.
+    pub fn set_theme(&self, theme: Theme) {
+        *self.theme.lock().unwrap_or_else(|e| e.into_inner()) = theme;
     }
 
     /// Shows or hides `card` from the next sample on.
@@ -179,6 +186,11 @@ impl Sampler for WithCards {
     fn sample(&mut self, tick: u64) -> Stats {
         let mut stats = self.inner.sample(tick);
         hide(&mut stats, &self.switches.hidden());
+        stats.theme = *self
+            .switches
+            .theme
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         stats
     }
 }
@@ -241,6 +253,7 @@ mod tests {
                 ram: 9,
             }]),
             hidden: Vec::new(),
+            theme: Default::default(),
         }
     }
 
@@ -374,6 +387,31 @@ mod tests {
         assert_eq!(hidden.hidden, [Card::Ai]);
         switches.set(Card::Ai, true);
         assert_eq!(sampler.sample(2), full());
+    }
+
+    #[test]
+    fn theme_follows_the_next_sample_and_resets_without_a_key() {
+        let switches = CardSwitches::new(&Cards::default());
+        let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
+        for theme in [
+            Theme::Aurora,
+            Theme::Orbita,
+            Theme::Serra,
+            Theme::Terminal,
+            Theme::Blocos,
+            Theme::Classic,
+        ] {
+            switches.set_theme(theme);
+            let stats = sampler.sample(1);
+            assert_eq!(stats.theme, theme);
+            assert_eq!(stats.hidden, [Card::Processes]);
+            let json = serde_json::to_string(&stats).unwrap();
+            assert_eq!(json.contains("\"theme\""), !theme.is_classic());
+            assert_eq!(serde_json::from_str::<Stats>(&json).unwrap(), stats);
+            for level in [Level::V0Compat, Level::Strict] {
+                assert!(check_document(&json, level).is_empty());
+            }
+        }
     }
 
     #[test]
