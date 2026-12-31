@@ -67,7 +67,7 @@ tauri-plugin-dialog = { version = "2.9.0" }
 # Metrics.
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 libc = { version = "0.2.191" }
-windows = { version = "0.101.0", features = [
+windows = { version = "0.62.2", features = [
     # Shared.
     "Win32_Foundation",
     "Win32_Security",
