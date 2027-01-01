@@ -221,6 +221,17 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "Release: signed tags only, and nothing permanent before the approval"
+
+# Every job that can write something outside its own run waits for the owner.
+release_text="$(tr -d '\r' < "$release_wf")"
+for job in sign-windows attest publish; do
+  block="$(sed -n "/^  $job:$/,/^  [a-z]/p" <<< "$release_text")"
+  grep -qxF '    environment: release' <<< "$block" || fail "$release_wf" 1 "$job must run in the environment release"
+done
+bash tests/ci/release-check-test.sh || fail tests/ci/release-check.sh 1 "tests/ci/release-check-test.sh failed"
+
+# ---------------------------------------------------------------------------
 section "App: every phase of tests/ui-windows.ps1 runs in exactly one part, and every part runs"
 
 # The parts are named in three places that must agree: the values of -Part, the phase table of

@@ -18,8 +18,12 @@
 # Pipeline security:
 #   - no permissions by default; each job asks for the minimum it needs; only `attest`
 #     (id-token, attestations) and `publish` (contents: write) can write anything;
-#   - the SignPath token and the publish step live in the environment `release`, which the
-#     owner limits to tags v* with a required reviewer (GitHub settings);
+#   - a release starts only from a tag signed by a key of .github/allowed_signers on main;
+#   - the SignPath token, the attestations and the publish step live in the environment `release`,
+#     which the owner limits to tags v* with a required reviewer (GitHub settings). Attestations
+#     are permanent, so they wait for the approval too: a build that is refused leaves none. The
+#     owner approves twice, first `attest` (after looking at the tested build) and then `publish`
+#     (after checking the final files);
 #   - actions pinned by commit SHA; checkout never persists credentials;
 #   - NO cache of any kind in this workflow (jdx/mise-action with `cache: false`, no
 #     Swatinem/rust-cache): a release must not read state written by other runs;
@@ -76,7 +80,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0   # "the tagged commit is on main" needs origin/main
-      - name: Tag format, workspace version, commit on main
+      - name: Tag format, workspace version, commit on main, signature of the tag
         id: check
         env:
           EVENT: ${{ github.event_name }}
@@ -306,6 +310,7 @@ jobs:
           || (needs.check.outputs.sign != 'true' && needs.sign-windows.result == 'skipped')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    environment: release
     permissions:
       contents: read
       id-token: write       # Sigstore signing certificate for the attestations

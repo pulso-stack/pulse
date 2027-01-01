@@ -2,8 +2,9 @@
 # release-rust.yml, job `check` (plan 6.4): decides what this run is and may do.
 #
 #   push of a tag   the tag is vX.Y.Z (release), vX.Y.Z-beta.N or vX.Y.Z-rc.N (pre-release),
-#                   it equals the workspace version of Cargo.toml, and the tagged commit is
-#                   on main (needs a checkout with fetch-depth: 0)
+#                   it equals the workspace version of Cargo.toml, the tagged commit is on main
+#                   (needs a checkout with fetch-depth: 0), and the tag is signed by a key of
+#                   .github/allowed_signers on main
 #   workflow_dispatch  read-only dry run of the workspace version: nothing is attested,
 #                   signed or published
 #
@@ -64,6 +65,28 @@ case "$event" in
       || fail "origin/main is not in the checkout (fetch-depth: 0 is required)."
     git merge-base --is-ancestor "$sha" refs/remotes/origin/main \
       || fail "The tagged commit $sha is not on main."
+
+    # The signature. Without it, a stolen token that can write could start a release from any
+    # commit of main. The tag is fetched again, because actions/checkout stores the commit in
+    # its place. The keys come from main, so a key that was removed no longer counts.
+    git fetch --quiet --force --no-tags origin "refs/tags/$tag:refs/tags/$tag" \
+      || fail "The tag '$tag' could not be fetched."
+    [ "$(git cat-file -t "refs/tags/$tag")" = tag ] \
+      || fail "The tag '$tag' is not an annotated tag, so it has no signature (git tag -s)."
+    # A signature also covers the name and the commit in the tag: a signed tag of an older
+    # release must not pass under a new name.
+    [ "$(git cat-file tag "refs/tags/$tag" | sed -n '1,/^$/s/^tag //p')" = "$tag" ] \
+      || fail "The tag '$tag' was signed under another name."
+    [ "$(git rev-parse "refs/tags/$tag^{commit}")" = "$sha" ] \
+      || fail "The tag '$tag' does not point to the commit of this run, $sha."
+    signers="$(mktemp)"
+    # Not `git show main:path`: Git Bash on Windows takes that for a list of paths.
+    keys="$(git ls-tree refs/remotes/origin/main .github/allowed_signers | cut -f1 | cut -d" " -f3)"
+    [ -n "$keys" ] || fail "There is no .github/allowed_signers on main."
+    git cat-file blob "$keys" > "$signers"
+    git -c gpg.ssh.allowedSignersFile="$signers" verify-tag "refs/tags/$tag" \
+      || fail "The tag '$tag' is not signed by a key of .github/allowed_signers."
+    rm -f "$signers"
     release=true
     if [ "$prerelease" = true ]; then
       macos_optional=true
