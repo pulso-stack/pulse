@@ -72,6 +72,18 @@ pub fn perform(app: &AppHandle, core: &Arc<AppCore>, action: Action) -> Option<S
                 core.cards.set_order(order);
             });
         }
+        Action::ClockShape(shape) => {
+            core.update_config(|config| {
+                config.clock_shape = shape;
+                core.cards.set_clock_shape(shape);
+            });
+        }
+        Action::AiShape(shape) => {
+            core.update_config(|config| {
+                config.ai_shape = shape;
+                core.cards.set_ai_shape(shape);
+            });
+        }
         Action::ChoosePhone(serial) => {
             core.update_config(|config| config.serial = Some(serial.clone()));
             core.phone(PhoneCommand::Choose(Some(serial)));
@@ -182,6 +194,8 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
         // These arrive as validated actions with values.
         ActionId::SetTheme
         | ActionId::SetCardOrder
+        | ActionId::SetClockShape
+        | ActionId::SetAiShape
         | ActionId::ChoosePhone
         | ActionId::SetKeepAwake
         | ActionId::SetKeepLandscape

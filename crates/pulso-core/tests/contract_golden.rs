@@ -66,6 +66,8 @@ fn sample() -> Stats {
         hidden: Vec::new(),
         theme: Default::default(),
         order: Default::default(),
+        clock_shape: Default::default(),
+        ai_shape: pulso_core::model::Shape::Wide,
     }
 }
 

@@ -36,6 +36,43 @@ impl Theme {
     }
 }
 
+/// The shape of the clock or of the AI card with the phone on its side.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shape {
+    /// A column at the left or right edge, whichever is nearer to its place in the order. The clock
+    /// starts with it.
+    #[default]
+    Tall,
+    /// A row across the screen, in its place. The AI card starts with it.
+    Wide,
+}
+
+impl Shape {
+    /// True for the column.
+    pub fn is_tall(&self) -> bool {
+        *self == Self::Tall
+    }
+
+    /// True for the row.
+    pub fn is_wide(&self) -> bool {
+        *self == Self::Wide
+    }
+
+    /// Reads `tall` or `wide`.
+    pub fn from_name(text: &str) -> Option<Self> {
+        match text {
+            "tall" => Some(Self::Tall),
+            "wide" => Some(Self::Wide),
+            _ => None,
+        }
+    }
+
+    fn wide() -> Self {
+        Self::Wide
+    }
+}
+
 /// One complete sample, serialized as the `/api/stats` response body.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +117,16 @@ pub struct Stats {
     /// user keeps the original order.
     #[serde(default, skip_serializing_if = "CardOrder::is_original")]
     pub order: CardOrder,
+    /// The shape of the clock in landscape. Optional and added after v0: absent while it is tall.
+    #[serde(default, rename = "clockShape", skip_serializing_if = "Shape::is_tall")]
+    pub clock_shape: Shape,
+    /// The shape of the AI card in landscape. Optional and added after v0: absent while it is wide.
+    #[serde(
+        default = "Shape::wide",
+        rename = "aiShape",
+        skip_serializing_if = "Shape::is_wide"
+    )]
+    pub ai_shape: Shape,
 }
 
 /// Processor usage in percent.
@@ -425,6 +472,8 @@ mod tests {
             hidden: Vec::new(),
             theme: Default::default(),
             order: Default::default(),
+            clock_shape: Default::default(),
+            ai_shape: crate::model::Shape::Wide,
         }
     }
 

@@ -40,8 +40,10 @@
      (how many of CPU, Memory, GPU, Network, Top processes and Disks are shown). The user chooses
      the order too: --place is the place of a card in it. Two cards are not like the others: the
      clock and the AI card. In portrait each of them is a row of its own, in its place (.mixed when
-     that is not "clock, AI card, the others"). In landscape the clock is on the left or on the
-     right (.clock-right) and the AI card below or above (.ai-first). */
+     that is not "clock, AI card, the others"). In landscape the user chooses the shape of
+     these two: tall, a column on the side it is nearer to, or wide, a row in its place. The usual
+     case is a tall clock (.clock-right) with a wide AI card below or above (.ai-first); the styles
+     for all the others (.flow) are at the end. */
   #app {
     height: 100%;
     display: grid;
@@ -280,18 +282,18 @@
     [data-theme="aurora"] #app.has-top.has-ai.clock-right:not(.m0) { grid-template-rows: 1fr 18% fit-content(46%); }
     [data-theme="aurora"] #app.has-top.has-ai.ai-first:not(.m0) { grid-template-rows: fit-content(46%) 18% 1fr; }
     [data-theme="aurora"] #app.has-top.has-ai.ai-first.clock-right:not(.m0) { grid-template-rows: fit-content(46%) 1fr 18%; }
-    [data-theme="aurora"] #app:not(.m0) #top {
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #top {
       display: grid; grid-template-columns: max-content 1fr auto; grid-template-rows: 1fr 1fr;
       column-gap: 18px; text-align: left; padding: 0 10px;
     }
-    [data-theme="aurora"] #app:not(.m0) #top::before,
-    [data-theme="aurora"] #app:not(.m0) #top::after { display: none; }
-    [data-theme="aurora"] #app:not(.m0) #art { opacity: .95; }
-    [data-theme="aurora"] #app:not(.m0) #clock { grid-row: 1/3; font-size: min(8vw, 13vh); }
-    [data-theme="aurora"] #app:not(.m0) #date { align-self: end; margin: 0; font-size: clamp(14px, 2vw, 24px); color: var(--text); }
-    [data-theme="aurora"] #app:not(.m0) #host { grid-area: 2 / 2; align-self: start; margin-top: 2px; }
-    [data-theme="aurora"] #app:not(.m0) #top > div:nth-last-child(2) { text-align: right; }
-    [data-theme="aurora"] #app:not(.m0) #hint { margin: 0; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #top::before,
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #top::after { display: none; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #art { opacity: .95; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #clock { grid-row: 1/3; font-size: min(8vw, 13vh); }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #date { align-self: end; margin: 0; font-size: clamp(14px, 2vw, 24px); color: var(--text); }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #host { grid-area: 2 / 2; align-self: start; margin-top: 2px; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #top > div:nth-last-child(2) { text-align: right; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #hint { margin: 0; }
   }
   [data-theme="orbita"] {
     --bg: #101214; --card: #1b1e20; --border: #34393c; --text: #fafafa; --muted: #b6bcc1;
@@ -404,6 +406,75 @@
     [data-theme="terminal"] .linked #combined { height: calc(100% - 66px); }
     [data-theme="terminal"] #metrics.linked .value { font-size: 22px; }
     [data-theme="terminal"] #metrics.linked .net-row .value { font-size: 17px; }
+  }
+  /* Landscape, any other arrangement than "tall clock beside the cards, wide AI card above or below":
+     the script writes the rows, the columns and the area of every card. Last, to win over the
+     themes. */
+  @media (orientation: landscape) {
+    #app.flow { --strip: auto; grid-template-columns: var(--columns) !important; grid-template-rows: var(--bands) !important; }
+    #app.flow.flow > section, #app.flow #metrics, #app.split #metrics .card { grid-area: var(--area); }
+    #app.split #metrics { display: contents; }
+    /* The wide clock: a strip, its texts on one line. */
+    #app.strip.has-top #top {
+      display: grid; grid-template-columns: max-content minmax(0, 1fr) auto auto; grid-template-rows: 1fr 1fr;
+      gap: 0 16px; align-items: center; text-align: left; padding: 2px 14px;
+    }
+    #app.strip.has-top #top::before, #app.strip.has-top #top::after { display: none; }
+    #app.strip.has-top #clock { grid-area: 1 / 1 / 3; font-size: clamp(40px, 11vh, 110px); }
+    #app.strip.has-top #date, #app.strip.has-top #host {
+      display: block; justify-self: start; max-width: 100%; margin: 0; line-height: 1.25;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #app.strip.has-top #date { grid-area: 1 / 2; align-self: end; font-size: clamp(14px, 3vh, 24px); color: inherit; }
+    #app.strip.has-top #host { grid-area: 2 / 2; align-self: start; font-size: clamp(13px, 2.4vh, 18px); }
+    #app.strip.has-top #hint { grid-area: 1 / 3 / 3; margin: 0; }
+    #app.strip.has-top #top > div:nth-last-child(2) { grid-area: 1 / 4 / 3; }
+    #app.strip.has-top #status { margin: 0; }
+    /* The hills are beside the clock, not behind its digits. */
+    [data-theme="serra"] #app.strip #art {
+      left: auto; right: 0; width: 42%; height: 100%;
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%); mask-image: linear-gradient(90deg, transparent, #000 40%);
+    }
+    /* The tall AI card: one narrow column, the limits below the sessions. */
+    #app.ai-tall #aiList { display: block; column-count: 1; }
+    #app.ai-tall #aiList .ai-limits { margin-top: 8px; }
+    .ai-tall .ai-row { gap: 6px; }
+    .ai-tall .ai-row .tag { display: none; }
+    /* The wide AI card between the others, beside a tall clock, has less width. */
+    .beside .ai-row .tag, .beside .pace .more { display: none; }
+    .ai-tall .pill { padding: 0 7px; font-size: 12px; }
+    .ai-tall .ai-windows { grid-auto-flow: row; gap: 4px; }
+  }
+  @media (orientation: landscape) and (max-width: 1000px) { #app.strip.ai-tall #hint { display: none; } }
+  @media (orientation: landscape) and (max-width: 700px) { #app.strip.has-top #hint { display: none; } }
+  /* A phone: the cards are low, and up to five are beside each other. */
+  @media (orientation: landscape) and (max-height: 540px) {
+    #app.flow .card:not(.meter) { padding: 6px 9px; }
+    #app.flow #metrics .card:not(.meter) .title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+    #app.flow #metrics .card:not(.meter) .value { font-size: clamp(20px, 6vmin, 33px); white-space: nowrap; }
+    #app.flow #metrics .net-row { gap: 0 10px; }
+    #app.flow #metrics .card:not(.meter) .net-row .value { font-size: 18px; }
+    [data-theme="terminal"] #app.flow #metrics .card:not(.meter) .net-row .value { font-size: 16px; }
+    #app.flow #metrics .card:not(.meter) .info { font-size: 13px; }
+    #app.flow #cores { height: 12px; }
+    /* The limits of two tools: the two bars of a tool beside each other, without the words. */
+    .ai-tall .two .ai-windows { grid-auto-flow: column; gap: 10px; }
+    .ai-tall .two .pace { display: none; }
+    .ai-tall .two .used { margin-left: auto; }
+    /* Three rows of cards and a wide AI card: title, value and chart beside each other. */
+    #app.low #metrics .card:not(.meter) { flex-direction: row; align-items: center; gap: 10px; padding: 3px 9px; }
+    #app.low #metrics .card:not(.meter) .title { flex: none; }
+    #app.low #metrics .card:not(.meter) .value { flex: none; font-size: 20px; }
+    #app.flow.low #metrics .card:not(.meter) .net-row .value { font-size: 15px; }
+    #app.low #metrics .card:not(.meter) .chart { align-self: stretch; flex: 1 1 0; width: 0; min-width: 0; min-height: 0; margin: 0; }
+    #app.low #net .title, #app.low:not(.strip) #processes .title, #app.low #uptime, #app.low #cores, #app.low #metrics .card:not(.meter) .info { display: none; }
+    #app.low #processList, #app.low #diskList { align-self: stretch; margin: 0; overflow: hidden; }
+    #app.low #processList { justify-content: center; }
+    #app.low #diskList { justify-content: flex-start; }
+  }
+  @media (orientation: landscape) and (min-height: 550px) and (min-width: 700px) {
+    [data-theme="aurora"] #app.flow { --strip: 18%; }
+    [data-theme="aurora"] #app.strip #art { opacity: .95; }
   }
 </style>
 </head>
@@ -691,7 +762,7 @@ function drawCombined() {
   combined.data = [cpuChart.data[0], ramChart.data[0], gpuChart.data[0]];
   combined.draw();
 }
-window.addEventListener('resize', () => { fitClock(); paintClock(); charts.forEach(c => c.draw()); drawCombined(); });
+window.addEventListener('resize', () => { fitClock(); paintClock(); charts.forEach(c => c.draw()); drawCombined(); fitInfo(); });
 
 /* ================= Cards ================= */
 // The user chooses the cards in the Pulso window. Each sample lists the cards that are off in
@@ -704,6 +775,10 @@ let aiShown = false;   // the AI card is on and has something to show
 // The order of the cards: s.order, absent while it is the original one (and on older servers).
 const CARDS = ['clock', 'ai'].concat(METRICS);
 let cardOrder = CARDS;
+// The shape of two cards in landscape, 'tall' or 'wide': s.clockShape and s.aiShape, each absent while
+// it is the original one (and on older servers).
+const SHAPES = { clock: 'tall', ai: 'wide' };
+let shapes = SHAPES;
 const isShown = (name) => hiddenCards.indexOf(name) < 0;
 // Keeps the clock on one line and inside its card, whatever the screen, the font and the 12-hour or
 // 24-hour format: starts from the size in the style sheet and takes off what does not fit.
@@ -717,6 +792,15 @@ function fitClock() {
   const tooTall = card.scrollHeight - card.clientHeight;   // the clock is one line as high as its font
   const fit = Math.min(size * room / clock.offsetWidth, size - tooTall);
   if (fit < size) clock.style.fontSize = Math.max(28, Math.floor(fit)) + 'px';
+}
+// A card can be too low for the small line below its value: then the line is not shown, rather than
+// cut in half. It keeps its place, so nothing else moves.
+function fitInfo() {
+  ['ramInfo', 'gpuInfo'].forEach(id => {
+    const line = $(id), card = line.parentElement;
+    const cut = line.scrollHeight > line.clientHeight + 2 || line.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom;
+    line.style.visibility = cut ? 'hidden' : '';
+  });
 }
 // Portrait, two columns: which cards take the full width. A card that is alone in its row does, and
 // so does Disks with four or five cards, where its place leaves no gap. Returns the rows too.
@@ -743,6 +827,67 @@ function portraitRows(order, count) {
   close();
   return { wide, rows };
 }
+// Landscape: the place of every card. The cards are bands from top to bottom: a wide clock or AI card,
+// or a group of the others between them. A tall one is a column beside the bands; a wide one at the top
+// or at the bottom goes from edge to edge, so the column ends there.
+function landscape(order, metrics) {
+  const count = metrics.length;
+  const tall = count ? order.filter(name => shapes[name] === 'tall') : [];
+  // In the order Pulso starts with, the AI card is below the others in landscape.
+  const list = cardOrder.join() === CARDS.join() && aiShown ? order.filter(name => name !== 'ai').concat('ai') : order;
+  const bands = [];
+  list.filter(name => !tall.includes(name)).forEach(name => {
+    const open = bands[bands.length - 1];
+    if (!METRICS.includes(name)) bands.push(name);
+    else if (Array.isArray(open)) open.push(name);
+    else bands.push([name]);
+  });
+  const isRight = name => metrics.filter(other => cardOrder.indexOf(other) < cardOrder.indexOf(name)).length * 2 > count;
+  const aiAtEdge = !aiShown || bands[0] === 'ai' || bands[bands.length - 1] === 'ai';
+  const flow = count > 0 && (order.includes('clock') && shapes.clock === 'wide' || tall.includes('ai') || !aiAtEdge);
+  const result = { flow, tall, areas: {}, clockRight: tall.includes('clock') && isRight('clock'), aiFirst: bands.length > 1 && bands[0] === 'ai' };
+  if (!flow) return result;
+  const groups = bands.filter(Array.isArray);
+  // One group with at most one column beside it keeps its own grid (#metrics).
+  result.split = groups.length > 1 || tall.length > 1;
+  const room = tall.length ? 3 : 5;
+  const perRow = size => groups.length > 1 ? (size <= room ? size : size === 4 ? 2 : 3)
+    : tall.length > 1 ? Math.min(size, 2) : [0, 1, 2, 3, 2, 3, 3][size];
+  const sizes = groups.map(group => perRow(group.length));
+  let columns = 1;
+  while (sizes.some(size => columns % size)) columns++;
+  const left = tall.filter(name => !isRight(name)), right = tall.filter(isRight);
+  const rows = [];
+  let cardRows = 0;
+  const area = (row, column, rowEnd, columnEnd) => [row, column, rowEnd, columnEnd].join(' / ');
+  const start = left.length + 1, end = start + columns, edge = end + right.length;
+  bands.forEach((band, index) => {
+    const row = rows.length + 1;
+    if (!Array.isArray(band)) {
+      rows.push(band === 'ai' ? 'fit-content(50%)' : 'var(--strip)');
+      const between = index > 0 && index < bands.length - 1;
+      result.areas[band] = between ? area(row, start, row + 1, end) : area(row, 1, row + 1, edge);
+      return;
+    }
+    if (!result.split) { rows.push('minmax(0, 1fr)'); result.areas.metrics = area(row, start, row + 1, end); return; }
+    const size = perRow(band.length), span = columns / size;
+    band.forEach((name, i) => {
+      if (i % size === 0) { rows.push('minmax(0, 1fr)'); cardRows++; }
+      const column = start + i % size * span;
+      // The last card takes the rest of its row.
+      result.areas[name] = area(rows.length, column, rows.length + 1, i === band.length - 1 ? end : column + span);
+    });
+  });
+  const column = name => name === 'ai' ? 'clamp(200px, 29%, 340px)' : 'minmax(0, 1.2fr)';
+  const share = Math.min(3, Math.max(...sizes)) / columns;
+  result.columns = [...left.map(column), 'repeat(' + columns + ', minmax(0, ' + share + 'fr))', ...right.map(column)].join(' ');
+  const top = Array.isArray(bands[0]) ? 1 : 2, bottom = rows.length + (Array.isArray(bands[bands.length - 1]) ? 1 : 0);
+  left.forEach((name, i) => { result.areas[name] = area(top, i + 1, bottom, i + 2); });
+  right.forEach((name, i) => { result.areas[name] = area(top, end + i, bottom, end + i + 1); });
+  result.rows = rows.join(' ');
+  result.low = cardRows > 2 && bands.includes('ai');
+  return result;
+}
 // Shows and hides the cards, puts them in order and tells the style sheet what is left (see "Layout" there).
 function layout() {
   const app = $('app');
@@ -753,7 +898,17 @@ function layout() {
   $('top').hidden = !top;
   $('ai').hidden = !aiShown;
   $('metrics').hidden = count === 0;
-  $('metrics').classList.toggle('linked', ['cpu', 'ram', 'gpu'].every(name => metrics.indexOf(name) >= 0 && metrics.indexOf(name) < 3));
+  const wide = landscape(order, metrics);
+  app.classList.toggle('flow', wide.flow);
+  app.classList.toggle('split', !!wide.split);
+  app.classList.toggle('low', !!wide.low);
+  app.classList.toggle('strip', wide.flow && top && shapes.clock === 'wide');
+  app.classList.toggle('ai-tall', wide.tall.includes('ai'));
+  app.classList.toggle('beside', wide.flow && aiShown && wide.tall.join() === 'clock');
+  app.style.setProperty('--columns', wide.columns || '');
+  app.style.setProperty('--bands', wide.rows || '');
+  CARDS.concat('metrics').forEach(name => $(name === 'clock' ? 'top' : name).style.setProperty('--area', wide.areas[name] || ''));
+  $('metrics').classList.toggle('linked', !wide.split && ['cpu', 'ram', 'gpu'].every(name => metrics.indexOf(name) >= 0 && metrics.indexOf(name) < 3));
   // Landscape, five cards: the last one is two columns wide.
   const portrait = portraitRows(order, count);
   METRICS.forEach(name => {
@@ -765,10 +920,8 @@ function layout() {
   app.style.setProperty('--rows', portrait.rows.join(' '));
   const usual = order.filter(name => !METRICS.includes(name)).sort((a, b) => CARDS.indexOf(a) - CARDS.indexOf(b)).concat(metrics);
   app.classList.toggle('mixed', order.join() !== usual.join());
-  // Landscape: the clock goes to the side it is nearer to in the order.
-  const before = metrics.filter(name => cardOrder.indexOf(name) < cardOrder.indexOf('clock')).length;
-  app.classList.toggle('clock-right', top && before * 2 > count);
-  app.classList.toggle('ai-first', order.length > 1 && order[0] === 'ai');
+  app.classList.toggle('clock-right', wide.clockRight);
+  app.classList.toggle('ai-first', wide.aiFirst);
   app.classList.toggle('has-top', top);
   app.classList.toggle('has-ai', aiShown);
   for (let n = 0; n <= METRICS.length; n++) app.classList.toggle('m' + n, n === count);
@@ -787,6 +940,12 @@ function setOrder(order) {
   cardOrder = next;
   layout();
 }
+function setShapes(clock, ai) {
+  const next = { clock: clock === 'wide' ? 'wide' : SHAPES.clock, ai: ai === 'tall' ? 'tall' : SHAPES.ai };
+  if (next.clock === shapes.clock && next.ai === shapes.ai) return;
+  shapes = next;
+  layout();
+}
 function setCards(hidden, programs) {
   const next = Array.isArray(hidden) ? hidden.map(String) : [];
   // No list of programs, no card: older servers never send one, and the first one takes seconds.
@@ -802,6 +961,7 @@ layout();
 function render(s) {
   setTheme(s.theme);
   setOrder(s.order);
+  setShapes(s.clockShape, s.aiShape);
   setCards(s.hidden, s.processes);
   if (isShown('clock')) $('host').textContent = s.host || '';
   // Settle the height of the AI rows before sizing the charts and gauges.
@@ -814,6 +974,7 @@ function render(s) {
   if (isShown('disks')) renderDisks(s);
   drawCombined();
   paintClock();
+  fitInfo();
 }
 
 function renderCpu(cpu) {
@@ -980,6 +1141,7 @@ function renderAi(ai) {
   list.append(left, right);
   list.classList.toggle('split', sessions.length > 0 && (usage.length > 0 || noClaudeUsage));
   list.classList.toggle('many', sessions.length > 4);
+  list.classList.toggle('two', usage.length > 1);
   sessions.forEach(x => {
     const row = el('div', 'ai-row ' + (own(AI_STATES, x.state) ? x.state : ''));
     const name = el('span', 'name', own(AI_TOOLS, x.tool) || String(x.tool));

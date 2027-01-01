@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Card, CardOrder, Net, Ram, Stats, Theme};
+use crate::model::{Card, CardOrder, Net, Ram, Shape, Stats, Theme};
 use crate::sampler::Sampler;
 
 /// The `cards` object of the settings file: one key per card, true while the card is shown.
@@ -96,13 +96,15 @@ impl Cards {
     }
 }
 
-/// What the window and the collector share: the hidden cards (one bit per card), their order and
-/// the theme.
+/// What the window and the collector share: the hidden cards (one bit per card), their order,
+/// the shapes of the clock and the AI card, and the theme.
 #[derive(Debug)]
 pub struct CardSwitches {
     hidden: AtomicU8,
     theme: Mutex<Theme>,
     order: Mutex<CardOrder>,
+    clock_shape: Mutex<Shape>,
+    ai_shape: Mutex<Shape>,
 }
 
 // One bit for each card.
@@ -123,6 +125,8 @@ impl CardSwitches {
             hidden: AtomicU8::new(hidden),
             theme: Mutex::default(),
             order: Mutex::default(),
+            clock_shape: Mutex::new(Shape::Tall),
+            ai_shape: Mutex::new(Shape::Wide),
         })
     }
 
@@ -134,6 +138,16 @@ impl CardSwitches {
     /// Puts the cards in this order from the next sample on.
     pub fn set_order(&self, order: CardOrder) {
         *self.order.lock().unwrap_or_else(|e| e.into_inner()) = order;
+    }
+
+    /// Gives the clock this shape from the next sample on.
+    pub fn set_clock_shape(&self, shape: Shape) {
+        *self.clock_shape.lock().unwrap_or_else(|e| e.into_inner()) = shape;
+    }
+
+    /// Gives the AI card this shape from the next sample on.
+    pub fn set_ai_shape(&self, shape: Shape) {
+        *self.ai_shape.lock().unwrap_or_else(|e| e.into_inner()) = shape;
     }
 
     /// Shows or hides `card` from the next sample on.
@@ -204,6 +218,16 @@ impl Sampler for WithCards {
             .order
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        stats.clock_shape = *self
+            .switches
+            .clock_shape
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        stats.ai_shape = *self
+            .switches
+            .ai_shape
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         stats
     }
 }
@@ -268,6 +292,8 @@ mod tests {
             hidden: Vec::new(),
             theme: Default::default(),
             order: Default::default(),
+            clock_shape: Default::default(),
+            ai_shape: crate::model::Shape::Wide,
         }
     }
 
@@ -452,6 +478,34 @@ mod tests {
         assert!(!check_document(&twice, Level::Strict).is_empty());
         switches.set_order(CardOrder::default());
         assert!(sampler.sample(2).order.is_original());
+    }
+
+    #[test]
+    fn the_shapes_follow_the_next_sample_and_have_no_key_while_they_are_the_original() {
+        let switches = CardSwitches::new(&Cards::default());
+        let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
+        let first = sampler.sample(0);
+        assert_eq!(
+            (first.clock_shape, first.ai_shape),
+            (Shape::Tall, Shape::Wide)
+        );
+        for clock in [Shape::Tall, Shape::Wide] {
+            for ai in [Shape::Tall, Shape::Wide] {
+                switches.set_clock_shape(clock);
+                switches.set_ai_shape(ai);
+                let stats = sampler.sample(1);
+                assert_eq!((stats.clock_shape, stats.ai_shape), (clock, ai));
+                let json = serde_json::to_string(&stats).unwrap();
+                assert_eq!(json.contains(r#""clockShape":"wide""#), clock.is_wide());
+                assert_eq!(json.contains("clockShape"), clock.is_wide());
+                assert_eq!(json.contains(r#""aiShape":"tall""#), ai.is_tall());
+                assert_eq!(json.contains("aiShape"), ai.is_tall());
+                assert_eq!(serde_json::from_str::<Stats>(&json).unwrap(), stats);
+                for level in [Level::V0Compat, Level::Strict] {
+                    assert!(check_document(&json, level).is_empty());
+                }
+            }
+        }
     }
 
     #[test]

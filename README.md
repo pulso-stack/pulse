@@ -194,9 +194,12 @@ Pulso does not send its data to the page (for the clock card, that is the comput
 **You choose their order too.** In the same list, hold a card and drag it up or down. With the
 keyboard, go to the handle on its right and press the up or down arrow. The phone follows within two
 seconds, Pulso remembers the order, and **Original order** puts it back. With the phone upright the
-cards follow the list from top to bottom. On its side there is less height: the clock stays at the
-left or right edge, whichever is nearer to its place in the list, and the AI agents card stays below
-the others, or above them when it is the first in the list.
+cards follow the list from top to bottom. On its side there is less height, and you choose the
+shape of the clock and of the AI agents card with the two buttons beside each. **Tall** is a column at
+the left or right edge, whichever is nearer to its place in the list. **Wide** goes across the screen,
+in its place: from edge to edge at the top as the first of the list and at the bottom as the last, or
+between the cards, where a tall card stays beside it.
+Only in the original order is the wide AI agents card below the others.
 
 **Top processes** lists up to five programs that use the most processor time and memory, with all
 processes of a program added up. It is off at first, because the names of your programs can then be
@@ -429,7 +432,8 @@ without the clock, no GPU, and no disks and no `uptime` without the Disks card. 
 `processes`, is there only while the Top processes card is on. The optional `theme` key is
 one of `aurora`, `orbita`, `serra`, `terminal` or `blocos`. Its absence selects Classic.
 The optional `order` key lists every card in the order the user chose; it is absent for the original
-order.
+order. The optional `clockShape` key is `wide` when the user chose the wide clock, and
+`aiShape` is `tall` when the user chose the tall AI agents card.
 
 ### The older PowerShell / Perl version
 

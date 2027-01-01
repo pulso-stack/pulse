@@ -5,9 +5,13 @@
 #
 # 1. The window (crates/pulso-app/ui): a card is dragged by its handle and by its text, a drag is
 #    cancelled, a card is moved with the keyboard, a refused order is put back, and "Original order"
-#    works. A drag must not turn a card on or off.
+#    works. A drag must not turn a card on or off. The buttons for the shape of the clock and of the AI
+#    card work and do not move or switch the row.
 # 2. The dashboard page (index.html), on a phone in portrait and in landscape, with every theme and
 #    several orders: the cards are where the order says, inside the screen and not over each other.
+#    In landscape the clock and the AI card, each tall or wide, are where their shape says: a tall
+#    one at the left or right, a wide one across the screen in its place, also as the first or last
+#    card. The texts of the clock and the values of the cards are not cut off.
 #    A control first: the page without the rule that places the cards must be reported.
 #
 # Both run from a copy (a `file:` page) with two scripts added, one that answers the page's requests
@@ -30,7 +34,7 @@ echo "Chrome: $("$chrome" --version)"
 # run_page <name>: loads <name>.html; the lines it writes go to <name>.txt.
 run_page() {
   "$chrome" --headless=new --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
-    --disable-extensions --allow-file-access-from-files --enable-logging=stderr --v=0 --virtual-time-budget=20000 \
+    --disable-extensions --allow-file-access-from-files --enable-logging=stderr --v=0 --virtual-time-budget=40000 \
     --user-data-dir="$out/profile-$1" --window-size=1000,900 \
     --dump-dom "file://$out/$1.html" > "$out/$1.dom" 2> "$out/$1.log" || true
   sed -n '/<pre id="result"/,/<\/pre>/p' "$out/$1.dom" | sed -e 's/<[^>]*>//g' -e '/^$/d' > "$out/$1.txt"
@@ -49,17 +53,19 @@ var state = {
   status: { key: 'x', text: 'x', dot: 'ok', buttons: [] }, view: 'status', rows: [], helpPanel: false,
   phone: null, port: 8080, platform: 'windows', version: 'x', closeHint: false, selftest: false,
   ai: { places: [], found: false, waiting: 'off', usage: 'off' },
-  settings: { theme: 'classic', cards: {}, cardOrder: cards.slice() }
+  settings: { theme: 'classic', cards: {}, cardOrder: cards.slice(), clockShape: 'tall', aiShape: 'wide' }
 };
 cards.forEach(function (name) { state.settings.cards[name] = true; });
 window.__TAURI__ = { core: { invoke: function (command, args) {
   return new Promise(function (done, fail) {
     setTimeout(function () {
-      if (command === 'get_texts') { done([['cards.clock', 'Clock'], ['cards.move', 'Move']]); return; }
+      if (command === 'get_texts') { done([['cards.clock', 'Clock'], ['cards.move', 'Move'], ['cards.shape.clock', 'Clock shape'], ['cards.shape.ai', 'AI shape']]); return; }
       if (command === 'get_state') { done(JSON.parse(JSON.stringify(state))); return; }
       calls.push(args.action + '=' + args.value);
       if (refuse) { fail('no'); return; }
       if (args.action === 'set_card_order') { state.settings.cardOrder = args.value.split(','); }
+      if (args.action === 'set_clock_shape') { state.settings.clockShape = args.value; }
+      if (args.action === 'set_ai_shape') { state.settings.aiShape = args.value; }
       done({ text: null });
     }, 30);
   });
@@ -112,6 +118,16 @@ cat > "$out/window-after.html" <<'EOF'
   lines.push('original order offered: ' + !document.getElementById('card-reset').hidden);
   await step('original', function () { document.querySelector('#card-reset button').click(); });
   lines.push('original order offered: ' + !document.getElementById('card-reset').hidden);
+  var shape = function () {
+    return Array.from(document.querySelectorAll('.shape')).map(function (group) {
+      return group.getAttribute('aria-label') + ' ' + Array.from(group.children).map(function (el) { return el.dataset.value + '=' + el.getAttribute('aria-pressed'); }).join(' ');
+    }).join(', ');
+  };
+  lines.push(shape());
+  await step('wide clock', function () { document.querySelector('[data-action="set_clock_shape"][data-value="wide"]').click(); });
+  await step('tall AI card', function () { document.querySelector('[data-action="set_ai_shape"][data-value="tall"]').click(); });
+  await step('moved with its buttons', function () { drag(document.querySelector('[data-action="set_ai_shape"][data-value="wide"]'), 'gpu'); });
+  lines.push(shape() + ', both on: ' + (row('clock').querySelector('input').checked && row('ai').querySelector('input').checked));
   var result = document.createElement('pre');
   result.id = 'result';
   result.textContent = '\n' + lines.join('\n') + '\n';
@@ -138,6 +154,11 @@ refused: net cpu ai ram gpu processes clock disks | set_card_order=clock,net,cpu
 original order offered: true
 original: clock ai cpu ram gpu net processes disks | set_card_order=clock,ai,cpu,ram,gpu,net,processes,disks
 original order offered: false
+Clock shape tall=true wide=false, AI shape tall=false wide=true
+wide clock: clock ai cpu ram gpu net processes disks | set_clock_shape=wide
+tall AI card: clock ai cpu ram gpu net processes disks | set_ai_shape=tall
+moved with its buttons: clock cpu ram gpu ai net processes disks | set_card_order=clock,cpu,ram,gpu,ai,net,processes,disks
+Clock shape tall=false wide=true, AI shape tall=true wide=false, both on: true
 EOF
 run_page window
 # The first move with the keys is sent at once and the last one after it, or only the last one.
@@ -174,16 +195,19 @@ setTimeout(function () {
     'cpu,ram,clock,gpu,net,ai,processes,disks',
     'cpu,ram,gpu,net,processes,disks,clock,ai',
     'ai,clock,net,cpu,disks,ram,gpu,processes',
-    'disks,ai,net,clock,cpu,processes,gpu,ram'
+    'disks,ai,net,clock,cpu,processes,gpu,ram',
+    'ai,cpu,processes,gpu,clock,net,ram,disks',
+    'cpu,ram,gpu,net,ai,processes,disks,clock'
   ];
   var hidden = [['processes'], [], ['processes', 'gpu'], ['clock', 'processes'], ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks']];
+  [[undefined, undefined], ['wide', undefined], [undefined, 'tall'], ['wide', 'tall']].forEach(function (shape) {
   [undefined, 'aurora', 'orbita', 'serra', 'terminal', 'blocos'].forEach(function (theme) {
     orders.forEach(function (order) {
       hidden.forEach(function (off) {
         cases += 1;
-        sample.theme = theme; sample.hidden = off; sample.order = order && order.split(',');
+        sample.clockShape = shape[0]; sample.aiShape = shape[1]; sample.theme = theme; sample.hidden = off; sample.order = order && order.split(',');
         render(sample); render(sample); fitClock();
-        var bad = function (what) { problems.push([theme || 'classic', order || 'original', 'without ' + off.join('+'), what].join(' / ')); };
+        var bad = function (what) { problems.push([(shape[0] || 'tall') + '+' + (shape[1] || 'wide'), theme || 'classic', order || 'original', 'without ' + off.join('+'), what].join(' / ')); };
         var want = (order ? order.split(',') : CARDS).filter(function (name) { return off.indexOf(name) < 0; });
         var boxes = want.map(function (name) {
           var box = document.getElementById(name === 'clock' ? 'top' : name).getBoundingClientRect();
@@ -201,19 +225,53 @@ setTimeout(function () {
         if (portrait ? read.join() !== want.join() : read.filter(small).join() !== want.filter(small).join()) bad('shown as ' + read.join());
         var at = function (name) { return boxes.find(function (box) { return box.name === name; }); };
         var others = boxes.filter(function (box) { return small(box.name); });
-        if (!portrait && at('ai') && boxes.length > 1) {
+        if (!portrait && at('ai') && !others.length && boxes.length > 1) {
+          // Only these two are left: the AI card is above the clock or below it.
           var above = want[0] === 'ai';
-          if (boxes.some(function (box) { return box.name !== 'ai' && (above ? box.top < at('ai').bottom : box.bottom > at('ai').top); })) bad('the AI card is not ' + (above ? 'above' : 'below'));
+          if (above ? at('clock').top < at('ai').bottom : at('clock').bottom > at('ai').top) bad('the AI card is not ' + (above ? 'above' : 'below'));
         }
-        if (!portrait && at('clock') && others.length) {
-          var right = want.filter(small).filter(function (name) { return want.indexOf(name) < want.indexOf('clock'); }).length * 2 > others.length;
-          // On a large screen the clock of Aurora is a banner: above the cards, or below them.
-          var banner = theme === 'aurora' && innerWidth >= 700 && innerHeight >= 550;
-          var start = banner ? 'top' : 'left', end = banner ? 'bottom' : 'right';
-          if (others.some(function (box) { return right ? box[end] > at('clock')[start] : box[start] < at('clock')[end]; })) bad('the clock is not at the ' + (right ? end : start));
+        if (!portrait && others.length) {
+          var list = order ? order.split(',') : CARDS, flow = document.getElementById('app').classList.contains('flow');
+          var shapeOf = { clock: shape[0] || 'tall', ai: shape[1] || 'wide' };
+          // In the original order the wide AI card is below the others.
+          if (!order && shapeOf.ai === 'wide') list = list.filter(function (name) { return name !== 'ai'; }).concat('ai');
+          var place = function (name) { return list.indexOf(name); };
+          var special = boxes.filter(function (box) { return !small(box.name); });
+          var anyTall = special.some(function (box) { return shapeOf[box.name] === 'tall'; });
+          special.forEach(function (box) {
+            if (shapeOf[box.name] === 'tall') {
+              var right = others.filter(function (other) { return place(other.name) < place(box.name); }).length * 2 > others.length;
+              // On a large screen the tall clock of Aurora is a banner above or below the cards, unless the AI card needs the columns.
+              var banner = theme === 'aurora' && innerWidth >= 700 && innerHeight >= 550 && !flow;
+              var start = banner ? 'top' : 'left', end = banner ? 'bottom' : 'right';
+              if (others.some(function (other) { return right ? other[end] > box[start] : other[start] < box[end]; })) bad(box.name + ' is not at the ' + (right ? end : start));
+              if (!banner && box.bottom - box.top < innerHeight * 0.4) bad(box.name + ' is not tall');
+              return;
+            }
+            // At the top or at the bottom it goes from edge to edge, also above or below a tall one.
+            var rows = boxes.filter(function (other) { return shapeOf[other.name] !== 'tall'; }).sort(function (a, b) { return place(a.name) - place(b.name); });
+            var atEdge = rows[0] === box || rows[rows.length - 1] === box;
+            if ((!anyTall || atEdge) && box.right - box.left < innerWidth - 30) bad(box.name + ' is not across the screen');
+            if (box.name === 'clock' && box.bottom - box.top > innerHeight / 4) bad('the clock is not a strip');
+            boxes.forEach(function (other) {
+              if (other === box || shapeOf[other.name] === 'tall') return;
+              if (place(other.name) < place(box.name) ? other.bottom > box.top : other.top < box.bottom) bad(box.name + ' is not in its place, seen from ' + other.name);
+            });
+          });
+          if (flow) {
+            ['clock', 'date', 'host', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue'].forEach(function (id) {
+              var el = document.getElementById(id), card = el.closest('.card');
+              if (card.hidden || !el.getClientRects().length) return;
+              // The width of the text, because a long one runs out of its box, and the height of its line.
+              var range = document.createRange(); range.selectNodeContents(el);
+              var a = range.getBoundingClientRect(), line = el.getBoundingClientRect(), b = card.getBoundingClientRect();
+              if (a.width < 1 || a.left < b.left || (id !== 'date' && a.right > b.right + 1) || line.bottom > b.bottom + 1 || line.top < b.top - 1) bad(id + ' is cut off');
+            });
+          }
         }
       });
     });
+  });
   });
   // A damaged list: unknown, repeated and missing names.
   sample.hidden = []; sample.order = ['battery', 'net', 'net', 7, 'clock'];
@@ -222,6 +280,10 @@ setTimeout(function () {
   sample.order = 'cpu';
   render(sample);
   if (cardOrder.join() !== CARDS.join()) problems.push('a list that is none gives ' + cardOrder.join());
+  // A shape this page does not know is the tall one, and so is none (an older server).
+  sample.clockShape = 'round'; sample.aiShape = 'round';
+  render(sample);
+  if (shapes.clock !== 'tall' || shapes.ai !== 'wide') problems.push('unknown shapes give ' + shapes.clock + ' ' + shapes.ai);
   window.parent.postMessage(['viewport=' + innerWidth + 'x' + innerHeight, 'cases=' + cases, 'problems=' + problems.length].concat(problems.slice(0, 20)).join('\n'), '*');
 }, 500);
 </script>
@@ -254,7 +316,7 @@ window.addEventListener('message', function (event) {
 EOF
   run_page "$name"
   problems="$(sed -n 's/^problems=//p' "$out/$name.txt")"
-  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=150' "$out/$name.txt" || [ -z "$problems" ]; then
+  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=840' "$out/$name.txt" || [ -z "$problems" ]; then
     echo "::error title=Card order::The page did not run all its cases ($name)."
     tail -n 20 "$out/$name.log"
     failed=1
@@ -268,7 +330,10 @@ EOF
 }
 check_page control 393 785 control
 check_page portrait 393 785 check
+check_page landscape-control 785 393 control
 check_page landscape 785 393 check
+check_page low 740 360 check
+check_page small 640 360 check
 check_page tablet 1280 800 check
 
 [ "$failed" -eq 0 ] && echo "The cards move in the window and the page follows their order."

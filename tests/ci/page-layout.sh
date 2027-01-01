@@ -127,6 +127,17 @@ setTimeout(function () {
   ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue', 'aiTitle'].forEach(function (id) {
     check(document.getElementById(id), id);
   });
+  // Around a wide clock or AI card the others are low: a small line is whole or not there, never cut in half.
+  var checkInfo = function (name) {
+    if (!document.querySelector('#app.flow')) return;
+    ['ramInfo', 'gpuInfo'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (getComputedStyle(el).visibility === 'hidden' || !el.getClientRects().length) return;
+      if (el.clientHeight < el.scrollHeight - 2) cut.push(name + id);
+      check(el, name + id);
+    });
+  };
+  checkInfo('');
   var rows = document.querySelectorAll('#aiList .ai-row, #aiList .bar');
   rows.forEach(function (el, i) { check(el, 'ai' + (i + 1)); });
   // A text that does not fit its line ends in dots, or runs out of its box.
@@ -167,6 +178,7 @@ setTimeout(function () {
       ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue'].forEach(function (id) {
         check(document.getElementById(id), name + '-' + id);
       });
+      checkInfo(name + '-');
     });
   }
   window.parent.postMessage([
@@ -261,11 +273,12 @@ check_control() {
   echo "Control ($name): a cut-off layout is reported."
 }
 
-# check_place <name>
-# The plan limits are to the right of the sessions in landscape and below them in portrait.
+# check_place <name> <shape of the AI card>
+# The plan limits are to the right of the sessions in landscape and below them in portrait and in the
+# tall AI card.
 check_place() {
   local want=below
-  if [ "$landscape" = true ]; then want=right; fi
+  if [ "$landscape" = true ] && [ "$2" != tall ]; then want=right; fi
   if [ "$(value "$1" ai-limits)" != "$want" ]; then
     echo "::error title=Page layout::The plan limits are '$(value "$1" ai-limits)', not '$want' of the sessions ($1)."
     failed=1
@@ -283,11 +296,11 @@ check_clock() {
   fi
 }
 
-# check_page <name> [number of rows and bars in the AI card]
+# check_page <name> [number of rows and bars in the AI card] [shape of the AI card]
 # The page as it is must show everything. Sets failed=1 when it does not.
 check_page() {
   local name="$1" rows="${2:-9}"
-  check_place "$name"
+  check_place "$name" "${3:-wide}"
   check_clock "$name"
   if [ "$(value "$name" viewport)" != "${width}x$height" ] || [ "$(value "$name" landscape)" != "$landscape" ] || [ "$(value "$name" status)" != connected ] || [ "$(value "$name" ai-rows)" != "$rows" ]; then
     echo "::error title=Page layout::The page did not render the six sessions and the usage bars ($name)."
@@ -363,6 +376,28 @@ measure landscape-both
 check_page landscape-both 12
 before="$out/before.html"
 
+# The shapes of the clock and of the AI card.
+# shape_case <name> <clock shape> <AI shape> <rows and bars> <order> <sample>
+shape_case() {
+  sed "s/\"ready\":true/\"ready\":true,\"clockShape\":\"$2\",\"aiShape\":\"$3\",\"order\":[\"${5//,/\",\"}\"]/" "$6" > "$out/before-$1.html"
+  if ! grep -q "\"clockShape\":\"$2\",\"aiShape\":\"$3\",\"order\":\[\"" "$out/before-$1.html"; then
+    echo "::error title=Page layout::The sample $1 was not made."
+    exit 1
+  fi
+  before="$out/before-$1.html"
+  make_page "$1"
+  measure "$1"
+  check_page "$1" "$4" "$3"
+  before="$out/before.html"
+}
+shape_case wide-clock wide wide 9 ai,cpu,ram,clock,gpu,net,processes,disks "$out/before.html"
+shape_case both-between wide wide 9 cpu,ram,clock,gpu,net,ai,processes,disks "$out/before.html"
+shape_case ai-between tall wide 9 clock,cpu,ram,gpu,ai,net,processes,disks "$out/before.html"
+shape_case ai-tall tall tall 9 clock,cpu,ram,gpu,net,processes,disks,ai "$out/before.html"
+shape_case ai-tall-wide-clock wide tall 9 ai,cpu,ram,gpu,clock,net,processes,disks "$out/before.html"
+shape_case ai-tall-two-tools wide tall 12 ai,cpu,ram,gpu,clock,net,processes,disks "$out/before-both.html"
+shape_case ai-tall-below-clock wide tall 12 clock,ai,cpu,ram,gpu,net,processes,disks "$out/before-both.html"
+
 # Lower screens: 360 is the height of many phones, 320 is this phone with the bars of the browser
 # on the screen. The other cards have no room for everything here, but the clock, the date, the
 # status and the AI card must still show, and the clock must not shrink to make room for less
@@ -377,7 +412,7 @@ for height in 360 320; do
     tail -n 20 "$out/$name.log"
     failed=1
   fi
-  check_place "$name"
+  check_place "$name" wide
   case ",$cut," in
     *,clock,* | *,date,* | *,status,* | *,ai*)
       echo "::error title=Page layout::Cut off in $name: $cut"
