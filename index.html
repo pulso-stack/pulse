@@ -828,7 +828,8 @@ function portraitRows(order, count) {
   return { wide, rows };
 }
 // Landscape: the place of every card. The cards are bands from top to bottom: a wide clock or AI card,
-// or a group of the others between them. A tall one is a column beside the bands.
+// or a group of the others between them. A tall one is a column beside the bands; a wide one at the top
+// or at the bottom goes from edge to edge, so the column ends there.
 function landscape(order, metrics) {
   const count = metrics.length;
   const tall = count ? order.filter(name => shapes[name] === 'tall') : [];
@@ -859,12 +860,13 @@ function landscape(order, metrics) {
   const rows = [];
   let cardRows = 0;
   const area = (row, column, rowEnd, columnEnd) => [row, column, rowEnd, columnEnd].join(' / ');
-  const start = left.length + 1, end = start + columns;
-  bands.forEach(band => {
+  const start = left.length + 1, end = start + columns, edge = end + right.length;
+  bands.forEach((band, index) => {
     const row = rows.length + 1;
     if (!Array.isArray(band)) {
       rows.push(band === 'ai' ? 'fit-content(50%)' : 'var(--strip)');
-      result.areas[band] = area(row, start, row + 1, end);
+      const between = index > 0 && index < bands.length - 1;
+      result.areas[band] = between ? area(row, start, row + 1, end) : area(row, 1, row + 1, edge);
       return;
     }
     if (!result.split) { rows.push('minmax(0, 1fr)'); result.areas.metrics = area(row, start, row + 1, end); return; }
@@ -879,8 +881,9 @@ function landscape(order, metrics) {
   const column = name => name === 'ai' ? 'clamp(200px, 29%, 340px)' : 'minmax(0, 1.2fr)';
   const share = Math.min(3, Math.max(...sizes)) / columns;
   result.columns = [...left.map(column), 'repeat(' + columns + ', minmax(0, ' + share + 'fr))', ...right.map(column)].join(' ');
-  left.forEach((name, i) => { result.areas[name] = area(1, i + 1, rows.length + 1, i + 2); });
-  right.forEach((name, i) => { result.areas[name] = area(1, end + i, rows.length + 1, end + i + 1); });
+  const top = Array.isArray(bands[0]) ? 1 : 2, bottom = rows.length + (Array.isArray(bands[bands.length - 1]) ? 1 : 0);
+  left.forEach((name, i) => { result.areas[name] = area(top, i + 1, bottom, i + 2); });
+  right.forEach((name, i) => { result.areas[name] = area(top, end + i, bottom, end + i + 1); });
   result.rows = rows.join(' ');
   result.low = cardRows > 2 && bands.includes('ai');
   return result;

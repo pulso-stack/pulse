@@ -396,6 +396,7 @@ shape_case ai-between tall wide 9 clock,cpu,ram,gpu,ai,net,processes,disks "$out
 shape_case ai-tall tall tall 9 clock,cpu,ram,gpu,net,processes,disks,ai "$out/before.html"
 shape_case ai-tall-wide-clock wide tall 9 ai,cpu,ram,gpu,clock,net,processes,disks "$out/before.html"
 shape_case ai-tall-two-tools wide tall 12 ai,cpu,ram,gpu,clock,net,processes,disks "$out/before-both.html"
+shape_case ai-tall-below-clock wide tall 12 clock,ai,cpu,ram,gpu,net,processes,disks "$out/before-both.html"
 
 # Lower screens: 360 is the height of many phones, 320 is this phone with the bars of the browser
 # on the screen. The other cards have no room for everything here, but the clock, the date, the

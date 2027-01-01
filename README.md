@@ -197,7 +197,8 @@ seconds, Pulso remembers the order, and **Original order** puts it back. With th
 cards follow the list from top to bottom. On its side there is less height, and you choose the
 shape of the clock and of the AI agents card with the two buttons beside each. **Tall** is a column at
 the left or right edge, whichever is nearer to its place in the list. **Wide** goes across the screen,
-in its place: at the top as the first of the list, at the bottom as the last, or between the cards.
+in its place: from edge to edge at the top as the first of the list and at the bottom as the last, or
+between the cards, where a tall card stays beside it.
 Only in the original order is the wide AI agents card below the others.
 
 **Top processes** lists up to five programs that use the most processor time and memory, with all

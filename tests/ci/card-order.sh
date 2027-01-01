@@ -248,7 +248,10 @@ setTimeout(function () {
               if (!banner && box.bottom - box.top < innerHeight * 0.4) bad(box.name + ' is not tall');
               return;
             }
-            if (!anyTall && box.right - box.left < innerWidth - 30) bad(box.name + ' is not across the screen');
+            // At the top or at the bottom it goes from edge to edge, also above or below a tall one.
+            var rows = boxes.filter(function (other) { return shapeOf[other.name] !== 'tall'; }).sort(function (a, b) { return place(a.name) - place(b.name); });
+            var atEdge = rows[0] === box || rows[rows.length - 1] === box;
+            if ((!anyTall || atEdge) && box.right - box.left < innerWidth - 30) bad(box.name + ' is not across the screen');
             if (box.name === 'clock' && box.bottom - box.top > innerHeight / 4) bad('the clock is not a strip');
             boxes.forEach(function (other) {
               if (other === box || shapeOf[other.name] === 'tall') return;
