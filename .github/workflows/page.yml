@@ -5,6 +5,7 @@
 # tests/ci/page-turn.sh checks the button that turns the page. tests/ci/card-order.sh moves the cards
 # in the Pulso window (crates/pulso-app/ui) and checks that the page follows their order.
 # tests/ci/card-boxes.sh gives the cards boxes of their own and checks that their content fits.
+# tests/ci/box-editor.sh moves and resizes those boxes in the Pulso window.
 #
 # tests/ci/page-layout.sh then measures the layout on a phone screen, in landscape and in portrait,
 # with a full AI card and fails when something is cut off; its controls are the page with the old
@@ -42,6 +43,7 @@ on:
       - 'tests/ci/page-layout.sh'
       - 'tests/ci/card-order.sh'
       - 'tests/ci/card-boxes.sh'
+      - 'tests/ci/box-editor.sh'
       - '.github/workflows/page.yml'
   pull_request:
     paths:
@@ -57,6 +59,7 @@ on:
       - 'tests/ci/page-layout.sh'
       - 'tests/ci/card-order.sh'
       - 'tests/ci/card-boxes.sh'
+      - 'tests/ci/box-editor.sh'
       - '.github/workflows/page.yml'
   schedule:
     - cron: '37 5 * * 1'   # every Monday: a newer Chrome on the runner
@@ -103,6 +106,8 @@ jobs:
         run: bash tests/ci/card-order.sh "$RUNNER_TEMP/card-order"
       - name: The cards in boxes of the user's own, nothing cut off
         run: bash tests/ci/card-boxes.sh "$RUNNER_TEMP/card-boxes"
+      - name: The cards are moved and resized in the window
+        run: bash tests/ci/box-editor.sh "$RUNNER_TEMP/box-editor"
       - name: Desktop and phone viewports, zero violations
         run: bash tests/ci/page-csp.sh target/debug/pulso-headless "$RUNNER_TEMP/page-csp"
       - name: Phone in landscape and portrait with a full AI card, nothing cut off
@@ -121,6 +126,9 @@ jobs:
             ${{ runner.temp }}/card-boxes/*.log
             ${{ runner.temp }}/card-boxes/*.html
             ${{ runner.temp }}/card-boxes/*.txt
+            ${{ runner.temp }}/box-editor/*.log
+            ${{ runner.temp }}/box-editor/*.html
+            ${{ runner.temp }}/box-editor/*.txt
             ${{ runner.temp }}/page-csp/*.log
             ${{ runner.temp }}/page-csp/*.html
             ${{ runner.temp }}/page-csp/*.out

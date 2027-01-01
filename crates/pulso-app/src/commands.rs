@@ -7,7 +7,7 @@
 //! the closed enum [`Action`] before anything happens. Unknown names and malformed values are
 //! refused.
 
-use pulso_core::model::{Card, CardOrder, Shape, Theme};
+use pulso_core::model::{Boxes, Card, CardOrder, Shape, Theme};
 use pulso_core::validate;
 use serde::Deserialize;
 
@@ -21,6 +21,9 @@ pub const MAIN_WINDOW: &str = "main";
 
 /// Longest action name or value accepted from the webview.
 const MAX_INPUT: usize = 64;
+
+/// Longest value of `set_card_boxes`: eight cards in two directions are less than 700 characters.
+const MAX_BOXES: usize = 1024;
 
 /// Name of an action, without its value: what a button in the window is wired to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -105,10 +108,12 @@ pub enum ActionId {
     SetClockShape,
     /// Choose the shape of the AI card with the phone on its side (value: `tall` or `wide`).
     SetAiShape,
+    /// Put the cards in the user's own boxes (value: [`Boxes`] in JSON; `{}` is none).
+    SetCardBoxes,
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 47] = [
+pub const ACTIONS: [(ActionId, &str); 48] = [
     (ActionId::SetTheme, "set_theme"),
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
@@ -156,6 +161,7 @@ pub const ACTIONS: [(ActionId, &str); 47] = [
     (ActionId::SetCardOrder, "set_card_order"),
     (ActionId::SetClockShape, "set_clock_shape"),
     (ActionId::SetAiShape, "set_ai_shape"),
+    (ActionId::SetCardBoxes, "set_card_boxes"),
 ];
 
 impl ActionId {
@@ -189,6 +195,8 @@ pub enum Action {
     ClockShape(Shape),
     /// The new shape of the AI card.
     AiShape(Shape),
+    /// The new boxes of the cards.
+    CardBoxes(Boxes),
 }
 
 /// Why the window's request was refused.
@@ -221,10 +229,18 @@ fn switch_value(value: Option<&str>) -> Result<bool, ActionError> {
 impl Action {
     /// Validates a request from the window: a known name and the value that name needs.
     pub fn parse(name: &str, value: Option<&str>) -> Result<Self, ActionError> {
-        if name.len() > MAX_INPUT || value.is_some_and(|text| text.len() > MAX_INPUT) {
+        if name.len() > MAX_INPUT {
             return Err(ActionError::BadValue);
         }
-        let id = ActionId::from_name(name).ok_or(ActionError::Unknown)?;
+        let id = ActionId::from_name(name);
+        let longest = match id {
+            Some(ActionId::SetCardBoxes) => MAX_BOXES,
+            _ => MAX_INPUT,
+        };
+        if value.is_some_and(|text| text.len() > longest) {
+            return Err(ActionError::BadValue);
+        }
+        let id = id.ok_or(ActionError::Unknown)?;
         match id {
             ActionId::SetTheme => {
                 let name = value.ok_or(ActionError::BadValue)?;
@@ -244,6 +260,10 @@ impl Action {
             ActionId::SetAiShape => value
                 .and_then(Shape::from_name)
                 .map(Self::AiShape)
+                .ok_or(ActionError::BadValue),
+            ActionId::SetCardBoxes => value
+                .and_then(|text| serde_json::from_str(text).ok())
+                .map(Self::CardBoxes)
                 .ok_or(ActionError::BadValue),
             ActionId::ChoosePhone => match value {
                 Some(serial) if validate::is_valid_serial(serial) => {
@@ -270,6 +290,7 @@ impl Action {
             Self::CardOrder(_) => ActionId::SetCardOrder,
             Self::ClockShape(_) => ActionId::SetClockShape,
             Self::AiShape(_) => ActionId::SetAiShape,
+            Self::CardBoxes(_) => ActionId::SetCardBoxes,
         }
     }
 }
@@ -423,6 +444,42 @@ mod tests {
                 assert_eq!(refused, Err(ActionError::BadValue));
             }
         }
+    }
+
+    #[test]
+    fn card_boxes_are_checked_and_have_room_for_every_card() {
+        let none = Action::parse("set_card_boxes", Some("{}"));
+        assert_eq!(none, Ok(Action::CardBoxes(Boxes::default())));
+        // The longest text the window can send.
+        let side: Vec<String> = Card::ALL
+            .iter()
+            .map(|card| format!("\"{}\":[5000,5000,5000,5000]", card.as_str()))
+            .collect();
+        let side = side.join(",");
+        let text = format!("{{\"landscape\":{{{side}}},\"portrait\":{{{side}}}}}");
+        assert!(text.len() > MAX_INPUT && text.len() <= MAX_BOXES);
+        let action = Action::parse("set_card_boxes", Some(&text)).unwrap();
+        assert_eq!(action.id(), ActionId::SetCardBoxes);
+        let spaces = " ".repeat(MAX_BOXES);
+        let long = format!("{{}}{spaces}");
+        for bad in [
+            None,
+            Some(""),
+            Some("null"),
+            Some(r#"{"landscape":{"cpu":[6000,0,5000,5000]}}"#),
+            Some(long.as_str()),
+        ] {
+            let refused = Action::parse("set_card_boxes", bad);
+            assert_eq!(refused, Err(ActionError::BadValue));
+        }
+        // No other action takes a long value.
+        assert_eq!(
+            Action::parse("set_card_order", Some(&text)),
+            Err(ActionError::BadValue)
+        );
+        assert!(
+            include_str!("../ui/app.js").contains("run('set_card_boxes', JSON.stringify(boxes))")
+        );
     }
 
     #[test]
