@@ -8,6 +8,8 @@
 #    works. A drag must not turn a card on or off.
 # 2. The dashboard page (index.html), on a phone in portrait and in landscape, with every theme and
 #    several orders: the cards are where the order says, inside the screen and not over each other.
+#    In landscape the clock is at the left or right as the first or last card, and a strip between
+#    the others anywhere else, with its texts and the values of the cards not cut off.
 #    A control first: the page without the rule that places the cards must be reported.
 #
 # Both run from a copy (a `file:` page) with two scripts added, one that answers the page's requests
@@ -174,7 +176,9 @@ setTimeout(function () {
     'cpu,ram,clock,gpu,net,ai,processes,disks',
     'cpu,ram,gpu,net,processes,disks,clock,ai',
     'ai,clock,net,cpu,disks,ram,gpu,processes',
-    'disks,ai,net,clock,cpu,processes,gpu,ram'
+    'disks,ai,net,clock,cpu,processes,gpu,ram',
+    'ai,cpu,processes,gpu,clock,net,ram,disks',
+    'cpu,ram,gpu,net,ai,processes,disks,clock'
   ];
   var hidden = [['processes'], [], ['processes', 'gpu'], ['clock', 'processes'], ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks']];
   [undefined, 'aurora', 'orbita', 'serra', 'terminal', 'blocos'].forEach(function (theme) {
@@ -206,11 +210,24 @@ setTimeout(function () {
           if (boxes.some(function (box) { return box.name !== 'ai' && (above ? box.top < at('ai').bottom : box.bottom > at('ai').top); })) bad('the AI card is not ' + (above ? 'above' : 'below'));
         }
         if (!portrait && at('clock') && others.length) {
-          var right = want.filter(small).filter(function (name) { return want.indexOf(name) < want.indexOf('clock'); }).length * 2 > others.length;
-          // On a large screen the clock of Aurora is a banner: above the cards, or below them.
-          var banner = theme === 'aurora' && innerWidth >= 700 && innerHeight >= 550;
-          var start = banner ? 'top' : 'left', end = banner ? 'bottom' : 'right';
-          if (others.some(function (box) { return right ? box[end] > at('clock')[start] : box[start] < at('clock')[end]; })) bad('the clock is not at the ' + (right ? end : start));
+          var list = order ? order.split(',') : CARDS, place = list.indexOf('clock'), clock = at('clock');
+          if (place === 0 || place === list.length - 1) {
+            // On a large screen the clock of Aurora is a banner: above the cards, or below them.
+            var banner = theme === 'aurora' && innerWidth >= 700 && innerHeight >= 550;
+            var start = banner ? 'top' : 'left', end = banner ? 'bottom' : 'right';
+            if (others.some(function (box) { return place ? box[end] > clock[start] : box[start] < clock[end]; })) bad('the clock is not at the ' + (place ? end : start));
+          } else {
+            if (clock.right - clock.left < innerWidth - 30 || clock.bottom - clock.top > innerHeight / 4) bad('the clock is not a strip');
+            if (others.some(function (box) { return list.indexOf(box.name) < place ? box.bottom > clock.top : box.top < clock.bottom; })) bad('the clock is not in its place');
+            ['clock', 'date', 'host', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue'].forEach(function (id) {
+              var el = document.getElementById(id), card = el.closest('.card');
+              if (card.hidden) return;
+              // The width of the text, because a long one runs out of its box, and the height of its line.
+              var range = document.createRange(); range.selectNodeContents(el);
+              var a = range.getBoundingClientRect(), line = el.getBoundingClientRect(), b = card.getBoundingClientRect();
+              if (a.width < 1 || a.left < b.left || a.right > b.right + 1 || line.bottom > b.bottom + 1 || line.top < b.top - 1) bad(id + ' is cut off');
+            });
+          }
         }
       });
     });
@@ -254,7 +271,7 @@ window.addEventListener('message', function (event) {
 EOF
   run_page "$name"
   problems="$(sed -n 's/^problems=//p' "$out/$name.txt")"
-  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=150' "$out/$name.txt" || [ -z "$problems" ]; then
+  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=210' "$out/$name.txt" || [ -z "$problems" ]; then
     echo "::error title=Card order::The page did not run all its cases ($name)."
     tail -n 20 "$out/$name.log"
     failed=1
@@ -268,7 +285,10 @@ EOF
 }
 check_page control 393 785 control
 check_page portrait 393 785 check
+check_page landscape-control 785 393 control
 check_page landscape 785 393 check
+check_page low 740 360 check
+check_page small 640 360 check
 check_page tablet 1280 800 check
 
 [ "$failed" -eq 0 ] && echo "The cards move in the window and the page follows their order."

@@ -40,8 +40,10 @@
      (how many of CPU, Memory, GPU, Network, Top processes and Disks are shown). The user chooses
      the order too: --place is the place of a card in it. Two cards are not like the others: the
      clock and the AI card. In portrait each of them is a row of its own, in its place (.mixed when
-     that is not "clock, AI card, the others"). In landscape the clock is on the left or on the
-     right (.clock-right) and the AI card below or above (.ai-first). */
+     that is not "clock, AI card, the others"). In landscape the AI card is below or above
+     (.ai-first), and the clock on the left when it is the first of the list, on the right when it
+     is the last (.clock-right), and a strip in its place otherwise (.strip, at the end of the
+     styles; .split when there are cards on both sides of it). */
   #app {
     height: 100%;
     display: grid;
@@ -405,6 +407,52 @@
     [data-theme="terminal"] #metrics.linked .value { font-size: 22px; }
     [data-theme="terminal"] #metrics.linked .net-row .value { font-size: 17px; }
   }
+  /* Landscape, the clock is neither the first nor the last of the list: it is a strip across the
+     screen, in its place. The script writes the rows, and for .split the columns too: the cards
+     before the strip share one row and the cards after it another. Last, to win over the themes. */
+  @media (orientation: landscape) {
+    #app.strip { --strip: auto; grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: var(--bands) !important; }
+    #app.strip.split { grid-template-columns: repeat(var(--columns), minmax(0, 1fr)) !important; }
+    #app.split #metrics { display: contents; }
+    #app.split #metrics .card { grid-column: span var(--span); }
+    #app.split.has-top #top { order: var(--place); grid-column: 1 / -1; }
+    #app.split.has-ai:not(.ai-first) #ai { order: 9; }
+    #app.strip.has-top #top {
+      display: grid; grid-template-columns: max-content minmax(0, 1fr) auto auto; grid-template-rows: 1fr 1fr;
+      gap: 0 16px; align-items: center; text-align: left; padding: 2px 14px;
+    }
+    #app.strip.has-top #top::before, #app.strip.has-top #top::after { display: none; }
+    #app.strip.has-top #clock { grid-area: 1 / 1 / 3; font-size: clamp(40px, 11vh, 110px); }
+    #app.strip.has-top #date, #app.strip.has-top #host {
+      display: block; justify-self: start; max-width: 100%; margin: 0; line-height: 1.25;
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    #app.strip.has-top #date { grid-area: 1 / 2; align-self: end; font-size: clamp(14px, 3vh, 24px); color: inherit; }
+    #app.strip.has-top #host { grid-area: 2 / 2; align-self: start; font-size: clamp(13px, 2.4vh, 18px); }
+    #app.strip.has-top #hint { grid-area: 1 / 3 / 3; margin: 0; }
+    #app.strip.has-top #top > div:nth-last-child(2) { grid-area: 1 / 4 / 3; }
+    #app.strip.has-top #status { margin: 0; }
+    /* The hills are beside the clock, not behind its digits. */
+    [data-theme="serra"] #app.strip #art {
+      left: auto; right: 0; width: 55%; height: 100%;
+      -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%); mask-image: linear-gradient(90deg, transparent, #000 40%);
+    }
+  }
+  @media (orientation: landscape) and (max-width: 700px) { #app.strip.has-top #hint { display: none; } }
+  /* A phone: up to five low cards beside each other. */
+  @media (orientation: landscape) and (max-height: 540px) {
+    #app.split .card:not(.meter) { padding: 6px 9px; }
+    #app.split #metrics .card:not(.meter) .title { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
+    #app.split #metrics .card:not(.meter) .value { font-size: clamp(20px, 6vmin, 33px); white-space: nowrap; }
+    #app.split #metrics .net-row { gap: 0 10px; }
+    #app.split #metrics .net-row .value { font-size: 18px; }
+    [data-theme="terminal"] #app.split #metrics .net-row .value { font-size: 16px; }
+    #app.split #metrics .card:not(.meter) .info { font-size: 13px; }
+    #app.split #cores { height: 12px; }
+  }
+  @media (orientation: landscape) and (min-height: 550px) and (min-width: 700px) {
+    [data-theme="aurora"] #app.strip { --strip: 18%; }
+  }
 </style>
 </head>
 <body>
@@ -743,6 +791,16 @@ function portraitRows(order, count) {
   close();
   return { wide, rows };
 }
+// Landscape, when the clock is a strip between the others: the rows, from top to bottom, and with
+// cards on both sides of it (`before` of them above) the number of columns both rows can share.
+function landscapeStrip(before, after, aiFirst) {
+  const cards = 'minmax(0, 1fr)', ai = 'fit-content(50%)';
+  const rows = [before ? cards : '', 'var(--strip)', after ? cards : ''];
+  if (aiShown) { if (aiFirst) rows.unshift(ai); else rows.push(ai); }
+  let columns = Math.max(before, after, 1);
+  while (before && after && (columns % before || columns % after)) columns++;
+  return { rows: rows.join(' '), columns };
+}
 // Shows and hides the cards, puts them in order and tells the style sheet what is left (see "Layout" there).
 function layout() {
   const app = $('app');
@@ -753,7 +811,20 @@ function layout() {
   $('top').hidden = !top;
   $('ai').hidden = !aiShown;
   $('metrics').hidden = count === 0;
-  $('metrics').classList.toggle('linked', ['cpu', 'ram', 'gpu'].every(name => metrics.indexOf(name) >= 0 && metrics.indexOf(name) < 3));
+  // Landscape: the clock is on the left as the first of the list, on the right as the last, and
+  // anywhere else a strip. Cards that are off count too, as in the list of the Pulso window.
+  const place = cardOrder.indexOf('clock');
+  const before = metrics.filter(name => cardOrder.indexOf(name) < place).length;
+  const strip = top && count > 0 && place > 0 && place < CARDS.length - 1;
+  const split = strip && before > 0 && before < count;
+  const aiFirst = order.length > 1 && order[0] === 'ai';
+  const bands = landscapeStrip(before, count - before, aiFirst);
+  app.classList.toggle('strip', strip);
+  app.classList.toggle('split', split);
+  app.style.setProperty('--bands', bands.rows);
+  app.style.setProperty('--columns', bands.columns);
+  metrics.forEach((name, i) => $(name).style.setProperty('--span', split ? bands.columns / (i < before ? before : count - before) : 1));
+  $('metrics').classList.toggle('linked', !split && ['cpu', 'ram', 'gpu'].every(name => metrics.indexOf(name) >= 0 && metrics.indexOf(name) < 3));
   // Landscape, five cards: the last one is two columns wide.
   const portrait = portraitRows(order, count);
   METRICS.forEach(name => {
@@ -765,10 +836,8 @@ function layout() {
   app.style.setProperty('--rows', portrait.rows.join(' '));
   const usual = order.filter(name => !METRICS.includes(name)).sort((a, b) => CARDS.indexOf(a) - CARDS.indexOf(b)).concat(metrics);
   app.classList.toggle('mixed', order.join() !== usual.join());
-  // Landscape: the clock goes to the side it is nearer to in the order.
-  const before = metrics.filter(name => cardOrder.indexOf(name) < cardOrder.indexOf('clock')).length;
-  app.classList.toggle('clock-right', top && before * 2 > count);
-  app.classList.toggle('ai-first', order.length > 1 && order[0] === 'ai');
+  app.classList.toggle('clock-right', top && count > 0 && before === count);
+  app.classList.toggle('ai-first', aiFirst);
   app.classList.toggle('has-top', top);
   app.classList.toggle('has-ai', aiShown);
   for (let n = 0; n <= METRICS.length; n++) app.classList.toggle('m' + n, n === count);

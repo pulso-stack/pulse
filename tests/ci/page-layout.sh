@@ -363,6 +363,18 @@ measure landscape-both
 check_page landscape-both 12
 before="$out/before.html"
 
+# The clock as a strip between the cards.
+sed 's/"ready":true/"ready":true,"order":["ai","cpu","ram","clock","gpu","net","processes","disks"]/' "$out/before.html" > "$out/before-strip.html"
+if ! grep -q '"order":\["ai"' "$out/before-strip.html"; then
+  echo "::error title=Page layout::The sample with the clock between the cards was not made."
+  exit 1
+fi
+before="$out/before-strip.html"
+make_page landscape-strip
+measure landscape-strip
+check_page landscape-strip
+before="$out/before.html"
+
 # Lower screens: 360 is the height of many phones, 320 is this phone with the bars of the browser
 # on the screen. The other cards have no room for everything here, but the clock, the date, the
 # status and the AI card must still show, and the clock must not shrink to make room for less

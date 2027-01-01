@@ -194,9 +194,10 @@ Pulso does not send its data to the page (for the clock card, that is the comput
 **You choose their order too.** In the same list, hold a card and drag it up or down. With the
 keyboard, go to the handle on its right and press the up or down arrow. The phone follows within two
 seconds, Pulso remembers the order, and **Original order** puts it back. With the phone upright the
-cards follow the list from top to bottom. On its side there is less height: the clock stays at the
-left or right edge, whichever is nearer to its place in the list, and the AI agents card stays below
-the others, or above them when it is the first in the list.
+cards follow the list from top to bottom. On its side there is less height: as the first of the list
+the clock is at the left edge, as the last at the right edge, and anywhere else it is a strip across
+the screen, with the cards before it above and the cards after it below. The AI agents card stays
+below the others, or above them when it is the first in the list.
 
 **Top processes** lists up to five programs that use the most processor time and memory, with all
 processes of a program added up. It is off at first, because the names of your programs can then be
