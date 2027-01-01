@@ -36,21 +36,40 @@ impl Theme {
     }
 }
 
-/// The shape of the clock card with the phone on its side.
+/// The shape of the clock or of the AI card with the phone on its side.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum ClockShape {
-    /// A column at the left or right edge, whichever is nearer to its place in the order.
+pub enum Shape {
+    /// A column at the left or right edge, whichever is nearer to its place in the order. The clock
+    /// starts with it.
     #[default]
     Tall,
-    /// A strip across the screen, in its place.
+    /// A row across the screen, in its place. The AI card starts with it.
     Wide,
 }
 
-impl ClockShape {
-    /// True for the shape Pulso starts with.
+impl Shape {
+    /// True for the column.
     pub fn is_tall(&self) -> bool {
         *self == Self::Tall
+    }
+
+    /// True for the row.
+    pub fn is_wide(&self) -> bool {
+        *self == Self::Wide
+    }
+
+    /// Reads `tall` or `wide`.
+    pub fn from_name(text: &str) -> Option<Self> {
+        match text {
+            "tall" => Some(Self::Tall),
+            "wide" => Some(Self::Wide),
+            _ => None,
+        }
+    }
+
+    fn wide() -> Self {
+        Self::Wide
     }
 }
 
@@ -99,12 +118,15 @@ pub struct Stats {
     #[serde(default, skip_serializing_if = "CardOrder::is_original")]
     pub order: CardOrder,
     /// The shape of the clock in landscape. Optional and added after v0: absent while it is tall.
+    #[serde(default, rename = "clockShape", skip_serializing_if = "Shape::is_tall")]
+    pub clock_shape: Shape,
+    /// The shape of the AI card in landscape. Optional and added after v0: absent while it is wide.
     #[serde(
-        default,
-        rename = "clockShape",
-        skip_serializing_if = "ClockShape::is_tall"
+        default = "Shape::wide",
+        rename = "aiShape",
+        skip_serializing_if = "Shape::is_wide"
     )]
-    pub clock_shape: ClockShape,
+    pub ai_shape: Shape,
 }
 
 /// Processor usage in percent.
@@ -451,6 +473,7 @@ mod tests {
             theme: Default::default(),
             order: Default::default(),
             clock_shape: Default::default(),
+            ai_shape: crate::model::Shape::Wide,
         }
     }
 

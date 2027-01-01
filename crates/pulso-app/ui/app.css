@@ -87,7 +87,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
   background: radial-gradient(circle, var(--muted) 1.5px, transparent 2px) center / 6px 6px round;
   background-clip: content-box; padding: 6px 12px;
 }
-/* The shape of the clock: two buttons side by side, each with a small picture of the screen. */
+/* The shape of the clock and of the AI card: two buttons side by side, each with a small picture of the screen. */
 .shape { flex: none; display: flex; }
 .card-row .shape button { display: flex; align-items: center; gap: 5px; padding: 2px 6px; background: none; color: var(--muted); font-size: 12px; }
 .card-row .shape button:first-child { border-radius: 6px 0 0 6px; }

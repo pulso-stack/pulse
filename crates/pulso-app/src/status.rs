@@ -608,10 +608,11 @@ pub const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "cards.order.about",
-        "To change the order, hold a card and drag it up or down. With the keyboard, go to the handle on the right and press the up or down arrow. With the phone on its side, the clock is Tall (at the left or right edge, whichever is nearer in the list) or Wide (a strip across the screen, in its place); the AI agents card stays at the top or bottom.",
+        "To change the order, hold a card and drag it up or down. With the keyboard, go to the handle on the right and press the up or down arrow. With the phone on its side, the clock and the AI agents card are Tall (at the left or right edge, whichever is nearer in the list) or Wide (across the screen, in their place).",
     ),
     ("cards.order.reset", "Original order"),
-    ("cards.shape", "Clock with the phone on its side"),
+    ("cards.shape.clock", "Clock with the phone on its side"),
+    ("cards.shape.ai", "AI agents with the phone on its side"),
     ("cards.shape.tall", "Tall"),
     ("cards.shape.wide", "Wide"),
     ("cards.move", "Move"),

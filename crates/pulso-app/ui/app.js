@@ -46,7 +46,10 @@
       setText(nodes[i], t(nodes[i].getAttribute('data-text')));
     }
     document.title = t('title');
-    byId('clock-shape').setAttribute('aria-label', t('cards.shape'));
+    var shapes = document.querySelectorAll('.shape');
+    for (var k = 0; k < shapes.length; k += 1) {
+      shapes[k].setAttribute('aria-label', t('cards.shape.' + shapes[k].getAttribute('data-card')));
+    }
     var rows = cardRows();
     for (var j = 0; j < rows.length; j += 1) {
       var name = t('cards.move') + ' ' + t('cards.' + rows[j].getAttribute('data-card'));
@@ -249,8 +252,8 @@
     }
   }
 
-  function renderClockShape(shape) {
-    var choices = byId('clock-shape').querySelectorAll('button');
+  function renderShape(card, shape) {
+    var choices = document.querySelectorAll('.shape[data-card="' + card + '"] button');
     for (var i = 0; i < choices.length; i += 1) {
       choices[i].setAttribute('aria-pressed', String(choices[i].getAttribute('data-value') === shape));
     }
@@ -277,7 +280,7 @@
     var focused = document.activeElement;
     var names = order.split(',');
     for (var i = 0; i < names.length; i += 1) {
-      var row = list.querySelector('[data-card="' + names[i] + '"]');
+      var row = list.querySelector('.card-row[data-card="' + names[i] + '"]');
       if (row) { list.appendChild(row); }
     }
     if (focused && list.contains(focused)) { focused.focus(); }
@@ -423,7 +426,8 @@
       }
     }
     renderOrder(next.settings.cardOrder.join());
-    renderClockShape(next.settings.clockShape);
+    renderShape('clock', next.settings.clockShape);
+    renderShape('ai', next.settings.aiShape);
     var chosen = next.settings.serialTail ? next.settings.serialTail : null;
     setText(byId('value-phone'), next.phone ? phoneText(next.phone) : (chosen || t('value.automatic')));
     setText(byId('value-browser'), next.settings.browser || t('value.automatic'));

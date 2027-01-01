@@ -139,6 +139,7 @@
     },
     "theme": { "type": "string", "minLength": 1 },
     "clockShape": { "type": "string", "minLength": 1 },
+    "aiShape": { "type": "string", "minLength": 1 },
     "order": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 }

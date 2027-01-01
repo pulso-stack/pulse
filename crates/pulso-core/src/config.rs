@@ -15,7 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::atomic;
 use crate::cards::Cards;
 use crate::error::CoreError;
-use crate::model::{CardOrder, ClockShape, Theme};
+use crate::model::{CardOrder, Shape, Theme};
 use crate::validate::{is_valid_package, is_valid_port, is_valid_serial, is_valid_version};
 
 /// Name of the settings file inside `AppPaths::config_dir`.
@@ -122,8 +122,11 @@ pub struct Config {
     #[serde(skip_serializing_if = "CardOrder::is_original")]
     pub card_order: CardOrder,
     /// The shape of the clock with the phone on its side; left out of the file while it is tall.
-    #[serde(skip_serializing_if = "ClockShape::is_tall")]
-    pub clock_shape: ClockShape,
+    #[serde(skip_serializing_if = "Shape::is_tall")]
+    pub clock_shape: Shape,
+    /// The shape of the AI card with the phone on its side; left out of the file while it is wide.
+    #[serde(skip_serializing_if = "Shape::is_wide")]
+    pub ai_shape: Shape,
     /// The built-in theme for the window and dashboard.
     #[serde(skip_serializing_if = "Theme::is_classic")]
     pub theme: Theme,
@@ -148,7 +151,8 @@ impl Default for Config {
             ai_kiro: false,
             cards: Cards::default(),
             card_order: CardOrder::default(),
-            clock_shape: ClockShape::Tall,
+            clock_shape: Shape::Tall,
+            ai_shape: Shape::Wide,
             theme: Theme::Classic,
         }
     }
@@ -286,7 +290,8 @@ mod tests {
             ai_kiro: true,
             cards: Cards::without(&[Card::Clock, Card::Gpu]),
             card_order: CardOrder::from_names("disks,cpu,clock,ram,gpu,net,processes,ai").unwrap(),
-            clock_shape: ClockShape::Wide,
+            clock_shape: Shape::Wide,
+            ai_shape: Shape::Tall,
             theme: Theme::Serra,
         };
         let text = config.to_json().unwrap();
@@ -344,15 +349,18 @@ mod tests {
     }
 
     #[test]
-    fn a_file_without_a_clock_shape_has_the_tall_clock() {
+    fn a_file_without_shapes_has_the_tall_clock_and_the_wide_ai_card() {
         let config = Config::from_json("{}").unwrap();
-        assert!(config.clock_shape.is_tall());
-        assert!(!config.to_json().unwrap().contains("clock_shape"));
-        let wide = Config::from_json(r#"{"clock_shape":"wide"}"#).unwrap();
-        assert_eq!(wide.clock_shape, ClockShape::Wide);
-        for bad in ["\"Wide\"", "\"square\"", "true", "null"] {
-            let text = format!("{{\"clock_shape\": {bad}}}");
-            assert!(Config::from_json(&text).is_err(), "{bad}");
+        assert!(config.clock_shape.is_tall() && config.ai_shape.is_wide());
+        assert!(!config.to_json().unwrap().contains("_shape"));
+        let text = r#"{"clock_shape":"wide","ai_shape":"tall"}"#;
+        let changed = Config::from_json(text).unwrap();
+        assert!(changed.clock_shape.is_wide() && changed.ai_shape.is_tall());
+        for key in ["clock_shape", "ai_shape"] {
+            for bad in ["\"Wide\"", "\"square\"", "true", "null"] {
+                let text = format!("{{\"{key}\": {bad}}}");
+                assert!(Config::from_json(&text).is_err(), "{text}");
+            }
         }
     }
 

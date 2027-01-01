@@ -496,6 +496,7 @@ mod tests {
                 theme: Default::default(),
                 order: Default::default(),
                 clock_shape: Default::default(),
+                ai_shape: crate::model::Shape::Wide,
             }
         }
     }

@@ -129,6 +129,7 @@ impl AppCore {
         cards.set_theme(file_config.theme);
         cards.set_order(file_config.card_order);
         cards.set_clock_shape(file_config.clock_shape);
+        cards.set_ai_shape(file_config.ai_shape);
         Self {
             paths,
             start,
