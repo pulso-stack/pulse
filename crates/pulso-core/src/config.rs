@@ -15,7 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::atomic;
 use crate::cards::Cards;
 use crate::error::CoreError;
-use crate::model::Theme;
+use crate::model::{CardOrder, Theme};
 use crate::validate::{is_valid_package, is_valid_port, is_valid_serial, is_valid_version};
 
 /// Name of the settings file inside `AppPaths::config_dir`.
@@ -118,6 +118,9 @@ pub struct Config {
     pub ai_kiro: bool,
     /// Which cards the dashboard shows (`Cards`: all but Top processes until the user changes it).
     pub cards: Cards,
+    /// The order of the cards on the dashboard; left out of the file while it is the original one.
+    #[serde(skip_serializing_if = "CardOrder::is_original")]
+    pub card_order: CardOrder,
     /// The built-in theme for the window and dashboard.
     #[serde(skip_serializing_if = "Theme::is_classic")]
     pub theme: Theme,
@@ -141,6 +144,7 @@ impl Default for Config {
             ai_codex_sessions: false,
             ai_kiro: false,
             cards: Cards::default(),
+            card_order: CardOrder::default(),
             theme: Theme::Classic,
         }
     }
@@ -277,6 +281,7 @@ mod tests {
             ai_codex_sessions: true,
             ai_kiro: true,
             cards: Cards::without(&[Card::Clock, Card::Gpu]),
+            card_order: CardOrder::from_names("disks,cpu,clock,ram,gpu,net,processes,ai").unwrap(),
             theme: Theme::Serra,
         };
         let text = config.to_json().unwrap();
@@ -320,6 +325,17 @@ mod tests {
         assert!(some.cards.shows(Card::Cpu));
         let empty = Config::from_json("{\"cards\": {}}").unwrap();
         assert_eq!(empty, Config::default());
+    }
+
+    #[test]
+    fn a_file_without_a_card_order_has_the_original_one() {
+        assert!(Config::from_json("{}").unwrap().card_order.is_original());
+        let moved = Config::from_json("{\"card_order\": [\"gpu\", \"clock\"]}").unwrap();
+        assert_eq!(moved.card_order.cards()[..2], [Card::Gpu, Card::Clock]);
+        for bad in ["[\"gpu\", \"gpu\"]", "[\"battery\"]", "\"gpu\"", "null"] {
+            let text = format!("{{\"card_order\": {bad}}}");
+            assert!(Config::from_json(&text).is_err(), "{bad}");
+        }
     }
 
     #[test]

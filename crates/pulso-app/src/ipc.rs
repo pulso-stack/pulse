@@ -49,6 +49,8 @@ pub struct Settings {
     pub browser: Option<String>,
     /// The cards of the dashboard: true while a card is shown.
     pub cards: Cards,
+    /// The order of the cards.
+    pub card_order: pulso_core::model::CardOrder,
     /// The shared theme for the window and the dashboard.
     pub theme: pulso_core::model::Theme,
 }
@@ -170,6 +172,7 @@ pub fn ui_state(core: &AppCore) -> UiState {
         serial_tail: config.serial.as_deref().map(tail),
         browser: config.browser.clone(),
         cards: config.cards,
+        card_order: config.card_order,
         theme: config.theme,
     };
     let view = match core.in_setup() {

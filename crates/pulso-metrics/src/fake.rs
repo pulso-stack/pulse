@@ -63,6 +63,7 @@ impl Sampler for FakeSampler {
             processes: Some(programs()),
             hidden: Vec::new(),
             theme: Default::default(),
+            order: Default::default(),
         }
     }
 }

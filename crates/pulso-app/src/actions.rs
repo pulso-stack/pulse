@@ -66,6 +66,12 @@ pub fn perform(app: &AppHandle, core: &Arc<AppCore>, action: Action) -> Option<S
                 core.cards.set_theme(theme);
             });
         }
+        Action::CardOrder(order) => {
+            core.update_config(|config| {
+                config.card_order = order;
+                core.cards.set_order(order);
+            });
+        }
         Action::ChoosePhone(serial) => {
             core.update_config(|config| config.serial = Some(serial.clone()));
             core.phone(PhoneCommand::Choose(Some(serial)));
@@ -175,6 +181,7 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
         }
         // These arrive as validated actions with values.
         ActionId::SetTheme
+        | ActionId::SetCardOrder
         | ActionId::ChoosePhone
         | ActionId::SetKeepAwake
         | ActionId::SetKeepLandscape

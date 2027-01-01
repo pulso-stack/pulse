@@ -46,6 +46,11 @@
       setText(nodes[i], t(nodes[i].getAttribute('data-text')));
     }
     document.title = t('title');
+    var rows = cardRows();
+    for (var j = 0; j < rows.length; j += 1) {
+      var name = t('cards.move') + ' ' + t('cards.' + rows[j].getAttribute('data-card'));
+      rows[j].querySelector('.grip').setAttribute('aria-label', name);
+    }
   }
 
   function run(action, value) {
@@ -243,6 +248,142 @@
     }
   }
 
+  // --- The order of the cards ---
+  // A row is moved by moving its neighbours around it, so it keeps the pointer and the focus.
+  var list = byId('card-list');
+  var drag = null;          // the row that is held: { row, y, before, moved }
+  var wantedOrder = null;   // the order of the user, until Rust reports the same one
+  var sendingOrder = false;
+
+  function cardRows() { return byId('card-list').querySelectorAll('.card-row'); }
+
+  function shownOrder() {
+    var names = [];
+    var rows = cardRows();
+    for (var i = 0; i < rows.length; i += 1) { names.push(rows[i].getAttribute('data-card')); }
+    return names.join();
+  }
+
+  function showOrder(order) {
+    if (order === shownOrder()) { return; }
+    var focused = document.activeElement;
+    var names = order.split(',');
+    for (var i = 0; i < names.length; i += 1) {
+      var row = list.querySelector('[data-card="' + names[i] + '"]');
+      if (row) { list.appendChild(row); }
+    }
+    if (focused && list.contains(focused)) { focused.focus(); }
+  }
+
+  function renderOrder(order) {
+    if (order === wantedOrder) { wantedOrder = null; }
+    if (drag || wantedOrder !== null) { return; }
+    showOrder(order);
+    byId('card-reset').hidden = order === byId('card-reset').firstElementChild.getAttribute('data-value');
+  }
+
+  // One request at a time, so two quick moves cannot arrive in the wrong order.
+  function sendOrder() {
+    if (sendingOrder || wantedOrder === null) { return; }
+    var order = wantedOrder;
+    sendingOrder = true;
+    run('set_card_order', order).then(function (reply) {
+      sendingOrder = false;
+      if (wantedOrder !== order) { sendOrder(); }
+      else if (reply === null) { wantedOrder = null; }   // refused: the next state puts it back
+    });
+  }
+
+  function keepOrder(row) {
+    var order = shownOrder();
+    var names = order.split(',');
+    var name = row.getAttribute('data-card');
+    setText(byId('card-moved'), t('cards.' + name) + ': ' + (names.indexOf(name) + 1) + ' / ' + names.length);
+    wantedOrder = order;
+    sendOrder();
+  }
+
+  // Moves the row one place up (-1) or down (1); false at the end of the list.
+  function step(row, direction) {
+    var other = direction < 0 ? row.previousElementSibling : row.nextElementSibling;
+    if (!other) { return false; }
+    list.insertBefore(other, direction < 0 ? row.nextElementSibling : row);
+    return true;
+  }
+
+  function dragTo(pageY) {
+    var row = drag.row;
+    var moved = true;
+    while (moved) {
+      var offset = pageY - drag.y;
+      var other = offset < 0 ? row.previousElementSibling : row.nextElementSibling;
+      moved = !!other && Math.abs(offset) > other.offsetHeight / 2;
+      if (moved) {
+        drag.y += (offset < 0 ? -1 : 1) * other.offsetHeight;
+        step(row, offset < 0 ? -1 : 1);
+      }
+    }
+    // The row follows the pointer, but not out of the list.
+    var top = Math.max(-row.offsetTop, Math.min(pageY - drag.y, list.clientHeight - row.offsetTop - row.offsetHeight));
+    row.style.transform = 'translateY(' + top + 'px)';
+  }
+
+  function endDrag(keep) {
+    if (!drag) { return; }
+    var held = drag;
+    drag = null;
+    held.row.classList.remove('dragged');
+    held.row.style.transform = '';
+    if (!held.moved) { return; }
+    // The click that ends a drag must not turn the card on or off.
+    var swallow = function (event) { event.preventDefault(); event.stopPropagation(); };
+    document.addEventListener('click', swallow, true);
+    window.setTimeout(function () { document.removeEventListener('click', swallow, true); }, 0);
+    if (!keep) { showOrder(held.before); }
+    else if (shownOrder() !== held.before) { keepOrder(held.row); }
+  }
+
+  list.addEventListener('pointerdown', function (event) {
+    var row = event.target.closest('.card-row');
+    // A finger on the text scrolls the window; on the handle it drags.
+    var handle = event.target.closest('.grip');
+    if (!row || drag || event.button !== 0 || (event.pointerType === 'touch' && !handle)) { return; }
+    drag = { row: row, id: event.pointerId, y: event.pageY, before: shownOrder(), moved: false };
+  });
+  document.addEventListener('pointermove', function (event) {
+    if (!drag || event.pointerId !== drag.id) { return; }
+    if (!drag.moved) {
+      if (Math.abs(event.pageY - drag.y) < 4) { return; }
+      drag.moved = true;
+      drag.row.classList.add('dragged');
+      try { drag.row.setPointerCapture(event.pointerId); } catch (e) { /* the pointer is gone */ }
+    }
+    if (event.clientY < 24) { window.scrollBy(0, -12); }
+    else if (event.clientY > window.innerHeight - 24) { window.scrollBy(0, 12); }
+    dragTo(event.clientY + window.scrollY);
+  });
+  document.addEventListener('pointerup', function (event) {
+    if (drag && event.pointerId === drag.id) { endDrag(true); }
+  });
+  document.addEventListener('pointercancel', function (event) {
+    if (drag && event.pointerId === drag.id) { endDrag(false); }
+  });
+  list.addEventListener('dragstart', function (event) { event.preventDefault(); });
+  document.addEventListener('keydown', function (event) {
+    if (event.key === 'Escape') { endDrag(false); return; }
+    var handle = event.target.closest('.grip');
+    var directions = { ArrowUp: -1, Home: -1, ArrowDown: 1, End: 1 };
+    if (!handle || drag || !Object.prototype.hasOwnProperty.call(directions, event.key)) { return; }
+    event.preventDefault();
+    var row = handle.closest('.card-row');
+    var moved = step(row, directions[event.key]);
+    if (!moved) { return; }
+    if (event.key === 'Home' || event.key === 'End') {
+      while (moved) { moved = step(row, directions[event.key]); }
+    }
+    keepOrder(row);
+  });
+
   function render(next) {
     state = next;
     setText(byId('status-text'), next.status.text);
@@ -273,6 +414,7 @@
         setChecked('set_card_' + name, next.settings.cards[name]);
       }
     }
+    renderOrder(next.settings.cardOrder.join());
     var chosen = next.settings.serialTail ? next.settings.serialTail : null;
     setText(byId('value-phone'), next.phone ? phoneText(next.phone) : (chosen || t('value.automatic')));
     setText(byId('value-browser'), next.settings.browser || t('value.automatic'));

@@ -117,6 +117,7 @@ fn serve(options: ServeOptions) -> ExitCode {
         shown.set(*card, false);
     }
     let switches = CardSwitches::new(&shown);
+    switches.set_order(options.order);
     let mut sampler: Box<dyn Sampler> = match options.fake_metrics {
         true => Box::new(FakeSampler),
         false => pulso_metrics::system_sampler(&switches),

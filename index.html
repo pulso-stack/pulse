@@ -37,7 +37,11 @@
   /* ---------- Layout ----------
      The user chooses the cards in the Pulso window, so any of them can be missing. The script
      sets these classes on #app: has-top (clock shown), has-ai (AI card shown) and m0 to m6
-     (how many of CPU, Memory, GPU, Network, Top processes and Disks are shown). */
+     (how many of CPU, Memory, GPU, Network, Top processes and Disks are shown). The user chooses
+     the order too: --place is the place of a card in it. Two cards are not like the others: the
+     clock and the AI card. In portrait each of them is a row of its own, in its place (.mixed when
+     that is not "clock, AI card, the others"). In landscape the clock is on the left or on the
+     right (.clock-right) and the AI card below or above (.ai-first). */
   #app {
     height: 100%;
     display: grid;
@@ -53,6 +57,7 @@
     grid-template-columns: 1fr;
     grid-auto-rows: 1fr;
   }
+  #metrics .card { order: var(--place); }
   /* Portrait: clock on top, then the AI card, both as tall as their text; the other cards
      share the rest. */
   @media (orientation: portrait) {
@@ -64,7 +69,13 @@
     /* Up to three cards are stacked. Four to six go in two columns. With four or five, Disks and
        a card that is alone in its row (.wide) take the full width. */
     .m4 #metrics, .m5 #metrics, .m6 #metrics { grid-template-columns: 1fr 1fr; }
-    .m4 #disks, .m5 #disks, .m4 .wide, .m5 .wide { grid-column: 1 / -1; }
+    .wide { grid-column: 1 / -1; }
+    /* The clock or the AI card is between or below the others: all the cards share one grid. The
+       script writes its rows: as high as their text for these two, equal for the others. */
+    #app.mixed { grid-template-rows: var(--rows) !important; }
+    #app.mixed.m4, #app.mixed.m5, #app.mixed.m6 { grid-template-columns: 1fr 1fr; }
+    #app.mixed #metrics { display: contents; }
+    .mixed #top, .mixed #ai { order: var(--place); grid-column: 1 / -1; }
   }
   /* Landscape: clock on the left, the other cards beside it in up to 3 columns, the AI card
      in a row below. */
@@ -89,6 +100,13 @@
     .m2 #metrics, .m4 #metrics { grid-template-columns: 1fr 1fr; }
     .m3 #metrics, .m5 #metrics, .m6 #metrics { grid-template-columns: repeat(3, 1fr); }
     .m5 .last { grid-column: span 2; }
+    #app.has-top.clock-right { grid-template-columns: 3fr 1.2fr; }
+    #app.has-top.clock-right.m1 { grid-template-columns: 1fr 1.2fr; }
+    #app.has-top.clock-right.m2, #app.has-top.clock-right.m4 { grid-template-columns: 2fr 1.2fr; }
+    .clock-right #top { order: 1; }
+    #app.has-ai.clock-right #ai { order: 2; }
+    #app.has-ai.ai-first { grid-template-rows: fit-content(50%) 1fr; }
+    #app.has-ai.ai-first #ai { order: -1; }
   }
 
   .card {
@@ -257,6 +275,11 @@
     [data-theme="aurora"] #app.has-top.has-ai:not(.m0) {
       grid-template-rows: 18% 1fr fit-content(46%);
     }
+    /* The banner is below the cards when the clock comes after them. */
+    [data-theme="aurora"] #app.has-top.clock-right:not(.m0) { grid-template-rows: 1fr 22%; }
+    [data-theme="aurora"] #app.has-top.has-ai.clock-right:not(.m0) { grid-template-rows: 1fr 18% fit-content(46%); }
+    [data-theme="aurora"] #app.has-top.has-ai.ai-first:not(.m0) { grid-template-rows: fit-content(46%) 18% 1fr; }
+    [data-theme="aurora"] #app.has-top.has-ai.ai-first.clock-right:not(.m0) { grid-template-rows: fit-content(46%) 1fr 18%; }
     [data-theme="aurora"] #app:not(.m0) #top {
       display: grid; grid-template-columns: max-content 1fr auto; grid-template-rows: 1fr 1fr;
       column-gap: 18px; text-align: left; padding: 0 10px;
@@ -678,6 +701,9 @@ const METRICS = ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks'];   // also th
 const CHART_OF = { cpu: cpuChart, ram: ramChart, gpu: gpuChart, net: netChart };
 let hiddenCards = ['processes'];   // off until the user turns it on; the first sample says the rest
 let aiShown = false;   // the AI card is on and has something to show
+// The order of the cards: s.order, absent while it is the original one (and on older servers).
+const CARDS = ['clock', 'ai'].concat(METRICS);
+let cardOrder = CARDS;
 const isShown = (name) => hiddenCards.indexOf(name) < 0;
 // Keeps the clock on one line and inside its card, whatever the screen, the font and the 12-hour or
 // 24-hour format: starts from the size in the style sheet and takes off what does not fit.
@@ -692,25 +718,57 @@ function fitClock() {
   const fit = Math.min(size * room / clock.offsetWidth, size - tooTall);
   if (fit < size) clock.style.fontSize = Math.max(28, Math.floor(fit)) + 'px';
 }
-// Shows and hides the cards and tells the style sheet what is left (see "Layout" there).
+// Portrait, two columns: which cards take the full width. A card that is alone in its row does, and
+// so does Disks with four or five cards, where its place leaves no gap. Returns the rows too.
+function portraitRows(order, count) {
+  const wide = [], rows = [];
+  let open = null;   // the card in the left column that still has room beside it
+  const close = () => { if (open) wide.push(open); open = null; };
+  const last = order.filter(name => METRICS.includes(name)).pop();
+  order.forEach(name => {
+    if (!METRICS.includes(name)) {
+      close();
+      rows.push(count ? 'auto' : name === 'clock' ? '1fr' : 'auto');
+    } else if (count < 4) {
+      rows.push('1fr');
+    } else if (name === 'disks' && count < 6 && (!open || name === last)) {
+      close();
+      wide.push(name); rows.push('1fr');
+    } else if (open) {
+      open = null;
+    } else {
+      open = name; rows.push('1fr');
+    }
+  });
+  close();
+  return { wide, rows };
+}
+// Shows and hides the cards, puts them in order and tells the style sheet what is left (see "Layout" there).
 function layout() {
   const app = $('app');
-  const metrics = METRICS.filter(isShown);
-  const count = metrics.length;
   const top = isShown('clock');
+  const order = cardOrder.filter(name => name === 'ai' ? aiShown : isShown(name));
+  const metrics = order.filter(name => METRICS.includes(name));
+  const count = metrics.length;
   $('top').hidden = !top;
   $('ai').hidden = !aiShown;
   $('metrics').hidden = count === 0;
-  $('metrics').classList.toggle('linked', ['cpu', 'ram', 'gpu'].every(isShown));
-  // Portrait, four or five cards: Disks has its own row, and with an odd number of other cards the
-  // last of them is alone in its row. Landscape, five cards: the last one is two columns wide.
-  const small = metrics.filter(name => name !== 'disks');
-  const alone = (count === 4 || count === 5) && small.length % 2 === 1 ? small[small.length - 1] : null;
+  $('metrics').classList.toggle('linked', ['cpu', 'ram', 'gpu'].every(name => metrics.indexOf(name) >= 0 && metrics.indexOf(name) < 3));
+  // Landscape, five cards: the last one is two columns wide.
+  const portrait = portraitRows(order, count);
   METRICS.forEach(name => {
     $(name).hidden = !isShown(name);
-    $(name).classList.toggle('wide', name === alone);
+    $(name).classList.toggle('wide', portrait.wide.includes(name));
     $(name).classList.toggle('last', name === metrics[count - 1]);
   });
+  CARDS.forEach(name => $(name === 'clock' ? 'top' : name).style.setProperty('--place', cardOrder.indexOf(name)));
+  app.style.setProperty('--rows', portrait.rows.join(' '));
+  const usual = order.filter(name => !METRICS.includes(name)).sort((a, b) => CARDS.indexOf(a) - CARDS.indexOf(b)).concat(metrics);
+  app.classList.toggle('mixed', order.join() !== usual.join());
+  // Landscape: the clock goes to the side it is nearer to in the order.
+  const before = metrics.filter(name => cardOrder.indexOf(name) < cardOrder.indexOf('clock')).length;
+  app.classList.toggle('clock-right', top && before * 2 > count);
+  app.classList.toggle('ai-first', order.length > 1 && order[0] === 'ai');
   app.classList.toggle('has-top', top);
   app.classList.toggle('has-ai', aiShown);
   for (let n = 0; n <= METRICS.length; n++) app.classList.toggle('m' + n, n === count);
@@ -720,6 +778,14 @@ function layout() {
     ? 'No AI agent to show right now.'
     : 'Every card is turned off. Turn one on in the Pulso window.';
   charts.forEach(c => c.draw());
+}
+// Names this page does not know are left out, and a card that is not named goes to the end.
+function setOrder(order) {
+  const named = Array.isArray(order) ? CARDS.filter(name => order.includes(name)).sort((a, b) => order.indexOf(a) - order.indexOf(b)) : [];
+  const next = named.concat(CARDS.filter(name => !named.includes(name)));
+  if (next.join() === cardOrder.join()) return;
+  cardOrder = next;
+  layout();
 }
 function setCards(hidden, programs) {
   const next = Array.isArray(hidden) ? hidden.map(String) : [];
@@ -735,6 +801,7 @@ layout();
 /* ================= Data update ================= */
 function render(s) {
   setTheme(s.theme);
+  setOrder(s.order);
   setCards(s.hidden, s.processes);
   if (isShown('clock')) $('host').textContent = s.host || '';
   // Settle the height of the AI rows before sizing the charts and gauges.

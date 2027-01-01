@@ -76,6 +76,23 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .switch { display: flex; align-items: flex-start; gap: 8px; margin: 6px 0; }
 .switch input { margin-top: 4px; }
 
+/* The cards: a row can be held and dragged, or moved with the arrow keys from its handle. */
+#card-list { position: relative; margin: 8px 0; }
+.card-row { display: flex; align-items: center; border-radius: 6px; cursor: grab; user-select: none; }
+.card-row:hover { background: var(--bg); }
+.card-row .switch { flex: 1; margin: 0; padding: 4px 4px 4px 2px; cursor: inherit; }
+.card-row input { cursor: pointer; }
+.card-row .grip {
+  flex: none; width: 36px; height: 30px; padding: 0; border: none; cursor: inherit; touch-action: none;
+  background: radial-gradient(circle, var(--muted) 1.5px, transparent 2px) center / 6px 6px round;
+  background-clip: content-box; padding: 6px 12px;
+}
+.card-row.dragged {
+  position: relative; z-index: 1; cursor: grabbing; background: var(--bg);
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 16px rgba(0, 0, 0, .35);
+}
+.unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
+
 .values { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; }
 .values dt { color: var(--muted); }
 .values dd { margin: 0; overflow-wrap: anywhere; }

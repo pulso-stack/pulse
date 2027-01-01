@@ -1,19 +1,19 @@
-//! Which cards the dashboard page shows (issue #27, first step: every card can be hidden and
-//! shown again; the order is fixed).
+//! Which cards the dashboard page shows, and in what order (issue #27).
 //!
-//! The choice lives in Pulso's settings ([`Cards`], the `cards` object of `config.json`) and is
+//! The choice lives in Pulso's settings ([`Cards`], the `cards` object of `config.json`, and
+//! [`CardOrder`], its `card_order` list) and is
 //! shared with the collector through [`CardSwitches`], so a switch in the window reaches the
 //! phone with the next sample. [`with_cards`] wraps the sampler: it lists the hidden cards in
 //! the optional `hidden` key of `/api/stats` and empties their sections with [`hide`], so the
 //! data of a hidden card is never sent. The page (`index.html`) reads `hidden` and lays out
-//! the cards that are left.
+//! the cards that are left; `order` tells it where each card goes.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Card, Net, Ram, Stats, Theme};
+use crate::model::{Card, CardOrder, Net, Ram, Stats, Theme};
 use crate::sampler::Sampler;
 
 /// The `cards` object of the settings file: one key per card, true while the card is shown.
@@ -96,11 +96,13 @@ impl Cards {
     }
 }
 
-/// The hidden cards as the window and the collector share them: one bit per card.
+/// What the window and the collector share: the hidden cards (one bit per card), their order and
+/// the theme.
 #[derive(Debug)]
 pub struct CardSwitches {
     hidden: AtomicU8,
     theme: Mutex<Theme>,
+    order: Mutex<CardOrder>,
 }
 
 // One bit for each card.
@@ -120,12 +122,18 @@ impl CardSwitches {
         Arc::new(Self {
             hidden: AtomicU8::new(hidden),
             theme: Mutex::default(),
+            order: Mutex::default(),
         })
     }
 
     /// Update the appearance without restarting the collector.
     pub fn set_theme(&self, theme: Theme) {
         *self.theme.lock().unwrap_or_else(|e| e.into_inner()) = theme;
+    }
+
+    /// Puts the cards in this order from the next sample on.
+    pub fn set_order(&self, order: CardOrder) {
+        *self.order.lock().unwrap_or_else(|e| e.into_inner()) = order;
     }
 
     /// Shows or hides `card` from the next sample on.
@@ -191,6 +199,11 @@ impl Sampler for WithCards {
             .theme
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        stats.order = *self
+            .switches
+            .order
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         stats
     }
 }
@@ -254,6 +267,7 @@ mod tests {
             }]),
             hidden: Vec::new(),
             theme: Default::default(),
+            order: Default::default(),
         }
     }
 
@@ -412,6 +426,32 @@ mod tests {
                 assert!(check_document(&json, level).is_empty());
             }
         }
+    }
+
+    #[test]
+    fn the_order_follows_the_next_sample_and_has_no_key_while_it_is_the_original() {
+        let switches = CardSwitches::new(&Cards::without(&[Card::Gpu]));
+        let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
+        let json = serde_json::to_string(&sampler.sample(0)).unwrap();
+        assert!(!json.contains("\"order\""));
+        let order = CardOrder::from_names("net,clock,gpu,cpu,ram,ai,disks,processes").unwrap();
+        switches.set_order(order);
+        let stats = sampler.sample(1);
+        assert_eq!(stats.order, order);
+        // The place of a hidden card is kept, and the list of hidden cards stays as it was.
+        assert_eq!(stats.hidden, [Card::Gpu]);
+        let json = serde_json::to_string(&stats).unwrap();
+        assert!(
+            json.contains(r#""order":["net","clock","gpu","cpu","ram","ai","disks","processes"]"#)
+        );
+        for level in [Level::V0Compat, Level::Strict] {
+            assert!(check_document(&json, level).is_empty());
+        }
+        // The strict contract refuses a list with a card twice.
+        let twice = json.replace("\"net\",\"clock\"", "\"net\",\"net\"");
+        assert!(!check_document(&twice, Level::Strict).is_empty());
+        switches.set_order(CardOrder::default());
+        assert!(sampler.sample(2).order.is_original());
     }
 
     #[test]

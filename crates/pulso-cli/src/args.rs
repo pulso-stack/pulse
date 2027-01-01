@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use pulso_core::config::PortSetting;
 use pulso_core::contract::Level;
-use pulso_core::model::Card;
+use pulso_core::model::{Card, CardOrder};
 use pulso_core::validate::{is_valid_package, is_valid_serial, parse_port};
 
 /// Help text, printed for `--help` and after a usage error.
@@ -15,11 +15,12 @@ pulso-headless: the Pulso server, collector and phone loop without any UI (CI to
 Serve the dashboard until the process is stopped:
   pulso-headless [--port auto|N] [--serial S] [--browser PACKAGE] [--keep-phone]
                  [--allow-emulator] [--fake-metrics] [--ai-dir DIR] [--hide-cards LIST]
-                 [--top-processes]
+                 [--card-order LIST] [--top-processes]
   --ai-dir DIR adds the AI agent sessions found in DIR (the state files written by
   pulso --ai-hook) to /api/stats.
   --hide-cards LIST hides dashboard cards, as the switches of the Pulso window do. LIST is
   card names with commas between them: clock, ai, cpu, ram, gpu, net, processes, disks.
+  --card-order LIST puts the cards in this order. LIST names every card once, as above.
   --top-processes shows the card with the names of the busiest programs. It is hidden without
   this option, as in a new installation.
 
@@ -71,6 +72,8 @@ pub struct ServeOptions {
     pub ai_dir: Option<PathBuf>,
     /// `--hide-cards LIST`: the dashboard cards that are not shown.
     pub hidden: Vec<Card>,
+    /// `--card-order LIST`: the order of the dashboard cards.
+    pub order: CardOrder,
     /// `--top-processes`: show the card of the busiest programs (off otherwise).
     pub top_processes: bool,
 }
@@ -99,6 +102,7 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
             "--browser" => options.browser = Some(package(value_of(arg, &mut rest)?)?),
             "--ai-dir" => options.ai_dir = Some(PathBuf::from(value_of(arg, &mut rest)?)),
             "--hide-cards" => options.hidden = cards(&value_of(arg, &mut rest)?)?,
+            "--card-order" => options.order = order(&value_of(arg, &mut rest)?)?,
             other => return Err(format!("unknown argument: {other}")),
         }
         serving_flags |= is_serving_flag(arg);
@@ -131,6 +135,7 @@ fn is_serving_flag(arg: &str) -> bool {
         "--fake-metrics",
         "--ai-dir",
         "--hide-cards",
+        "--card-order",
         "--top-processes",
     ];
     flags.contains(&arg)
@@ -164,6 +169,11 @@ fn cards(text: &str) -> Result<Vec<Card>, String> {
         }
     }
     Ok(named)
+}
+
+fn order(text: &str) -> Result<CardOrder, String> {
+    CardOrder::from_names(text)
+        .ok_or_else(|| "--card-order must name every card exactly once".to_string())
 }
 
 fn serial(text: String) -> Result<String, String> {
@@ -211,6 +221,8 @@ mod tests {
             "ai-state",
             "--hide-cards",
             "disks,clock",
+            "--card-order",
+            "disks,ai,cpu,ram,gpu,net,processes,clock",
             "--top-processes",
         ];
         let expected = ServeOptions {
@@ -222,6 +234,7 @@ mod tests {
             fake_metrics: true,
             ai_dir: Some(PathBuf::from("ai-state")),
             hidden: vec![Card::Disks, Card::Clock],
+            order: CardOrder::from_names("disks,ai,cpu,ram,gpu,net,processes,clock").unwrap(),
             top_processes: true,
         };
         assert_eq!(parse_words(&words), Ok(Mode::Serve(expected)));
@@ -231,13 +244,15 @@ mod tests {
 
     #[test]
     fn values_are_checked_against_their_grammar() {
-        let bad: [&[&str]; 15] = [
+        let bad: [&[&str]; 17] = [
             &["--ai-dir"],
             &["--hide-cards"],
             &["--hide-cards", ""],
             &["--hide-cards", "gpu,"],
             &["--hide-cards", "gpu,gpu"],
             &["--hide-cards", "GPU"],
+            &["--card-order"],
+            &["--card-order", "gpu,cpu"],
             &["--port", "80"],
             &["--port", "8080x"],
             &["--port", "65536"],
@@ -310,6 +325,7 @@ mod tests {
             "--print-page-hash",
             "--ai-dir",
             "--hide-cards",
+            "--card-order",
         ];
         for flag in flags {
             assert!(USAGE.contains(flag), "{flag}");

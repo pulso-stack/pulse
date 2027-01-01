@@ -76,6 +76,10 @@ pub struct Stats {
     /// Dashboard appearance. Absent on older servers and for the original style.
     #[serde(default, skip_serializing_if = "Theme::is_classic")]
     pub theme: Theme,
+    /// The order of the cards, every card once. Optional and added after v0: absent while the
+    /// user keeps the original order.
+    #[serde(default, skip_serializing_if = "CardOrder::is_original")]
+    pub order: CardOrder,
 }
 
 /// Processor usage in percent.
@@ -213,6 +217,59 @@ impl Card {
     /// The card with this name.
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|card| card.as_str() == name)
+    }
+}
+
+/// The order of the cards on the dashboard: every card exactly once. In JSON it is a list of card
+/// names. A list that names a card twice is refused; a card it does not name (one added by a newer
+/// Pulso) goes to the end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Vec<Card>", into = "Vec<Card>")]
+pub struct CardOrder([Card; Card::ALL.len()]);
+
+impl Default for CardOrder {
+    fn default() -> Self {
+        Self(Card::ALL)
+    }
+}
+
+impl CardOrder {
+    /// True for the order Pulso starts with.
+    pub fn is_original(&self) -> bool {
+        *self == Self::default()
+    }
+
+    /// The cards, first to last.
+    pub fn cards(&self) -> &[Card] {
+        &self.0
+    }
+
+    /// Reads card names with commas between them. Every card must be there exactly once.
+    pub fn from_names(text: &str) -> Option<Self> {
+        let named: Option<Vec<Card>> = text.split(',').map(Card::from_name).collect();
+        let named = named.filter(|cards| cards.len() == Card::ALL.len())?;
+        Self::try_from(named).ok()
+    }
+}
+
+impl TryFrom<Vec<Card>> for CardOrder {
+    type Error = &'static str;
+
+    fn try_from(named: Vec<Card>) -> Result<Self, Self::Error> {
+        let twice = |(index, card): (usize, &Card)| named[..index].contains(card);
+        if named.iter().enumerate().any(twice) {
+            return Err("the card order names a card twice");
+        }
+        let missing = Card::ALL.iter().filter(|card| !named.contains(card));
+        let all: Vec<Card> = named.iter().chain(missing).copied().collect();
+        let all = <[Card; Card::ALL.len()]>::try_from(all);
+        all.map(Self).map_err(|_| "the card order is not complete")
+    }
+}
+
+impl From<CardOrder> for Vec<Card> {
+    fn from(order: CardOrder) -> Self {
+        order.0.to_vec()
     }
 }
 
@@ -367,6 +424,7 @@ mod tests {
             processes: None,
             hidden: Vec::new(),
             theme: Default::default(),
+            order: Default::default(),
         }
     }
 
@@ -433,6 +491,40 @@ mod tests {
         }
         assert_eq!(Card::from_name("Clock"), None);
         assert_eq!(Card::from_name(""), None);
+    }
+
+    #[test]
+    fn a_card_order_holds_every_card_once() {
+        let original = CardOrder::default();
+        assert_eq!(original.cards(), Card::ALL);
+        assert!(original.is_original());
+        let names = "disks,ai,cpu,ram,gpu,net,processes,clock";
+        let moved = CardOrder::from_names(names).unwrap();
+        assert!(!moved.is_original());
+        assert_eq!(moved.cards()[0], Card::Disks);
+        let text = serde_json::to_string(&moved).unwrap();
+        assert_eq!(text, format!("[\"{}\"]", names.replace(',', "\",\"")));
+        assert_eq!(serde_json::from_str::<CardOrder>(&text).unwrap(), moved);
+
+        // A file written before a card existed: the card goes to the end.
+        let older: CardOrder = serde_json::from_str("[\"net\",\"clock\"]").unwrap();
+        assert_eq!(older.cards()[..3], [Card::Net, Card::Clock, Card::Ai]);
+        assert_eq!(older.cards().len(), Card::ALL.len());
+
+        for bad in ["[\"cpu\",\"cpu\"]", "[\"battery\"]", "\"cpu\"", "{}", "[0]"] {
+            assert!(serde_json::from_str::<CardOrder>(bad).is_err(), "{bad}");
+        }
+        let twice = "disks,ai,cpu,ram,gpu,net,processes,disks";
+        for bad in [
+            "",
+            "cpu",
+            "cpu,",
+            twice,
+            "Clock,ai,cpu,ram,gpu,net,processes,disks",
+        ] {
+            assert_eq!(CardOrder::from_names(bad), None, "{bad}");
+        }
+        assert_eq!(CardOrder::from_names(&format!("{names},cpu")), None);
     }
 
     #[test]

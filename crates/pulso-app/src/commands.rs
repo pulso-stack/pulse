@@ -7,7 +7,7 @@
 //! the closed enum [`Action`] before anything happens. Unknown names and malformed values are
 //! refused.
 
-use pulso_core::model::{Card, Theme};
+use pulso_core::model::{Card, CardOrder, Theme};
 use pulso_core::validate;
 use serde::Deserialize;
 
@@ -99,10 +99,12 @@ pub enum ActionId {
     SetCard(Card),
     /// Pick one built-in theme.
     SetTheme,
+    /// Put the cards of the dashboard in another order (value: every card name, with commas).
+    SetCardOrder,
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 44] = [
+pub const ACTIONS: [(ActionId, &str); 45] = [
     (ActionId::SetTheme, "set_theme"),
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
@@ -147,6 +149,7 @@ pub const ACTIONS: [(ActionId, &str); 44] = [
     (ActionId::SetCard(Card::Net), "set_card_net"),
     (ActionId::SetCard(Card::Processes), "set_card_processes"),
     (ActionId::SetCard(Card::Disks), "set_card_disks"),
+    (ActionId::SetCardOrder, "set_card_order"),
 ];
 
 impl ActionId {
@@ -174,6 +177,8 @@ pub enum Action {
     Switch(ActionId, bool),
     /// Apply a built-in appearance.
     Theme(Theme),
+    /// The new order of the cards.
+    CardOrder(CardOrder),
 }
 
 /// Why the window's request was refused.
@@ -218,6 +223,10 @@ impl Action {
                     .map(Self::Theme)
                     .map_err(|_| ActionError::BadValue)
             }
+            ActionId::SetCardOrder => value
+                .and_then(CardOrder::from_names)
+                .map(Self::CardOrder)
+                .ok_or(ActionError::BadValue),
             ActionId::ChoosePhone => match value {
                 Some(serial) if validate::is_valid_serial(serial) => {
                     Ok(Self::ChoosePhone(serial.to_string()))
@@ -240,6 +249,7 @@ impl Action {
             Self::Plain(id) | Self::Switch(id, _) => *id,
             Self::ChoosePhone(_) => ActionId::ChoosePhone,
             Self::Theme(_) => ActionId::SetTheme,
+            Self::CardOrder(_) => ActionId::SetCardOrder,
         }
     }
 }
@@ -344,6 +354,34 @@ mod tests {
         assert_eq!(unknown, Err(ActionError::Unknown));
         // The window reads the state of every card switch from `settings.cards`.
         assert!(script.contains("setChecked('set_card_' + name, next.settings.cards[name]);"));
+    }
+
+    #[test]
+    fn a_card_order_names_every_card_once() {
+        let names: Vec<&str> = Card::ALL.iter().map(|card| card.as_str()).collect();
+        let original = names.join(",");
+        assert!(original.len() <= MAX_INPUT);
+        let parsed = Action::parse("set_card_order", Some(&original));
+        assert_eq!(parsed, Ok(Action::CardOrder(CardOrder::default())));
+        let turned: Vec<&str> = names.iter().rev().copied().collect();
+        let action = Action::parse("set_card_order", Some(&turned.join(","))).unwrap();
+        assert_eq!(action.id(), ActionId::SetCardOrder);
+        for bad in [None, Some(""), Some("cpu"), Some("cpu,cpu"), Some("on")] {
+            let refused = Action::parse("set_card_order", bad);
+            assert_eq!(refused, Err(ActionError::BadValue));
+        }
+        // The window has one row with a handle for each card, in the original order, and the
+        // button that restores this order.
+        let html = include_str!("../ui/index.html");
+        let rows: Vec<&str> = html
+            .split("class=\"card-row\" data-card=\"")
+            .skip(1)
+            .filter_map(|rest| rest.split('"').next())
+            .collect();
+        assert_eq!(rows, names);
+        assert_eq!(html.matches("class=\"grip\"").count(), names.len());
+        let button = format!("data-action=\"set_card_order\" data-value=\"{original}\"");
+        assert_eq!(html.matches(button.as_str()).count(), 1);
     }
 
     #[test]

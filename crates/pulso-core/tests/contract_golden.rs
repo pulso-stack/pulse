@@ -65,6 +65,7 @@ fn sample() -> Stats {
         processes: None,
         hidden: Vec::new(),
         theme: Default::default(),
+        order: Default::default(),
     }
 }
 
