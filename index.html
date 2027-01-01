@@ -376,6 +376,135 @@
   [data-theme="blocos"] #gpu { background: #ffaf85; }
   [data-theme="blocos"] #metrics .title { text-transform: none; letter-spacing: 0; }
   [data-theme="blocos"] #cores { display: none; }
+  /* Blueprint, Transit, Hi-Fi and Riso (.inks): the same parts, each theme with its own fonts and a few
+     inks. --fig is the font of the figures, --up the second ink, --title the titles. A session that
+     waits fills its whole row, so it is louder than one that is done. */
+  [data-theme="blueprint"] {
+    --bg: #1d4fa6; --card: transparent; --border: #e3ebfb; --text: #fff; --muted: #d2dffa; --title: #d2dffa;
+    --cpu: #fff; --ram: #fff; --gpu: #ffd84d; --down: #fff; --up: #ffd84d; --track: transparent;
+    --wait: #ffd84d; --on-wait: #14366f; --alert: #ffc2b5; --on-alert: #4a1208; --ok: #ffd84d; --on-ok: #14366f; --work: #fff;
+    --fig: casual, "Ink Free", "Segoe Print", "Chalkboard SE", "Comic Sans MS", cursive; --fig-weight: 400; --fig-space: 0;
+    --body: sans-serif-condensed, "Roboto Condensed", "Bahnschrift", system-ui, sans-serif;
+    --label: ui-monospace, Consolas, "Roboto Mono", monospace; --label-weight: 400; --round: 0px;
+  }
+  [data-theme="transit"] {
+    --bg: #fff; --card: transparent; --border: #111; --text: #111; --muted: #5f5f5f; --title: #111;
+    --cpu: #111; --ram: #111; --gpu: #e30613; --down: #111; --up: #e30613; --track: #e0e0e0;
+    --wait: #e30613; --on-wait: #fff; --alert: #e30613; --on-alert: #fff; --ok: #e30613; --on-ok: #fff; --work: #111;
+    --fig: sans-serif-black, "Arial Black", "Helvetica Neue", system-ui, sans-serif; --fig-weight: 900; --fig-space: -.05em;
+    --body: "Helvetica Neue", Roboto, Arial, sans-serif; --label: var(--body); --label-weight: 800; --round: 0px;
+  }
+  [data-theme="hifi"] {
+    --bg: #bfc3c7; --card: #17120d; --border: #6f747a; --text: #ffb23e; --muted: #c08a3c; --title: #c08a3c;
+    --cpu: #ffb23e; --ram: #ffb23e; --gpu: #ffb23e; --down: #ffb23e; --up: #ff5b3a; --track: #3a2a15;
+    --wait: #ff5b3a; --on-wait: #17120d; --alert: #ff5b3a; --on-alert: #17120d; --ok: transparent; --on-ok: #ffb23e; --work: #ffb23e;
+    --fig: ui-monospace, Consolas, "Roboto Mono", monospace; --fig-weight: 400; --fig-space: 0;
+    --body: var(--fig); --label: system-ui, "Segoe UI", sans-serif; --label-weight: 400; --round: 2px;
+  }
+  [data-theme="riso"] {
+    --bg: #0e3a2d; --card: #0e3a2d; --border: #ff4fa8; --text: #fff4e6; --muted: #8fc4b2; --title: #ff6db7;
+    --cpu: #ff4fa8; --ram: #ff4fa8; --gpu: #19c2b4; --down: #ff6db7; --up: #19c2b4; --track: #1f5a47;
+    --wait: #ff6db7; --on-wait: #0a2a20; --alert: #ff6db7; --on-alert: #0a2a20; --ok: #19c2b4; --on-ok: #0a2a20; --work: #ff6db7;
+    --fig: sans-serif-black, "Arial Black", system-ui, sans-serif; --fig-weight: 900; --fig-space: -.02em;
+    --body: system-ui, "Segoe UI", Roboto, sans-serif; --label: var(--fig); --label-weight: 900; --round: 99px;
+  }
+  .inks body { font-family: var(--body); }
+  .inks .card { border-radius: 0; }
+  .inks .title { font-family: var(--label); font-weight: var(--label-weight); color: var(--title); }
+  .inks #metrics .title { font-weight: var(--label-weight); color: var(--title); }
+  .inks #clock, .inks #metrics .value, .inks .process-row b, .inks .ai-window .used {
+    font-family: var(--fig); font-weight: var(--fig-weight); letter-spacing: var(--fig-space);
+  }
+  /* A font can be higher than its line: only the line counts when the script looks for what fits. */
+  .inks #clock { overflow-y: clip; }
+  .inks .process-row b { line-height: 1; }
+  .inks #date { color: var(--text); }
+  .inks #uptime { font-family: var(--body); font-weight: 400; color: var(--muted); }
+  .inks #metrics .value small { color: var(--muted); font-weight: inherit; letter-spacing: 0; }
+  .inks #gpuValue span { font-size: .85em; color: var(--up); }
+  .inks #gpuValue span.hot { display: inline-block; padding: 0 .14em; line-height: 1; background: var(--alert); color: var(--on-alert); text-shadow: none; }
+  .inks #gpuValue .hot small { color: inherit; }
+  .inks #cores { display: none; }
+  .inks .process-row:first-child b { color: var(--up); }
+  .inks .disk-row .label { line-height: 1.15; }
+  .inks .ai-window .reset { overflow: hidden; text-overflow: ellipsis; }
+  .inks .bar { background: var(--track); }
+  .inks .bar, .inks .bar div { border-radius: var(--round); }
+  .inks .bar div { background: var(--cpu); }
+  .inks .bar div.full, .inks .bar div.ahead { background: var(--up); }
+  .inks #status { border-radius: var(--round); background: var(--ok); color: var(--on-ok); }
+  .inks #status::before { content: ""; display: inline-block; width: .55em; height: .55em; margin-right: .4em; border-radius: 50%; background: currentColor; vertical-align: .07em; }
+  .inks #status.off { background: var(--alert); color: var(--on-alert); }
+  .inks #status.off::before { background: none; box-shadow: inset 0 0 0 1.5px currentColor; }
+  .inks .pill, .inks #aiCount { border-radius: var(--round); background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px currentColor; }
+  .inks .ai-row.working .pill { background: transparent; color: var(--work); }
+  .inks .ai-row.done .pill { background: var(--ok); color: var(--on-ok); box-shadow: none; }
+  .inks .ai-row.waiting { background: var(--wait); color: var(--on-wait); font-weight: 700; box-shadow: -5px 0 0 var(--wait), 5px 0 0 var(--wait); }
+  .inks .ai-row.waiting + .ai-row.waiting { background: linear-gradient(var(--on-wait) 1px, var(--wait) 1px); }
+  .inks .ai-row.waiting .tag, .inks .ai-row.waiting .note { color: inherit; }
+  .inks .ai-row.waiting .pill { background: var(--on-wait); color: var(--wait); box-shadow: none; }
+  .inks #ai.waiting { border-color: var(--wait); background: var(--card); }
+  .inks #ai.waiting .title { color: var(--wait); }
+  .inks #app.boxes #ai.waiting #aiCount { background: var(--wait); color: var(--on-wait); box-shadow: none; }
+  .inks #turn { border-color: var(--text); }
+  [data-theme="blueprint"] body {
+    background: linear-gradient(#ffffff12 1px, transparent 1px) 4px 4px / 12px 12px,
+                linear-gradient(90deg, #ffffff12 1px, transparent 1px) 4px 4px / 12px 12px, var(--bg);
+  }
+  [data-theme="blueprint"] .title { font-size: 12px; letter-spacing: .1em; }
+  [data-theme="blueprint"] #cpu .title::before { content: "01 / "; }
+  [data-theme="blueprint"] #ram .title::before { content: "02 / "; }
+  [data-theme="blueprint"] #gpu .title::before { content: "03 / "; }
+  [data-theme="blueprint"] #net .title::before { content: "04 / "; }
+  [data-theme="blueprint"] #disks .title::before { content: "05 / "; }
+  [data-theme="blueprint"] #ai .title::before { content: "06 / "; }
+  [data-theme="blueprint"] #processes .title::before { content: "07 / "; }
+  /* Title, value and chart beside each other: the room is for the value. */
+  [data-theme="blueprint"] #app.low .card .title::before { content: none; }
+  .inks .low #gpuValue span { font-size: .65em; }
+  [data-theme="blueprint"] #host { font-family: var(--label); letter-spacing: .08em; }
+  [data-theme="blueprint"] .bar { box-shadow: inset 0 0 0 1px var(--border); }
+  [data-theme="blueprint"] #ai.waiting { outline: 2px solid var(--wait); outline-offset: -2px; }
+  /* Transit: a black rule above each card, no box. The clock is the black bar of the board. */
+  [data-theme="transit"] .card { border: 0; border-top: 3px solid var(--border); }
+  [data-theme="transit"] #app .card:not(#top) { padding-left: 0 !important; padding-right: 0 !important; }
+  [data-theme="transit"] .title, [data-theme="transit"] #metrics .title { text-transform: none; letter-spacing: 0; }
+  [data-theme="transit"] #top { background: #111; --text: #fff; --muted: #b4b4b4; color: #fff; }
+  [data-theme="transit"] .ai-row.waiting .name { padding-left: 5px; }
+  [data-theme="transit"] #status.off { background: #fff; color: #c00410; }
+  /* Hi-Fi: dark windows in a brushed metal plate. */
+  [data-theme="hifi"] body {
+    background: repeating-linear-gradient(90deg, #ffffff14 0 1px, transparent 1px 3px),
+                linear-gradient(105deg, #a8acb1, #d3d6d9 38%, #b7bbc0 64%, #dadde0), var(--bg);
+  }
+  [data-theme="hifi"] .card { border-width: 1.5px; border-radius: 4px; box-shadow: inset 0 0 10px #000; }
+  [data-theme="hifi"] #clock, [data-theme="hifi"] .value { text-shadow: 0 0 .3em #ffb23e80; }
+  [data-theme="hifi"] #upValue { text-shadow: 0 0 .3em #ff5b3a80; }
+  [data-theme="hifi"] #gpuValue span:not(.hot) { color: var(--text); }
+  [data-theme="hifi"] .title, [data-theme="hifi"] #metrics .title { letter-spacing: .16em; }
+  [data-theme="hifi"] #status:not(.off) { box-shadow: inset 0 0 0 1px currentColor; }
+  [data-theme="hifi"] .ai-row.done .pill { background: var(--text); color: var(--on-wait); }
+  [data-theme="hifi"] .process-row:first-child b { color: var(--text); }
+  [data-theme="hifi"] .disk-row .label span { font-size: .85em; }
+  [data-theme="hifi"] .ai-window { font-size: 11px; }
+  [data-theme="hifi"] #cpuChart { border-radius: 2px; }
+  /* The metal would shine through the windows. */
+  [data-theme="hifi"] .disconnected .card:not(#top) { opacity: 1; }
+  [data-theme="hifi"] .disconnected .card:not(#top) > * { opacity: .35; }
+  [data-theme="hifi"] #empty { color: #17120d; }
+  [data-theme="hifi"] #turn { background: var(--card); }
+  /* Riso: two inks, the second one printed a little beside the first. */
+  [data-theme="riso"] .card { border-width: 1.5px; border-radius: 8px; box-shadow: 4px 4px 0 var(--up); }
+  [data-theme="riso"] .bar, [data-theme="riso"] .bar div, [data-theme="riso"] .bar div.full, [data-theme="riso"] .bar div.ahead {
+    --dot: var(--track); border-radius: 0;
+    background: radial-gradient(circle closest-side, var(--dot) 88%, transparent) 0 0 / 6.5px 100% repeat-x;
+  }
+  [data-theme="riso"] .process-row b { color: var(--title); }
+  [data-theme="riso"] .bar div { --dot: var(--cpu); }
+  [data-theme="riso"] .bar div.full { --dot: var(--up); }
+  [data-theme="riso"] .ai-window .bar div { --dot: var(--up); }
+  [data-theme="riso"] .ai-window .bar div.full, [data-theme="riso"] .ai-window .bar div.ahead { --dot: var(--cpu); }
+  [data-theme="riso"] .ai-row.waiting { border-radius: 2px; }
   @media (orientation: landscape) and (max-height: 540px), (orientation: portrait) and (max-height: 850px) {
     [data-theme] #metrics .card:not(.meter) { padding: 6px 9px; }
     [data-theme] #metrics .value { font-size: clamp(22px, 6vmin, 33px); }
@@ -664,13 +793,15 @@ setInterval(updateClock, 1000);
 
 /* Theme artwork stays local. Paint once per theme or size, not once per sample. */
 let theme = 'classic', artKey = '';
+const INKS = ['blueprint', 'transit', 'hifi', 'riso'];   // they share the .inks rules and inkChart()
 function setTheme(value) {
-  const next = ['aurora', 'orbita', 'serra', 'terminal', 'blocos'].includes(value) ? value : 'classic';
+  const next = ['aurora', 'orbita', 'serra', 'terminal', 'blocos'].concat(INKS).includes(value) ? value : 'classic';
   if (next === theme) return;
   theme = next;
   const root = document.documentElement;
   if (theme === 'classic') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', theme);
+  root.classList.toggle('inks', INKS.includes(theme));
   document.querySelector('meta[name="theme-color"]').content = cssVar('--bg');
 }
 function paintClock() {
@@ -739,13 +870,135 @@ function gauge(ctx, w, h, value, color) {
 
 /* ================= Sparklines (last 60 s) ================= */
 const POINTS = 60;
+// The charts of Blueprint, Transit, Hi-Fi and Riso: the CPU card has one of its own in each theme, the
+// memory and the GPU a bar of the value now.
+function inkChart(ctx, w, h, chart) {
+  const d = chart.data[0], last = d[d.length - 1], ink = cssVar(chart.series[0].color), second = cssVar('--up');
+  if (chart.canvas.id !== 'cpuChart') levelBar(ctx, w, h, last, ink, getComputedStyle(chart.canvas.parentElement).flexDirection === 'row');
+  else if (theme === 'hifi') needle(ctx, w, h, last);
+  else if (theme === 'blueprint') peakLine(ctx, w, h, d, ink, second);
+  else columns(ctx, w, h, chart, ink, second);
+}
+// Below the text of the card, or beside it in the middle of the row.
+function levelBar(ctx, w, h, value, ink, row) {
+  if (h < 3) return;
+  const high = Math.min(h, 8), y = row ? (h - high) / 2 : Math.min(2, h - high);
+  const share = Math.min(1, Math.max(0, (value || 0) / 100)), track = cssVar('--track');
+  if (theme === 'riso') {
+    const count = Math.max(1, Math.floor(w / 6.5)), full = share ? Math.max(1, Math.round(share * count)) : 0;
+    for (let i = 0; i < count; i++) {
+      ctx.fillStyle = i < full ? ink : track;
+      ctx.beginPath(); ctx.arc(i * 6.5 + 3.25, y + high / 2, Math.min(2.5, high / 2), 0, 2 * Math.PI); ctx.fill();
+    }
+  } else if (theme === 'hifi') {
+    ctx.lineCap = 'round'; ctx.lineWidth = high * .7;
+    const line = (to, color) => { ctx.strokeStyle = color; ctx.beginPath(); ctx.moveTo(high / 2, y + high / 2); ctx.lineTo(Math.max(high / 2, to - high / 2), y + high / 2); ctx.stroke(); };
+    line(w, track);
+    if (share) line(w * share, ink);
+  } else {
+    ctx.fillStyle = track; ctx.fillRect(0, y, w, high);
+    ctx.fillStyle = ink; ctx.fillRect(0, y, w * share, high);
+    if (theme === 'blueprint') { ctx.strokeStyle = cssVar('--border'); ctx.lineWidth = 1; ctx.strokeRect(.5, y + .5, w - 1, high - 1); }
+  }
+}
+// Blueprint: the line of the last minute, measured like a part in a drawing.
+function peakLine(ctx, w, h, d, ink, second) {
+  const label = w >= 110 && h >= 40, top = label ? 16 : 3, bottom = h >= 30 ? h - 7 : h - 2;
+  const y = (v) => bottom - v / 100 * (bottom - top), step = w / (POINTS - 1);
+  if (h >= 30) {
+    ctx.strokeStyle = cssVar('--border'); ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(0, h - .5); ctx.lineTo(w, h - .5);
+    for (let i = 0; i <= 12; i++) { const x = Math.min(w - .5, Math.max(.5, w * i / 12)); ctx.moveTo(x, h); ctx.lineTo(x, h - 4); }
+    ctx.stroke();
+  }
+  const known = d.filter(v => v != null);
+  if (!known.length) return;
+  const peak = Math.max(...known), at = y(peak);
+  ctx.strokeStyle = ctx.fillStyle = second; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(.5, at - 4); ctx.lineTo(.5, at + 4); ctx.moveTo(w - .5, at - 4); ctx.lineTo(w - .5, at + 4); ctx.stroke();
+  ctx.setLineDash([5, 3]); ctx.beginPath(); ctx.moveTo(0, at); ctx.lineTo(w, at); ctx.stroke(); ctx.setLineDash([]);
+  if (label) { ctx.font = '13px ' + cssVar('--fig'); ctx.textAlign = 'right'; ctx.fillText('peak ' + Math.round(peak) + '% · 60 s', w - 8, at - 4); }
+  ctx.strokeStyle = ink; ctx.lineWidth = 1.6; ctx.lineJoin = 'round'; ctx.beginPath();
+  let pen = false;
+  d.forEach((v, j) => {
+    if (v == null) { pen = false; return; }
+    const x = w - (d.length - 1 - j) * step;
+    if (pen) ctx.lineTo(x, y(v)); else ctx.moveTo(x, y(v));
+    pen = true;
+  });
+  ctx.stroke();
+}
+// Transit: bars, the last one in the second ink. Riso: columns of dots with a line over them. On a narrow
+// card a column stands for more than one second; its seconds stay the same while it moves to the left.
+function columns(ctx, w, h, chart, ink, second) {
+  const d = chart.data[0], first = chart.total - d.length, dots = theme === 'riso';
+  const each = Math.ceil((dots ? 5.4 : 4) * POINTS / w), pitch = w * each / POINTS, newest = Math.floor((chart.total - 1) / each);
+  const tops = new Map();
+  d.forEach((v, j) => { const n = Math.floor((first + j) / each); if (v != null) tops.set(n, Math.max(v, tops.get(n) || 0)); });
+  const cell = Math.min(pitch, 9), rows = Math.max(1, Math.floor(h / cell));
+  tops.forEach((v, n) => {
+    const x = w - (newest - n + 1) * pitch;
+    if (x < -1) return;
+    ctx.fillStyle = ink;
+    if (!dots) {
+      if (n === newest) ctx.fillStyle = second;
+      const high = Math.max(1, v / 100 * h);
+      ctx.fillRect(x, h - high, pitch * .74, high);
+      return;
+    }
+    for (let i = Math.max(1, Math.round(v / 100 * rows)); i > 0; i--) {
+      ctx.beginPath(); ctx.arc(x + pitch / 2, h - (i - .5) * cell, cell * .38, 0, 2 * Math.PI); ctx.fill();
+    }
+  });
+  if (!dots) return;
+  ctx.strokeStyle = second; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.beginPath();
+  let pen = false;
+  d.forEach((v, j) => {
+    const x = w - ((newest + 1) * each - first - j - .5) * w / POINTS, y = h - 1.5 - v / 100 * (h - 3);
+    if (v == null || x < 0) { pen = false; return; }
+    if (pen) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    pen = true;
+  });
+  ctx.stroke();
+}
+// Hi-Fi: a needle over a printed scale. Where there is no height for the arc, the needle moves along a
+// straight scale, like the one of a tuner.
+function needle(ctx, w, h, value) {
+  const ink = '#1a1510', red = '#b3200f', share = Math.min(1, Math.max(0, (value || 0) / 100));
+  ctx.fillStyle = '#f1dda6'; ctx.fillRect(0, 0, w, h);
+  const line = (x1, y1, x2, y2, color, width) => { ctx.strokeStyle = color; ctx.lineWidth = width; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); };
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  if (h < 44 || w < 90) {
+    for (let i = 0; i <= 20; i++) { const x = 6 + (w - 12) * i / 20; line(x, h, x, h - h * (i % 5 ? .3 : .5), i < 15 ? ink : red, 1); }
+    line(6 + (w - 12) * share, 1, 6 + (w - 12) * share, h, red, 2);
+    return;
+  }
+  const half = Math.PI * .28, font = Math.min(13, Math.max(9, Math.min(h * .11, w * .045)));
+  const r = Math.min((w / 2 - font * 2.4) / Math.sin(half), (h - font * 2) / (1 - Math.cos(half) + .26));
+  // The pivot is below the plate, or on it when the plate is high.
+  const arc = r * 1.26 - r * Math.cos(half), top = font * 1.7 + Math.max(0, (h - font * 1.7 - arc) / 2.6), px = w / 2, py = top + r;
+  const at = (part, radius) => [px + radius * Math.sin(half * (2 * part - 1)), py - radius * Math.cos(half * (2 * part - 1))];
+  ctx.font = font + 'px ' + cssVar('--label');
+  for (let i = 0; i <= 20; i++) {
+    const color = i < 15 ? ink : red, major = i % 5 === 0;
+    line(...at(i / 20, r), ...at(i / 20, r * (major ? .9 : .94)), color, major ? 1.6 : 1.2);
+    if (major) { ctx.fillStyle = color; ctx.fillText(String(i * 5), ...at(i / 20, r + font * .95)); }
+  }
+  ctx.fillStyle = ink;
+  if (r > 70) { ctx.font = font * 1.25 + 'px ' + cssVar('--label'); ctx.fillText('VU', px, top + r * .42); }
+  ctx.save(); ctx.beginPath(); ctx.rect(0, 0, w, h); ctx.clip();
+  line(px, py, ...at(share, r * .97), ink, 1.8);
+  ctx.beginPath(); ctx.arc(px, py, Math.max(4, r * .05), 0, 2 * Math.PI); ctx.fill();
+  ctx.restore();
+}
 class Chart {
   // series: [{color}], max: fixed number (e.g. 100) or null for automatic scale
   constructor(canvas, series, max) {
     this.canvas = canvas; this.series = series; this.max = max;
     this.data = series.map(() => []);
+    this.total = 0;   // samples since the start
   }
   add(values) {
+    this.total++;
     values.forEach((v, i) => {
       const d = this.data[i];
       d.push(v == null ? null : v);
@@ -779,6 +1032,7 @@ class Chart {
       gauge(ctx, w, h, last, cssVar(this.series[0].color));
       return;
     }
+    if (INKS.includes(theme) && c.id !== 'netChart') { inkChart(ctx, w, h, this); return; }
     if (theme === 'terminal') {
       ctx.strokeStyle = '#2b4157'; ctx.lineWidth = 1;
       ctx.beginPath();
@@ -815,7 +1069,7 @@ class Chart {
       });
       if (first) return;
       ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.lineJoin = 'round'; ctx.stroke();
-      if (theme === 'terminal' || theme === 'serra') return;
+      if (theme === 'terminal' || theme === 'serra' || INKS.includes(theme)) return;
       // Soft fill under the line
       ctx.lineTo(lastX, h); ctx.lineTo(firstX, h); ctx.closePath();
       if (theme === 'aurora') {

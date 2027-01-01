@@ -453,6 +453,10 @@ mod tests {
             Theme::Serra,
             Theme::Terminal,
             Theme::Blocos,
+            Theme::Blueprint,
+            Theme::Transit,
+            Theme::Hifi,
+            Theme::Riso,
             Theme::Classic,
         ] {
             switches.set_theme(theme);
