@@ -67,7 +67,14 @@
   <details id="cards" class="panel">
     <summary data-text="cards.title"></summary>
     <p class="small" data-text="cards.about"></p>
-    <p class="small" data-text="cards.order.about"></p>
+    <div class="screen-bar">
+      <span id="screen-side" class="seg" role="group"><button type="button" data-side="landscape" data-text="cards.side.landscape" aria-pressed="true"></button><button type="button" data-side="portrait" data-text="cards.side.portrait" aria-pressed="false"></button></span>
+      <button type="button" id="screen-auto" data-text="cards.boxes.automatic" hidden></button>
+    </div>
+    <div id="screen-room"><div id="screen"></div></div>
+    <p class="small" data-text="cards.boxes.about"></p>
+    <p id="boxes-about" class="small" data-text="cards.boxes.list" hidden></p>
+    <p id="order-about" class="small" data-text="cards.order.about"></p>
     <div id="card-list">
       <div class="card-row" data-card="clock"><label class="switch"><input type="checkbox" data-action="set_card_clock"><span data-text="cards.clock"></span></label><span class="shape" role="group" data-card="clock"><button type="button" data-action="set_clock_shape" data-value="tall" data-text="cards.shape.tall" aria-pressed="true"></button><button type="button" data-action="set_clock_shape" data-value="wide" data-text="cards.shape.wide" aria-pressed="false"></button></span><button type="button" class="grip"></button></div>
       <div class="card-row" data-card="ai"><label class="switch"><input type="checkbox" data-action="set_card_ai"><span data-text="cards.ai"></span></label><span class="shape" role="group" data-card="ai"><button type="button" data-action="set_ai_shape" data-value="tall" data-text="cards.shape.tall" aria-pressed="false"></button><button type="button" data-action="set_ai_shape" data-value="wide" data-text="cards.shape.wide" aria-pressed="true"></button></span><button type="button" class="grip"></button></div>
@@ -170,6 +177,7 @@
     <button type="button" data-action="quit" data-text="footer.quit"></button>
   </footer>
 </main>
+<script src="arrange.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

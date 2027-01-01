@@ -16,8 +16,10 @@ use crate::native;
 use crate::opener::{self, Target};
 use crate::status;
 
-/// Size of the window (plan 4.3: about 420 x 580).
+/// Size of the window when it is shown for the first time (plan 4.3: about 420 x 580).
 const SIZE: (f64, f64) = (420.0, 580.0);
+/// The user can make it larger, to arrange the cards with more room, but not smaller than this.
+const MIN_SIZE: (f64, f64) = (380.0, 420.0);
 
 /// Arguments for the WebView2 browser process (Windows; ignored elsewhere). Setting them
 /// replaces wry's defaults, so the first switch repeats them (no mini menu, no PDF menu, no
@@ -79,11 +81,12 @@ pub fn show_now(app: &AppHandle) -> Result<(), String> {
     log::info!("lifecycle: creating the window");
     #[cfg(feature = "ci-hooks")]
     ci_hold_event_loop(app);
+    let (width, height) = first_size(app.state::<Arc<AppCore>>().config().window_size);
     let built = WebviewWindowBuilder::new(app, MAIN_WINDOW, WebviewUrl::App("index.html".into()))
         .title(status::WINDOW_TITLE)
-        .inner_size(SIZE.0, SIZE.1)
-        .resizable(false)
-        .maximizable(false)
+        .inner_size(width, height)
+        .min_inner_size(MIN_SIZE.0, MIN_SIZE.1)
+        .resizable(true)
         .center()
         .devtools(false)
         .additional_browser_args(BROWSER_ARGS)
@@ -132,11 +135,39 @@ fn ci_hold_event_loop(app: &AppHandle) {
     }
 }
 
+/// The size the window had when it was closed, or the usual one. A size no screen has is not used.
+fn first_size(kept: Option<[u16; 2]>) -> (f64, f64) {
+    let Some([width, height]) = kept.map(|size| size.map(f64::from)) else {
+        return SIZE;
+    };
+    let usable = (MIN_SIZE.0..=8000.0).contains(&width) && (MIN_SIZE.1..=8000.0).contains(&height);
+    if usable { (width, height) } else { SIZE }
+}
+
+/// Remembers the size of the window, unless it is maximized or still the usual one.
+fn keep_size(core: &AppCore, window: &WebviewWindow) {
+    let another = window.is_maximized().unwrap_or(true) || window.is_minimized().unwrap_or(true);
+    if another || core.selftest.is_some() {
+        return;
+    }
+    let (Ok(size), Ok(scale)) = (window.inner_size(), window.scale_factor()) else {
+        return;
+    };
+    let size = size.to_logical::<u16>(scale);
+    let kept = Some([size.width, size.height]);
+    let now = first_size(core.config().window_size);
+    if first_size(kept) != now {
+        core.update_config(|config| config.window_size = kept);
+    }
+}
+
 /// The first close shows the "still running" hint inside the window instead of closing it.
 fn watch_close(app: &AppHandle, window: &WebviewWindow) {
     let core: Arc<AppCore> = app.state::<Arc<AppCore>>().inner().clone();
+    let closing = window.clone();
     window.on_window_event(move |event| match event {
         WindowEvent::CloseRequested { api, .. } => {
+            keep_size(&core, &closing);
             // The hint is already on screen: a second X counts as its OK and closes.
             if core.close_hint.load(Ordering::SeqCst) {
                 core.close_hint_done();
@@ -176,6 +207,15 @@ pub fn close(app: &AppHandle) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_opens_with_the_size_it_was_closed_with() {
+        assert_eq!(first_size(None), SIZE);
+        assert_eq!(first_size(Some([900, 700])), (900.0, 700.0));
+        for odd in [[0, 0], [379, 700], [900, 419], [8001, 700], [900, u16::MAX]] {
+            assert_eq!(first_size(Some(odd)), SIZE, "{odd:?}");
+        }
+    }
 
     #[test]
     fn browser_args_keep_wry_defaults_and_stop_background_traffic() {

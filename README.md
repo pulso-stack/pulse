@@ -191,7 +191,15 @@ but Top processes are on at first. Turn a card off and it disappears from the ph
 seconds; the cards that are left share the screen. Turn it on to get it back. While a card is off,
 Pulso does not send its data to the page (for the clock card, that is the computer name).
 
-**You choose their order too.** In the same list, hold a card and drag it up or down. With the
+**You put them where you want.** The small picture of the phone in the same place shows every card as a
+box. Drag a card to move it, and its borders or corners to change its size, as with a window. The other
+cards make room and fill what is left empty, so nothing is ever covered. Each direction of the phone,
+**On its side** and **Upright**, keeps its own arrangement, and **Automatic layout** goes back to the
+one of Pulso. With the keyboard, go to a box: the arrow keys move it, and Shift with the arrow keys
+changes its size. The Pulso window can be made larger for this. In a small box a card shows less: the
+chart goes first, and the value always stays.
+
+**Or only their order, in the automatic layout.** In the same list, hold a card and drag it up or down. With the
 keyboard, go to the handle on its right and press the up or down arrow. The phone follows within two
 seconds, Pulso remembers the order, and **Original order** puts it back. With the phone upright the
 cards follow the list from top to bottom. On its side there is less height, and you choose the

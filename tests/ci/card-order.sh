@@ -35,7 +35,7 @@ echo "Chrome: $("$chrome" --version)"
 run_page() {
   "$chrome" --headless=new --no-sandbox --disable-gpu --no-first-run --no-default-browser-check \
     --disable-extensions --allow-file-access-from-files --enable-logging=stderr --v=0 --virtual-time-budget=40000 \
-    --user-data-dir="$out/profile-$1" --window-size=1000,900 \
+    --user-data-dir="$out/profile-$1" --window-size=1000,1600 \
     --dump-dom "file://$out/$1.html" > "$out/$1.dom" 2> "$out/$1.log" || true
   sed -n '/<pre id="result"/,/<\/pre>/p' "$out/$1.dom" | sed -e 's/<[^>]*>//g' -e '/^$/d' > "$out/$1.txt"
   echo "--- $1"
@@ -44,7 +44,7 @@ run_page() {
 failed=0
 
 # --- The window ------------------------------------------------------------------------------
-cp "$root/crates/pulso-app/ui/app.js" "$root/crates/pulso-app/ui/app.css" "$out/"
+cp "$root/crates/pulso-app/ui/app.js" "$root/crates/pulso-app/ui/arrange.js" "$root/crates/pulso-app/ui/app.css" "$out/"
 cat > "$out/window-before.html" <<'EOF'
 <script>
 var calls = [], refuse = false;
@@ -53,7 +53,7 @@ var state = {
   status: { key: 'x', text: 'x', dot: 'ok', buttons: [] }, view: 'status', rows: [], helpPanel: false,
   phone: null, port: 8080, platform: 'windows', version: 'x', closeHint: false, selftest: false,
   ai: { places: [], found: false, waiting: 'off', usage: 'off' },
-  settings: { theme: 'classic', cards: {}, cardOrder: cards.slice(), clockShape: 'tall', aiShape: 'wide' }
+  settings: { theme: 'classic', cards: {}, cardOrder: cards.slice(), clockShape: 'tall', aiShape: 'wide', cardBoxes: {} }
 };
 cards.forEach(function (name) { state.settings.cards[name] = true; });
 window.__TAURI__ = { core: { invoke: function (command, args) {

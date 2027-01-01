@@ -130,6 +130,9 @@ pub struct Config {
     /// The user's own boxes for the cards; left out of the file while the page arranges them.
     #[serde(skip_serializing_if = "Boxes::is_empty")]
     pub card_boxes: Boxes,
+    /// Width and height of the Pulso window, when the user changed them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window_size: Option<[u16; 2]>,
     /// The built-in theme for the window and dashboard.
     #[serde(skip_serializing_if = "Theme::is_classic")]
     pub theme: Theme,
@@ -157,6 +160,7 @@ impl Default for Config {
             clock_shape: Shape::Tall,
             ai_shape: Shape::Wide,
             card_boxes: Boxes::default(),
+            window_size: None,
             theme: Theme::Classic,
         }
     }
@@ -297,6 +301,7 @@ mod tests {
             clock_shape: Shape::Wide,
             ai_shape: Shape::Tall,
             card_boxes: serde_json::from_str(r#"{"landscape":{"cpu":[0,0,5000,9000]}}"#).unwrap(),
+            window_size: Some([800, 700]),
             theme: Theme::Serra,
         };
         let text = config.to_json().unwrap();

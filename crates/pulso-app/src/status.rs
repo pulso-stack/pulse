@@ -610,6 +610,22 @@ pub const TEXTS: &[(&str, &str)] = &[
         "cards.order.about",
         "To change the order, hold a card and drag it up or down. With the keyboard, go to the handle on the right and press the up or down arrow. With the phone on its side, the clock and the AI agents card are Tall (at the left or right edge, whichever is nearer in the list) or Wide (across the screen, in their place).",
     ),
+    ("cards.side", "Direction of the phone"),
+    ("cards.side.landscape", "On its side"),
+    ("cards.side.portrait", "Upright"),
+    ("cards.boxes.automatic", "Automatic layout"),
+    (
+        "cards.boxes.about",
+        "Drag a card to move it, and its borders or corners to change its size. The others make room. Esc cancels, and Alt turns the snapping off.",
+    ),
+    (
+        "cards.boxes.list",
+        "The cards are where you put them. The list turns them on and off; Automatic layout brings its order back.",
+    ),
+    (
+        "cards.box.keys",
+        "The arrow keys move it, Shift and the arrow keys change its size.",
+    ),
     ("cards.order.reset", "Original order"),
     ("cards.shape.clock", "Clock with the phone on its side"),
     ("cards.shape.ai", "AI agents with the phone on its side"),

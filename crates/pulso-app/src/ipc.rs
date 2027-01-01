@@ -55,6 +55,8 @@ pub struct Settings {
     pub clock_shape: pulso_core::model::Shape,
     /// The shape of the AI card with the phone on its side.
     pub ai_shape: pulso_core::model::Shape,
+    /// The user's own boxes for the cards.
+    pub card_boxes: pulso_core::model::Boxes,
     /// The shared theme for the window and the dashboard.
     pub theme: pulso_core::model::Theme,
 }
@@ -179,6 +181,7 @@ pub fn ui_state(core: &AppCore) -> UiState {
         card_order: config.card_order,
         clock_shape: config.clock_shape,
         ai_shape: config.ai_shape,
+        card_boxes: config.card_boxes.clone(),
         theme: config.theme,
     };
     let view = match core.in_setup() {

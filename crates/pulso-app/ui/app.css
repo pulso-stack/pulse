@@ -31,7 +31,7 @@ body {
   color: var(--text);
 }
 
-main { padding: 16px 18px 12px; }
+main { max-width: 1160px; margin: 0 auto; padding: 16px 18px 12px; }
 h1 { margin: 16px 0 8px; font-size: 17px; }
 
 .status-line { display: flex; align-items: flex-start; gap: 10px; }
@@ -102,6 +102,37 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
   position: relative; z-index: 1; cursor: grabbing; background: var(--bg);
   box-shadow: 0 0 0 1px var(--accent), 0 6px 16px rgba(0, 0, 0, .35);
 }
+/* The screen of the phone: every card is a box that is moved and resized like a window. */
+.screen-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 10px 0 8px; }
+.seg { display: flex; }
+.screen-bar button { padding: 3px 10px; font-size: 13px; }
+.seg button { color: var(--muted); background: none; }
+.seg button:first-child { border-radius: 6px 0 0 6px; }
+.seg button:last-child { border-left: none; border-radius: 0 6px 6px 0; }
+.seg button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--bg); font-weight: 600; }
+#screen-room { display: flex; justify-content: center; }
+#screen { box-sizing: content-box; position: relative; border: 3px solid var(--line); border-radius: 12px; background: var(--bg); overflow: hidden; touch-action: none; user-select: none; }
+.box, .landing { position: absolute; border-radius: 6px; }
+.box { display: flex; align-items: center; justify-content: center; padding: 0 4px; border: 1px solid var(--line); background: var(--panel); font-size: 12px; line-height: 1.2; text-align: center; overflow: hidden; }
+.box span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.box[data-card="clock"] { font-weight: 700; }
+.box:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.box.hot, .box.held { border-color: var(--accent); }
+.box i { display: none; position: absolute; width: 6px; height: 6px; background: var(--accent); }
+.box.hot i, .box.held i { display: block; }
+.box .nw { left: 0; top: 0; } .box .ne { right: 0; top: 0; } .box .sw { left: 0; bottom: 0; } .box .se { right: 0; bottom: 0; }
+.box.held { z-index: 2; box-shadow: 0 6px 16px rgba(0, 0, 0, .35); opacity: .92; }
+.landing { border: 2px dashed var(--accent); z-index: 1; }
+#screen.moving .box:not(.held) { transition: left .16s ease-out, top .16s ease-out, width .16s ease-out, height .16s ease-out; }
+#screen[data-part="move"] { cursor: move; }
+#screen[data-part="n"], #screen[data-part="s"] { cursor: ns-resize; }
+#screen[data-part="e"], #screen[data-part="w"] { cursor: ew-resize; }
+#screen[data-part="nw"], #screen[data-part="se"] { cursor: nwse-resize; }
+#screen[data-part="ne"], #screen[data-part="sw"] { cursor: nesw-resize; }
+/* With boxes the list only turns cards on and off. */
+.own-boxes .grip, .own-boxes .shape, .own-boxes #card-reset { visibility: hidden; }
+.own-boxes #card-reset { display: none; }
+.own-boxes .card-row { cursor: default; }
 .unseen { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 
 .values { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 8px 0; }
