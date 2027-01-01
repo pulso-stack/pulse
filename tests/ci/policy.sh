@@ -221,6 +221,20 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+section "Workflows: a run on main is never cancelled by the next push"
+
+# With one group for the branch, two merges in a row leave the first commit of main without
+# results, and the group also drops what waits in its queue. A group of its own avoids both.
+for wf in .github/workflows/*.yml; do
+  wf_text="$(tr -d '\r' < "$wf")"
+  sed -n '/^on:/,/^[a-z]*:/p' <<< "$wf_text" | grep -q -E '^  push:' || continue
+  sed -n '/^on:/,/^permissions:/p' <<< "$wf_text" | grep -q -E 'branches: \[main\]' || continue
+  grep -q -E '^  cancel-in-progress: true' <<< "$wf_text" || continue
+  grep -q -E '^  group: .*\|\| github\.run_id \}\}$' <<< "$wf_text" ||
+    fail "$wf" 1 "the concurrency group must end in '|| github.run_id' (pushes to main)"
+done
+
+# ---------------------------------------------------------------------------
 section "App: every phase of tests/ui-windows.ps1 runs in exactly one part, and every part runs"
 
 # The parts are named in three places that must agree: the values of -Part, the phase table of
