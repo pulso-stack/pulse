@@ -5,11 +5,12 @@
 #
 # 1. The window (crates/pulso-app/ui): a card is dragged by its handle and by its text, a drag is
 #    cancelled, a card is moved with the keyboard, a refused order is put back, and "Original order"
-#    works. A drag must not turn a card on or off.
+#    works. A drag must not turn a card on or off. The two buttons for the shape of the clock work and
+#    do not move or switch its row.
 # 2. The dashboard page (index.html), on a phone in portrait and in landscape, with every theme and
 #    several orders: the cards are where the order says, inside the screen and not over each other.
-#    In landscape the clock is at the left or right as the first or last card, and a strip between
-#    the others anywhere else, with its texts and the values of the cards not cut off.
+#    In landscape a tall clock is at the left or right, and a wide one is a strip in its place, also
+#    as the first or last card, with its texts and the values of the cards not cut off.
 #    A control first: the page without the rule that places the cards must be reported.
 #
 # Both run from a copy (a `file:` page) with two scripts added, one that answers the page's requests
@@ -51,17 +52,18 @@ var state = {
   status: { key: 'x', text: 'x', dot: 'ok', buttons: [] }, view: 'status', rows: [], helpPanel: false,
   phone: null, port: 8080, platform: 'windows', version: 'x', closeHint: false, selftest: false,
   ai: { places: [], found: false, waiting: 'off', usage: 'off' },
-  settings: { theme: 'classic', cards: {}, cardOrder: cards.slice() }
+  settings: { theme: 'classic', cards: {}, cardOrder: cards.slice(), clockShape: 'tall' }
 };
 cards.forEach(function (name) { state.settings.cards[name] = true; });
 window.__TAURI__ = { core: { invoke: function (command, args) {
   return new Promise(function (done, fail) {
     setTimeout(function () {
-      if (command === 'get_texts') { done([['cards.clock', 'Clock'], ['cards.move', 'Move']]); return; }
+      if (command === 'get_texts') { done([['cards.clock', 'Clock'], ['cards.move', 'Move'], ['cards.shape', 'Shape']]); return; }
       if (command === 'get_state') { done(JSON.parse(JSON.stringify(state))); return; }
       calls.push(args.action + '=' + args.value);
       if (refuse) { fail('no'); return; }
       if (args.action === 'set_card_order') { state.settings.cardOrder = args.value.split(','); }
+      if (args.action === 'set_clock_shape') { state.settings.clockShape = args.value; }
       done({ text: null });
     }, 30);
   });
@@ -114,6 +116,12 @@ cat > "$out/window-after.html" <<'EOF'
   lines.push('original order offered: ' + !document.getElementById('card-reset').hidden);
   await step('original', function () { document.querySelector('#card-reset button').click(); });
   lines.push('original order offered: ' + !document.getElementById('card-reset').hidden);
+  var shape = function () {
+    return Array.from(document.querySelectorAll('#clock-shape button')).map(function (el) { return el.dataset.value + '=' + el.getAttribute('aria-pressed'); }).join(' ');
+  };
+  lines.push('shape: ' + shape() + ', name: ' + document.getElementById('clock-shape').getAttribute('aria-label'));
+  await step('wide', function () { document.querySelector('#clock-shape [data-value="wide"]').click(); });
+  lines.push('shape: ' + shape() + ', clock card on: ' + row('clock').querySelector('input').checked);
   var result = document.createElement('pre');
   result.id = 'result';
   result.textContent = '\n' + lines.join('\n') + '\n';
@@ -140,6 +148,9 @@ refused: net cpu ai ram gpu processes clock disks | set_card_order=clock,net,cpu
 original order offered: true
 original: clock ai cpu ram gpu net processes disks | set_card_order=clock,ai,cpu,ram,gpu,net,processes,disks
 original order offered: false
+shape: tall=true wide=false, name: Shape
+wide: clock ai cpu ram gpu net processes disks | set_clock_shape=wide
+shape: tall=false wide=true, clock card on: true
 EOF
 run_page window
 # The first move with the keys is sent at once and the last one after it, or only the last one.
@@ -181,13 +192,14 @@ setTimeout(function () {
     'cpu,ram,gpu,net,ai,processes,disks,clock'
   ];
   var hidden = [['processes'], [], ['processes', 'gpu'], ['clock', 'processes'], ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks']];
+  [undefined, 'wide'].forEach(function (shape) {
   [undefined, 'aurora', 'orbita', 'serra', 'terminal', 'blocos'].forEach(function (theme) {
     orders.forEach(function (order) {
       hidden.forEach(function (off) {
         cases += 1;
-        sample.theme = theme; sample.hidden = off; sample.order = order && order.split(',');
+        sample.clockShape = shape; sample.theme = theme; sample.hidden = off; sample.order = order && order.split(',');
         render(sample); render(sample); fitClock();
-        var bad = function (what) { problems.push([theme || 'classic', order || 'original', 'without ' + off.join('+'), what].join(' / ')); };
+        var bad = function (what) { problems.push([shape || 'tall', theme || 'classic', order || 'original', 'without ' + off.join('+'), what].join(' / ')); };
         var want = (order ? order.split(',') : CARDS).filter(function (name) { return off.indexOf(name) < 0; });
         var boxes = want.map(function (name) {
           var box = document.getElementById(name === 'clock' ? 'top' : name).getBoundingClientRect();
@@ -211,11 +223,12 @@ setTimeout(function () {
         }
         if (!portrait && at('clock') && others.length) {
           var list = order ? order.split(',') : CARDS, place = list.indexOf('clock'), clock = at('clock');
-          if (place === 0 || place === list.length - 1) {
+          if (!shape) {
+            var right = others.filter(function (box) { return list.indexOf(box.name) < place; }).length * 2 > others.length;
             // On a large screen the clock of Aurora is a banner: above the cards, or below them.
             var banner = theme === 'aurora' && innerWidth >= 700 && innerHeight >= 550;
             var start = banner ? 'top' : 'left', end = banner ? 'bottom' : 'right';
-            if (others.some(function (box) { return place ? box[end] > clock[start] : box[start] < clock[end]; })) bad('the clock is not at the ' + (place ? end : start));
+            if (others.some(function (box) { return right ? box[end] > clock[start] : box[start] < clock[end]; })) bad('the clock is not at the ' + (right ? end : start));
           } else {
             if (clock.right - clock.left < innerWidth - 30 || clock.bottom - clock.top > innerHeight / 4) bad('the clock is not a strip');
             if (others.some(function (box) { return list.indexOf(box.name) < place ? box.bottom > clock.top : box.top < clock.bottom; })) bad('the clock is not in its place');
@@ -232,6 +245,7 @@ setTimeout(function () {
       });
     });
   });
+  });
   // A damaged list: unknown, repeated and missing names.
   sample.hidden = []; sample.order = ['battery', 'net', 'net', 7, 'clock'];
   render(sample);
@@ -239,6 +253,10 @@ setTimeout(function () {
   sample.order = 'cpu';
   render(sample);
   if (cardOrder.join() !== CARDS.join()) problems.push('a list that is none gives ' + cardOrder.join());
+  // A shape this page does not know is the tall one, and so is none (an older server).
+  sample.clockShape = 'round';
+  render(sample);
+  if (clockShape !== 'tall') problems.push('an unknown shape gives ' + clockShape);
   window.parent.postMessage(['viewport=' + innerWidth + 'x' + innerHeight, 'cases=' + cases, 'problems=' + problems.length].concat(problems.slice(0, 20)).join('\n'), '*');
 }, 500);
 </script>
@@ -271,7 +289,7 @@ window.addEventListener('message', function (event) {
 EOF
   run_page "$name"
   problems="$(sed -n 's/^problems=//p' "$out/$name.txt")"
-  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=210' "$out/$name.txt" || [ -z "$problems" ]; then
+  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=420' "$out/$name.txt" || [ -z "$problems" ]; then
     echo "::error title=Card order::The page did not run all its cases ($name)."
     tail -n 20 "$out/$name.log"
     failed=1

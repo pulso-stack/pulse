@@ -127,6 +127,17 @@ setTimeout(function () {
   ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue', 'aiTitle'].forEach(function (id) {
     check(document.getElementById(id), id);
   });
+  // With the wide clock the cards are low: a small line is whole or not there, never cut in half.
+  var checkInfo = function (name) {
+    if (!document.querySelector('#app.strip')) return;
+    ['ramInfo', 'gpuInfo'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (getComputedStyle(el).visibility === 'hidden') return;
+      if (el.clientHeight < el.scrollHeight - 2) cut.push(name + id);
+      check(el, name + id);
+    });
+  };
+  checkInfo('');
   var rows = document.querySelectorAll('#aiList .ai-row, #aiList .bar');
   rows.forEach(function (el, i) { check(el, 'ai' + (i + 1)); });
   // A text that does not fit its line ends in dots, or runs out of its box.
@@ -167,6 +178,7 @@ setTimeout(function () {
       ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue'].forEach(function (id) {
         check(document.getElementById(id), name + '-' + id);
       });
+      checkInfo(name + '-');
     });
   }
   window.parent.postMessage([
@@ -363,8 +375,8 @@ measure landscape-both
 check_page landscape-both 12
 before="$out/before.html"
 
-# The clock as a strip between the cards.
-sed 's/"ready":true/"ready":true,"order":["ai","cpu","ram","clock","gpu","net","processes","disks"]/' "$out/before.html" > "$out/before-strip.html"
+# The wide clock, a strip between the cards.
+sed 's/"ready":true/"ready":true,"clockShape":"wide","order":["ai","cpu","ram","clock","gpu","net","processes","disks"]/' "$out/before.html" > "$out/before-strip.html"
 if ! grep -q '"order":\["ai"' "$out/before-strip.html"; then
   echo "::error title=Page layout::The sample with the clock between the cards was not made."
   exit 1

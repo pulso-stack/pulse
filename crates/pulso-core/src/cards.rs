@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Card, CardOrder, Net, Ram, Stats, Theme};
+use crate::model::{Card, CardOrder, ClockShape, Net, Ram, Stats, Theme};
 use crate::sampler::Sampler;
 
 /// The `cards` object of the settings file: one key per card, true while the card is shown.
@@ -96,13 +96,14 @@ impl Cards {
     }
 }
 
-/// What the window and the collector share: the hidden cards (one bit per card), their order and
-/// the theme.
+/// What the window and the collector share: the hidden cards (one bit per card), their order,
+/// the shape of the clock and the theme.
 #[derive(Debug)]
 pub struct CardSwitches {
     hidden: AtomicU8,
     theme: Mutex<Theme>,
     order: Mutex<CardOrder>,
+    clock_shape: Mutex<ClockShape>,
 }
 
 // One bit for each card.
@@ -123,6 +124,7 @@ impl CardSwitches {
             hidden: AtomicU8::new(hidden),
             theme: Mutex::default(),
             order: Mutex::default(),
+            clock_shape: Mutex::default(),
         })
     }
 
@@ -134,6 +136,11 @@ impl CardSwitches {
     /// Puts the cards in this order from the next sample on.
     pub fn set_order(&self, order: CardOrder) {
         *self.order.lock().unwrap_or_else(|e| e.into_inner()) = order;
+    }
+
+    /// Gives the clock this shape from the next sample on.
+    pub fn set_clock_shape(&self, shape: ClockShape) {
+        *self.clock_shape.lock().unwrap_or_else(|e| e.into_inner()) = shape;
     }
 
     /// Shows or hides `card` from the next sample on.
@@ -204,6 +211,11 @@ impl Sampler for WithCards {
             .order
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        stats.clock_shape = *self
+            .switches
+            .clock_shape
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         stats
     }
 }
@@ -268,6 +280,7 @@ mod tests {
             hidden: Vec::new(),
             theme: Default::default(),
             order: Default::default(),
+            clock_shape: Default::default(),
         }
     }
 
@@ -452,6 +465,24 @@ mod tests {
         assert!(!check_document(&twice, Level::Strict).is_empty());
         switches.set_order(CardOrder::default());
         assert!(sampler.sample(2).order.is_original());
+    }
+
+    #[test]
+    fn the_clock_shape_follows_the_next_sample_and_has_no_key_while_it_is_tall() {
+        let switches = CardSwitches::new(&Cards::default());
+        let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
+        for shape in [ClockShape::Tall, ClockShape::Wide, ClockShape::Tall] {
+            switches.set_clock_shape(shape);
+            let stats = sampler.sample(0);
+            assert_eq!(stats.clock_shape, shape);
+            let json = serde_json::to_string(&stats).unwrap();
+            let wide = json.contains(r#""clockShape":"wide""#);
+            assert_eq!(wide, shape == ClockShape::Wide);
+            assert_eq!(json.contains("clockShape"), wide);
+            for level in [Level::V0Compat, Level::Strict] {
+                assert!(check_document(&json, level).is_empty());
+            }
+        }
     }
 
     #[test]

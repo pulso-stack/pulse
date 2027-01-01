@@ -118,8 +118,8 @@ pub const NO_WEBVIEW: &str = "Pulso needs a Windows component (WebView2) to show
 pub const CRASHED: &str = "Pulso had a problem and closed. Your phone's screen setting will be put back the next time Pulso starts.";
 /// Title of the folder picker of "Use Android tools from a folder...".
 pub const PICK_FOLDER_TITLE: &str = "Choose the folder with the Android tools (adb)";
-/// Title of the window.
-pub const WINDOW_TITLE: &str = "Pulso";
+/// Title of the window. It ends with the version, so the user can read it at any time.
+pub const WINDOW_TITLE: &str = concat!("Pulso ", env!("CARGO_PKG_VERSION"));
 /// Button that picks one of the phones offered by the state.
 pub const USE_THIS_PHONE: &str = "Use this phone";
 /// Title of native message boxes.
@@ -608,11 +608,14 @@ pub const TEXTS: &[(&str, &str)] = &[
     ),
     (
         "cards.order.about",
-        "To change the order, hold a card and drag it up or down. With the keyboard, go to the handle on the right and press the up or down arrow. With the phone on its side, the clock is at the left edge as the first of the list, at the right edge as the last, and a strip across the screen anywhere else; the AI agents card stays at the top or bottom.",
+        "To change the order, hold a card and drag it up or down. With the keyboard, go to the handle on the right and press the up or down arrow. With the phone on its side, the clock is Tall (at the left or right edge, whichever is nearer in the list) or Wide (a strip across the screen, in its place); the AI agents card stays at the top or bottom.",
     ),
     ("cards.order.reset", "Original order"),
+    ("cards.shape", "Clock with the phone on its side"),
+    ("cards.shape.tall", "Tall"),
+    ("cards.shape.wide", "Wide"),
     ("cards.move", "Move"),
-    ("cards.clock", "Clock and computer name"),
+    ("cards.clock", "Clock and PC name"),
     ("cards.ai", "AI agents"),
     ("cards.cpu", "CPU"),
     ("cards.ram", "Memory"),

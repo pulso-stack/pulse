@@ -423,6 +423,7 @@ mod desktop {
         let card_switches = CardSwitches::new(&config.cards);
         card_switches.set_theme(config.theme);
         card_switches.set_order(config.card_order);
+        card_switches.set_clock_shape(config.clock_shape);
         let parts = HeadlessParts {
             config,
             sampler: cards::with_cards(

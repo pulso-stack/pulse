@@ -36,6 +36,24 @@ impl Theme {
     }
 }
 
+/// The shape of the clock card with the phone on its side.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClockShape {
+    /// A column at the left or right edge, whichever is nearer to its place in the order.
+    #[default]
+    Tall,
+    /// A strip across the screen, in its place.
+    Wide,
+}
+
+impl ClockShape {
+    /// True for the shape Pulso starts with.
+    pub fn is_tall(&self) -> bool {
+        *self == Self::Tall
+    }
+}
+
 /// One complete sample, serialized as the `/api/stats` response body.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -80,6 +98,13 @@ pub struct Stats {
     /// user keeps the original order.
     #[serde(default, skip_serializing_if = "CardOrder::is_original")]
     pub order: CardOrder,
+    /// The shape of the clock in landscape. Optional and added after v0: absent while it is tall.
+    #[serde(
+        default,
+        rename = "clockShape",
+        skip_serializing_if = "ClockShape::is_tall"
+    )]
+    pub clock_shape: ClockShape,
 }
 
 /// Processor usage in percent.
@@ -425,6 +450,7 @@ mod tests {
             hidden: Vec::new(),
             theme: Default::default(),
             order: Default::default(),
+            clock_shape: Default::default(),
         }
     }
 

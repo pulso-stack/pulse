@@ -7,7 +7,7 @@
 //! the closed enum [`Action`] before anything happens. Unknown names and malformed values are
 //! refused.
 
-use pulso_core::model::{Card, CardOrder, Theme};
+use pulso_core::model::{Card, CardOrder, ClockShape, Theme};
 use pulso_core::validate;
 use serde::Deserialize;
 
@@ -101,10 +101,12 @@ pub enum ActionId {
     SetTheme,
     /// Put the cards of the dashboard in another order (value: every card name, with commas).
     SetCardOrder,
+    /// Choose the shape of the clock with the phone on its side (value: `tall` or `wide`).
+    SetClockShape,
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 45] = [
+pub const ACTIONS: [(ActionId, &str); 46] = [
     (ActionId::SetTheme, "set_theme"),
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
@@ -150,6 +152,7 @@ pub const ACTIONS: [(ActionId, &str); 45] = [
     (ActionId::SetCard(Card::Processes), "set_card_processes"),
     (ActionId::SetCard(Card::Disks), "set_card_disks"),
     (ActionId::SetCardOrder, "set_card_order"),
+    (ActionId::SetClockShape, "set_clock_shape"),
 ];
 
 impl ActionId {
@@ -179,6 +182,8 @@ pub enum Action {
     Theme(Theme),
     /// The new order of the cards.
     CardOrder(CardOrder),
+    /// The new shape of the clock.
+    ClockShape(ClockShape),
 }
 
 /// Why the window's request was refused.
@@ -227,6 +232,11 @@ impl Action {
                 .and_then(CardOrder::from_names)
                 .map(Self::CardOrder)
                 .ok_or(ActionError::BadValue),
+            ActionId::SetClockShape => match value {
+                Some("tall") => Ok(Self::ClockShape(ClockShape::Tall)),
+                Some("wide") => Ok(Self::ClockShape(ClockShape::Wide)),
+                _ => Err(ActionError::BadValue),
+            },
             ActionId::ChoosePhone => match value {
                 Some(serial) if validate::is_valid_serial(serial) => {
                     Ok(Self::ChoosePhone(serial.to_string()))
@@ -250,6 +260,7 @@ impl Action {
             Self::ChoosePhone(_) => ActionId::ChoosePhone,
             Self::Theme(_) => ActionId::SetTheme,
             Self::CardOrder(_) => ActionId::SetCardOrder,
+            Self::ClockShape(_) => ActionId::SetClockShape,
         }
     }
 }
@@ -382,6 +393,21 @@ mod tests {
         assert_eq!(html.matches("class=\"grip\"").count(), names.len());
         let button = format!("data-action=\"set_card_order\" data-value=\"{original}\"");
         assert_eq!(html.matches(button.as_str()).count(), 1);
+    }
+
+    #[test]
+    fn the_clock_shape_is_closed_and_has_matching_buttons() {
+        let html = include_str!("../ui/index.html");
+        for (name, shape) in [("tall", ClockShape::Tall), ("wide", ClockShape::Wide)] {
+            let action = Action::parse("set_clock_shape", Some(name));
+            assert_eq!(action, Ok(Action::ClockShape(shape)));
+            let button = format!("data-action=\"set_clock_shape\" data-value=\"{name}\"");
+            assert_eq!(html.matches(button.as_str()).count(), 1);
+        }
+        for bad in [None, Some(""), Some("Wide"), Some("on")] {
+            let refused = Action::parse("set_clock_shape", bad);
+            assert_eq!(refused, Err(ActionError::BadValue));
+        }
     }
 
     #[test]

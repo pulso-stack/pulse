@@ -46,6 +46,7 @@
       setText(nodes[i], t(nodes[i].getAttribute('data-text')));
     }
     document.title = t('title');
+    byId('clock-shape').setAttribute('aria-label', t('cards.shape'));
     var rows = cardRows();
     for (var j = 0; j < rows.length; j += 1) {
       var name = t('cards.move') + ' ' + t('cards.' + rows[j].getAttribute('data-card'));
@@ -248,6 +249,13 @@
     }
   }
 
+  function renderClockShape(shape) {
+    var choices = byId('clock-shape').querySelectorAll('button');
+    for (var i = 0; i < choices.length; i += 1) {
+      choices[i].setAttribute('aria-pressed', String(choices[i].getAttribute('data-value') === shape));
+    }
+  }
+
   // --- The order of the cards ---
   // A row is moved by moving its neighbours around it, so it keeps the pointer and the focus.
   var list = byId('card-list');
@@ -415,6 +423,7 @@
       }
     }
     renderOrder(next.settings.cardOrder.join());
+    renderClockShape(next.settings.clockShape);
     var chosen = next.settings.serialTail ? next.settings.serialTail : null;
     setText(byId('value-phone'), next.phone ? phoneText(next.phone) : (chosen || t('value.automatic')));
     setText(byId('value-browser'), next.settings.browser || t('value.automatic'));
