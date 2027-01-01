@@ -3,16 +3,14 @@
 - **To:** `support@signpath.io` (the address SignPath lists for "first interactions or single
   requests" on https://about.signpath.io/support; the Foundation site publishes no separate
   address. Checked 2026-12-07 and again 2026-12-17.)
-- **From:** the owner, from a dedicated project address (decided 2026-12-11), the same one he
-  will later use in the application form; never a personal address. **Decide which name to use
-  before sending:** the application form requires First Name, Last Name and Email. The project
-  rule is to keep the personal identity separate from `pulso-stack`, so this is the owner's
-  choice, not a detail.
+- **From:** the owner, from the dedicated project address (decided 2026-12-11, created
+  2026-12-20), the same one used later in the application form; never a personal address. The
+  address is not written in this file. The email is signed with the project identity, not with a
+  person's name; question 5 asks how to fill in the First Name and Last Name fields of the form.
 - **When:** as soon as `v0.1.0-beta.4` is published (question 3 names it). Before sending, check that the two links
   below open (both opened on 2026-12-17).
-- Fill in the two placeholders in the signature, written as **[NAME: ...]** and
-  **[EMAIL: ...]** (square brackets, so they stay visible in GitHub's rendered view). Nothing
-  else in the text is personal.
+- Fill in the one placeholder in the signature, written as **[EMAIL: ...]** (square brackets, so it
+  stays visible in GitHub's rendered view). Nothing in the text is personal.
 - Question 1 says multi-factor authentication is enabled on the GitHub account: the owner
   confirmed on 2026-12-09 that it is on for `pulso-stack`.
 - Question 3 names `v0.1.0-beta.4`. Send the email only after that pre-release is published. It has
@@ -26,7 +24,7 @@
 Hello,
 
 I maintain Pulso, a small MIT-licensed open source project, and I would like to apply for
-SignPath Foundation code signing once it qualifies. Before I apply I have four short questions,
+SignPath Foundation code signing once it qualifies. Before I apply I have five short questions,
 so that I prepare the project correctly and do not waste your time with an application that
 cannot be accepted.
 
@@ -45,12 +43,13 @@ release. (An older PowerShell script version stays in the repository for develop
 what would be signed.)
 
 One optional feature, off by default, goes beyond hardware values. The page can show whether the
-AI coding tool Claude Code is waiting for the user, and how much of the usage limits of Claude
-Code and Codex CLI is used. Pulso adds its own entries to Claude Code's settings file only after
-the user turns the feature on in the Pulso window, and removes them when the user turns it off
-or uninstalls Pulso. For Codex it only reads that tool's log files on the computer. The feature
-makes no network request and keeps nothing from the conversations. The code signing policy
-describes it under "Privacy" and "What Pulso changes".
+AI coding tools Claude Code and Codex CLI are working, done or waiting for the user, and how much
+of their usage limits is used. (The state of Codex sessions is in the source code now and will be
+part of the next pre-release; the rest is in `v0.1.0-beta.4`.) Pulso adds its own entries to Claude
+Code's settings file only after the user turns the feature on in the Pulso window, and removes them
+when the user turns it off or uninstalls Pulso. For Codex it only reads that tool's log files on the
+computer, after the user turns that on. The feature makes no network request and keeps nothing from
+the conversations. The code signing policy describes it under "Privacy" and "What Pulso changes".
 
 Another optional card, also off by default, lists the names of the five programs that use the most
 processor time and memory. Pulso asks Windows for its list of processes and opens none of them.
@@ -87,20 +86,27 @@ it.
    Is this acceptable under the "no proprietary code" condition? This download is the only
    network request made by Pulso's own code, and the policy page says so.
 
+5. **Name in the application.** I maintain Pulso under the project identity `pulso-stack` and keep
+   my personal name out of the public project. The application form requires a first name, a last
+   name and an email address. Can I apply with the project identity, or do you need my legal name?
+   If you need it, who sees it, and is it published anywhere?
+
 I also understand that you look at a project's reputation. Pulso is new; if there is a minimum
 you expect before an application makes sense, I would be grateful to know it.
 
 Thank you for running this program for open source projects.
 
 Best regards,
-**[NAME: the name you decided to use, see the note at the top]**
-Maintainer of Pulso - https://github.com/pulso-stack/pulse
+Maintainer of Pulso (pulso-stack) - https://github.com/pulso-stack/pulse
 **[EMAIL: contact address]**
 
 ---
 
 ## Notes for the owner (not part of the email)
 
+- Question 5 was added on 2026-12-20. Their conditions do not mention an email domain or the name of
+  the applicant (https://signpath.org/terms, read 2026-12-20), so the project address is enough, and
+  the question is only about the name fields of the form.
 - Questions 1-4 are the open points of plan section 8 (row S2), section 6.4 and Q5. The last
   paragraph is added because the application form has a required "Reputation" field and both
   2026 first-hand reports found were asked for third-party references
