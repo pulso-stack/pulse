@@ -2,6 +2,8 @@
 //! `tests/smoke.ps1` and the page in `index.html` depend on them. Nullable fields are
 //! `Option` and are always written (as `null`), never skipped.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 /// The exact body served before the first sample exists.
@@ -127,6 +129,10 @@ pub struct Stats {
         skip_serializing_if = "Shape::is_wide"
     )]
     pub ai_shape: Shape,
+    /// The boxes of the user's own arrangement. Optional and added after v0: absent while the page
+    /// arranges the cards by itself.
+    #[serde(default, skip_serializing_if = "Boxes::is_empty")]
+    pub boxes: Boxes,
 }
 
 /// Processor usage in percent.
@@ -213,7 +219,7 @@ pub struct Gpu {
 
 /// A card of the dashboard page, by the name used in `hidden`, in the settings file and in the
 /// `data-card` attributes of `index.html`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, PartialOrd, Ord)]
 #[serde(rename_all = "lowercase")]
 pub enum Card {
     /// Clock, date, computer name and connection state.
@@ -317,6 +323,76 @@ impl TryFrom<Vec<Card>> for CardOrder {
 impl From<CardOrder> for Vec<Card> {
     fn from(order: CardOrder) -> Self {
         order.0.to_vec()
+    }
+}
+
+/// The place of one card: left, top, width and height in ten-thousandths of the screen.
+pub type CardBox = [u16; 4];
+
+/// The user's own arrangement: a box for every card, one set for each direction of the phone. A
+/// direction without boxes is arranged by the page. In JSON:
+/// `{"landscape": {"cpu": [0, 0, 5000, 5000], ...}, "portrait": {...}}`. Every box is inside the
+/// screen and large enough to be seen. The box of a card that is off is kept, so two boxes can be
+/// over each other here; the page shows only those of the cards that are on.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "RawBoxes")]
+pub struct Boxes {
+    /// The boxes with the phone on its side.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    landscape: BTreeMap<Card, CardBox>,
+    /// The boxes with the phone upright.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    portrait: BTreeMap<Card, CardBox>,
+}
+
+/// [`Boxes`] before they are checked.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, default)]
+#[derive(Default)]
+struct RawBoxes {
+    landscape: BTreeMap<Card, CardBox>,
+    portrait: BTreeMap<Card, CardBox>,
+}
+
+impl Boxes {
+    /// The width and the height of the screen in the unit of a box.
+    pub const SCREEN: u16 = 10_000;
+    /// The least width and height of a box.
+    pub const LEAST: u16 = 200;
+
+    /// True while the page arranges the cards in both directions.
+    pub fn is_empty(&self) -> bool {
+        self.landscape.is_empty() && self.portrait.is_empty()
+    }
+
+    fn fits([left, top, width, height]: &CardBox) -> bool {
+        let inside = |start: u16, size: u16| {
+            size >= Self::LEAST
+                && start
+                    .checked_add(size)
+                    .is_some_and(|end| end <= Self::SCREEN)
+        };
+        inside(*left, *width) && inside(*top, *height)
+    }
+}
+
+impl TryFrom<RawBoxes> for Boxes {
+    type Error = &'static str;
+
+    fn try_from(raw: RawBoxes) -> Result<Self, Self::Error> {
+        if raw
+            .landscape
+            .values()
+            .chain(raw.portrait.values())
+            .all(Self::fits)
+        {
+            Ok(Self {
+                landscape: raw.landscape,
+                portrait: raw.portrait,
+            })
+        } else {
+            Err("a card's box is not inside the screen or is too small")
+        }
     }
 }
 
@@ -474,6 +550,7 @@ mod tests {
             order: Default::default(),
             clock_shape: Default::default(),
             ai_shape: crate::model::Shape::Wide,
+            boxes: Default::default(),
         }
     }
 
@@ -574,6 +651,48 @@ mod tests {
             assert_eq!(CardOrder::from_names(bad), None, "{bad}");
         }
         assert_eq!(CardOrder::from_names(&format!("{names},cpu")), None);
+    }
+
+    #[test]
+    fn boxes_are_inside_the_screen_and_large_enough() {
+        assert!(Boxes::default().is_empty());
+        let text = r#"{"landscape":{"clock":[0,0,10000,1200],"cpu":[0,1400,5000,8600]}}"#;
+        let boxes: Boxes = serde_json::from_str(text).unwrap();
+        assert!(!boxes.is_empty());
+        assert_eq!(serde_json::to_string(&boxes).unwrap(), text);
+        assert!(serde_json::from_str::<Boxes>("{}").unwrap().is_empty());
+        let in_cpu = |values: &str| format!("{{\"portrait\":{{\"cpu\":{values}}}}}");
+        for good in ["[0,0,200,200]", "[9800,9800,200,200]"] {
+            assert!(
+                serde_json::from_str::<Boxes>(&in_cpu(good)).is_ok(),
+                "{good}"
+            );
+        }
+        for bad in [
+            "[0,0,199,200]",
+            "[0,0,200,199]",
+            "[9801,0,200,200]",
+            "[0,9801,200,200]",
+            "[65535,0,65535,200]",
+            "[-1,0,200,200]",
+            "[0.5,0,200,200]",
+            "[0,0,200]",
+            "[0,0,200,200,1]",
+            "null",
+        ] {
+            assert!(
+                serde_json::from_str::<Boxes>(&in_cpu(bad)).is_err(),
+                "{bad}"
+            );
+        }
+        for bad in [
+            r#"{"landscape":{"battery":[0,0,200,200]}}"#,
+            r#"{"sideways":{}}"#,
+            r#"{"landscape":null}"#,
+            "7",
+        ] {
+            assert!(serde_json::from_str::<Boxes>(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

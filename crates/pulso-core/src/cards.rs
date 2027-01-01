@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex};
 
 use serde::{Deserialize, Serialize};
 
-use crate::model::{Card, CardOrder, Net, Ram, Shape, Stats, Theme};
+use crate::model::{Boxes, Card, CardOrder, Net, Ram, Shape, Stats, Theme};
 use crate::sampler::Sampler;
 
 /// The `cards` object of the settings file: one key per card, true while the card is shown.
@@ -97,7 +97,7 @@ impl Cards {
 }
 
 /// What the window and the collector share: the hidden cards (one bit per card), their order,
-/// the shapes of the clock and the AI card, and the theme.
+/// the shapes of the clock and the AI card, the user's own boxes and the theme.
 #[derive(Debug)]
 pub struct CardSwitches {
     hidden: AtomicU8,
@@ -105,6 +105,7 @@ pub struct CardSwitches {
     order: Mutex<CardOrder>,
     clock_shape: Mutex<Shape>,
     ai_shape: Mutex<Shape>,
+    boxes: Mutex<Boxes>,
 }
 
 // One bit for each card.
@@ -127,6 +128,7 @@ impl CardSwitches {
             order: Mutex::default(),
             clock_shape: Mutex::new(Shape::Tall),
             ai_shape: Mutex::new(Shape::Wide),
+            boxes: Mutex::default(),
         })
     }
 
@@ -148,6 +150,11 @@ impl CardSwitches {
     /// Gives the AI card this shape from the next sample on.
     pub fn set_ai_shape(&self, shape: Shape) {
         *self.ai_shape.lock().unwrap_or_else(|e| e.into_inner()) = shape;
+    }
+
+    /// Puts the cards in these boxes from the next sample on; none: the page arranges them.
+    pub fn set_boxes(&self, boxes: Boxes) {
+        *self.boxes.lock().unwrap_or_else(|e| e.into_inner()) = boxes;
     }
 
     /// Shows or hides `card` from the next sample on.
@@ -228,6 +235,12 @@ impl Sampler for WithCards {
             .ai_shape
             .lock()
             .unwrap_or_else(|e| e.into_inner());
+        stats.boxes = self
+            .switches
+            .boxes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
         stats
     }
 }
@@ -294,6 +307,7 @@ mod tests {
             order: Default::default(),
             clock_shape: Default::default(),
             ai_shape: crate::model::Shape::Wide,
+            boxes: Default::default(),
         }
     }
 
@@ -506,6 +520,28 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_boxes_follow_the_next_sample_and_have_no_key_while_there_are_none() {
+        let switches = CardSwitches::new(&Cards::default());
+        let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
+        let json = serde_json::to_string(&sampler.sample(0)).unwrap();
+        assert!(!json.contains("\"boxes\""));
+        let text = r#"{"landscape":{"cpu":[0,0,5000,10000]},"portrait":{"ai":[0,0,10000,2500]}}"#;
+        let boxes: Boxes = serde_json::from_str(text).unwrap();
+        switches.set_boxes(boxes.clone());
+        let stats = sampler.sample(1);
+        assert_eq!(stats.boxes, boxes);
+        let json = serde_json::to_string(&stats).unwrap();
+        assert!(json.contains(&format!("\"boxes\":{text}")));
+        for level in [Level::V0Compat, Level::Strict] {
+            assert!(check_document(&json, level).is_empty());
+        }
+        let outside = json.replace("[0,0,5000,10000]", "[6000,0,5000,10000]");
+        assert!(!check_document(&outside, Level::Strict).is_empty());
+        switches.set_boxes(Boxes::default());
+        assert!(sampler.sample(2).boxes.is_empty());
     }
 
     #[test]

@@ -433,7 +433,9 @@ without the clock, no GPU, and no disks and no `uptime` without the Disks card. 
 one of `aurora`, `orbita`, `serra`, `terminal` or `blocos`. Its absence selects Classic.
 The optional `order` key lists every card in the order the user chose; it is absent for the original
 order. The optional `clockShape` key is `wide` when the user chose the wide clock, and
-`aiShape` is `tall` when the user chose the tall AI agents card.
+`aiShape` is `tall` when the user chose the tall AI agents card. The optional `boxes` key holds the
+place and the size of each card, as left, top, width and height in ten-thousandths of the screen, for
+`landscape` and `portrait`; without it the page arranges the cards.
 
 ### The older PowerShell / Perl version
 

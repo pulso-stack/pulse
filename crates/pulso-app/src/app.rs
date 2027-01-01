@@ -130,6 +130,7 @@ impl AppCore {
         cards.set_order(file_config.card_order);
         cards.set_clock_shape(file_config.clock_shape);
         cards.set_ai_shape(file_config.ai_shape);
+        cards.set_boxes(file_config.card_boxes.clone());
         Self {
             paths,
             start,

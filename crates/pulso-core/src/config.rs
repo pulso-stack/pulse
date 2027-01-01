@@ -15,7 +15,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::atomic;
 use crate::cards::Cards;
 use crate::error::CoreError;
-use crate::model::{CardOrder, Shape, Theme};
+use crate::model::{Boxes, CardOrder, Shape, Theme};
 use crate::validate::{is_valid_package, is_valid_port, is_valid_serial, is_valid_version};
 
 /// Name of the settings file inside `AppPaths::config_dir`.
@@ -127,6 +127,9 @@ pub struct Config {
     /// The shape of the AI card with the phone on its side; left out of the file while it is wide.
     #[serde(skip_serializing_if = "Shape::is_wide")]
     pub ai_shape: Shape,
+    /// The user's own boxes for the cards; left out of the file while the page arranges them.
+    #[serde(skip_serializing_if = "Boxes::is_empty")]
+    pub card_boxes: Boxes,
     /// The built-in theme for the window and dashboard.
     #[serde(skip_serializing_if = "Theme::is_classic")]
     pub theme: Theme,
@@ -153,6 +156,7 @@ impl Default for Config {
             card_order: CardOrder::default(),
             clock_shape: Shape::Tall,
             ai_shape: Shape::Wide,
+            card_boxes: Boxes::default(),
             theme: Theme::Classic,
         }
     }
@@ -292,6 +296,7 @@ mod tests {
             card_order: CardOrder::from_names("disks,cpu,clock,ram,gpu,net,processes,ai").unwrap(),
             clock_shape: Shape::Wide,
             ai_shape: Shape::Tall,
+            card_boxes: serde_json::from_str(r#"{"landscape":{"cpu":[0,0,5000,9000]}}"#).unwrap(),
             theme: Theme::Serra,
         };
         let text = config.to_json().unwrap();
@@ -362,6 +367,15 @@ mod tests {
                 assert!(Config::from_json(&text).is_err(), "{text}");
             }
         }
+    }
+
+    #[test]
+    fn a_file_without_boxes_leaves_the_arrangement_to_the_page() {
+        let config = Config::from_json("{}").unwrap();
+        assert!(config.card_boxes.is_empty());
+        assert!(!config.to_json().unwrap().contains("card_boxes"));
+        let text = r#"{"card_boxes":{"landscape":{"cpu":[0,0,10001,500]}}}"#;
+        assert!(Config::from_json(text).is_err());
     }
 
     #[test]

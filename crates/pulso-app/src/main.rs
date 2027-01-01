@@ -425,6 +425,7 @@ mod desktop {
         card_switches.set_order(config.card_order);
         card_switches.set_clock_shape(config.clock_shape);
         card_switches.set_ai_shape(config.ai_shape);
+        card_switches.set_boxes(config.card_boxes.clone());
         let parts = HeadlessParts {
             config,
             sampler: cards::with_cards(
