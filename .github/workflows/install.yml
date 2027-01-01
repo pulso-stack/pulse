@@ -35,6 +35,7 @@ on:
       - 'crates/pulso-app/**'
       - 'crates/pulso-core/**'
       - 'crates/pulso-adb/**'
+      - 'crates/pulso-weather/**'
       - 'crates/pulso-metrics/**'
       - 'assets/brand/**'
       - 'tools/platform-tools.json'

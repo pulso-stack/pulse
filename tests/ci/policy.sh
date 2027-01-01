@@ -113,20 +113,32 @@ for f in "${crate_text[@]}"; do
 done
 
 # ---------------------------------------------------------------------------
-section "ureq: only crates/pulso-adb/src/fetch.rs"
+section "ureq: only crates/pulso-adb/src/fetch.rs and crates/pulso-weather/src/http.rs"
 
 others=()
 for f in "${rust_files[@]}"; do
-  [ "$f" = crates/pulso-adb/src/fetch.rs ] || others+=("$f")
+  case "$f" in crates/pulso-adb/src/fetch.rs | crates/pulso-weather/src/http.rs) ;; *) others+=("$f") ;; esac
 done
-scan "ureq may only be used in crates/pulso-adb/src/fetch.rs" \
+scan "ureq may only be used in crates/pulso-adb/src/fetch.rs and crates/pulso-weather/src/http.rs" \
   '(^|[^A-Za-z0-9_])ureq::|(^|[^A-Za-z0-9_])(use|extern[ \t]+crate)[ \t]+ureq([^A-Za-z0-9_]|$)' "${others[@]}"
 
 for f in "${crate_manifests[@]}"; do
-  [ "$f" = crates/pulso-adb/Cargo.toml ] && continue
+  case "$f" in crates/pulso-adb/Cargo.toml | crates/pulso-weather/Cargo.toml) continue ;; esac
   hits="$(grep -n -E '^[[:space:]]*ureq[[:space:]]*(=|\.)' "$f" | cut -d: -f1)"
-  for n in $hits; do fail "$f" "$n" "only pulso-adb may depend on ureq"; done
+  for n in $hits; do fail "$f" "$n" "only pulso-adb and pulso-weather may depend on ureq"; done
 done
+
+# The weather: two hosts, HTTPS only, no redirect. A new host is a new promise to the user
+# (CODE_SIGNING.md, Privacy), so it must be added here and there.
+weather_http=crates/pulso-weather/src/http.rs
+weather_hosts="$(grep -o -h -E 'https?://[A-Za-z0-9.-]+' "$weather_http" | sort -u | tr '\n' ' ')"
+[ "$weather_hosts" = "https://api.open-meteo.com https://geocoding-api.open-meteo.com " ] ||
+  fail "$weather_http" 1 "the weather may only ask the two Open-Meteo hosts, not: $weather_hosts"
+for host in api.open-meteo.com geocoding-api.open-meteo.com; do
+  grep -q -F "`$host`" CODE_SIGNING.md || fail CODE_SIGNING.md 1 "the privacy statement must name $host"
+done
+grep -q -F '.https_only(true)' "$weather_http" && grep -q -F '.max_redirects(0)' "$weather_http" ||
+  fail "$weather_http" 1 "the weather needs https_only(true) and max_redirects(0)"
 
 # ---------------------------------------------------------------------------
 section "std::process::Command: only in the allowlisted files"

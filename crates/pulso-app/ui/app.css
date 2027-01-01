@@ -139,6 +139,14 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 .values dt { color: var(--muted); }
 .values dd { margin: 0; overflow-wrap: anywhere; }
 
+#city-form { display: flex; gap: 8px; margin: 10px 0 6px; }
+#city-form input { flex: 1; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
+#city-form button:disabled { opacity: .5; cursor: default; }
+#city-list { flex-direction: column; align-items: stretch; margin-top: 6px; }
+#city-list button { text-align: left; }
+.weather-side { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0; }
+.weather-side .seg button { padding: 3px 10px; font-size: 13px; }
+
 .report { width: 100%; height: 120px; font: 12px/1.3 ui-monospace, Consolas, monospace; }
 
 .footer { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 10px; border-top: 1px solid var(--line); }
@@ -194,7 +202,7 @@ button:focus-visible, input:focus-visible, summary:focus-visible { outline: 2px 
 [data-theme="blocos"] #cards summary { color: #ffaf85; }
 [data-theme="blocos"] #ai-tools summary { color: #c2b1ff; }
 
-#current-theme { float: right; color: var(--accent); font-size: 14px; }
+#current-theme, .summary-value { float: right; color: var(--accent); font-size: 14px; }
 .theme-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(94px, 1fr)); gap: 8px; margin: 8px 0; }
 .theme-options button { position: relative; padding: 5px; background: var(--bg); font-size: 14px; }
 .theme-options button::before {

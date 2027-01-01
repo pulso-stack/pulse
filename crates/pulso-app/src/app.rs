@@ -19,6 +19,7 @@ use pulso_core::headless::{self, HeadlessParts, PhoneService, Running};
 use pulso_core::paths::AppPaths;
 use pulso_core::status::{AppStatus, StatusReceiver, StatusSender, status_channel};
 use pulso_install::quit_channel::RunningInstance;
+use pulso_weather::{OpenMeteo, WeatherService};
 use tauri::{AppHandle, Manager, RunEvent, Wry};
 
 use crate::ai_setup::AiPanel;
@@ -97,6 +98,8 @@ pub struct AppCore {
     pub ai: AiPanel,
     /// Which dashboard cards are shown, shared with the collector.
     pub cards: Arc<CardSwitches>,
+    /// The weather beside the clock.
+    pub weather: Arc<WeatherService>,
     /// Registration with the quit channel (M7), kept for the life of the process.
     _quit_registration: Mutex<Option<RunningInstance>>,
 }
@@ -131,6 +134,11 @@ impl AppCore {
         cards.set_clock_shape(file_config.clock_shape);
         cards.set_ai_shape(file_config.ai_shape);
         cards.set_boxes(file_config.card_boxes.clone());
+        let weather = WeatherService::new(Box::new(OpenMeteo), Arc::clone(&cards));
+        // The self-test reads the settings of the user but must not use the network.
+        if selftest.is_none() {
+            weather.apply(&file_config.weather);
+        }
         Self {
             paths,
             start,
@@ -154,6 +162,7 @@ impl AppCore {
             probe: SelftestProbe::default(),
             ai,
             cards,
+            weather,
             _quit_registration: Mutex::new(None),
         }
     }

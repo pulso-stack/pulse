@@ -17,6 +17,7 @@ use crate::cards::Cards;
 use crate::error::CoreError;
 use crate::model::{Boxes, CardOrder, Shape, Theme};
 use crate::validate::{is_valid_package, is_valid_port, is_valid_serial, is_valid_version};
+use crate::weather::WeatherSettings;
 
 /// Name of the settings file inside `AppPaths::config_dir`.
 pub const CONFIG_FILE_NAME: &str = "config.json";
@@ -130,6 +131,9 @@ pub struct Config {
     /// The user's own boxes for the cards; left out of the file while the page arranges them.
     #[serde(skip_serializing_if = "Boxes::is_empty")]
     pub card_boxes: Boxes,
+    /// The weather beside the clock; left out of the file until the user touches it.
+    #[serde(skip_serializing_if = "WeatherSettings::is_untouched")]
+    pub weather: WeatherSettings,
     /// Width and height of the Pulso window, when the user changed them.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub window_size: Option<[u16; 2]>,
@@ -160,6 +164,7 @@ impl Default for Config {
             clock_shape: Shape::Tall,
             ai_shape: Shape::Wide,
             card_boxes: Boxes::default(),
+            weather: WeatherSettings::default(),
             window_size: None,
             theme: Theme::Classic,
         }
@@ -301,6 +306,10 @@ mod tests {
             clock_shape: Shape::Wide,
             ai_shape: Shape::Tall,
             card_boxes: serde_json::from_str(r#"{"landscape":{"cpu":[0,0,5000,9000]}}"#).unwrap(),
+            weather: serde_json::from_str(
+                r#"{"on":true,"city":{"name":"X","latitude":1,"longitude":2},"side":"right"}"#,
+            )
+            .unwrap(),
             window_size: Some([800, 700]),
             theme: Theme::Serra,
         };
@@ -381,6 +390,22 @@ mod tests {
         assert!(!config.to_json().unwrap().contains("card_boxes"));
         let text = r#"{"card_boxes":{"landscape":{"cpu":[0,0,10001,500]}}}"#;
         assert!(Config::from_json(text).is_err());
+    }
+
+    #[test]
+    fn the_weather_is_off_until_the_user_turns_it_on() {
+        let config = Config::from_json("{}").unwrap();
+        assert!(!config.weather.on && config.weather.city.is_none());
+        assert!(!config.to_json().unwrap().contains("weather"));
+        for bad in [
+            r#"{"on":"yes"}"#,
+            r#"{"url":"x"}"#,
+            r#"{"city":{}}"#,
+            "null",
+        ] {
+            let text = format!("{{\"weather\":{bad}}}");
+            assert!(Config::from_json(&text).is_err(), "{bad}");
+        }
     }
 
     #[test]

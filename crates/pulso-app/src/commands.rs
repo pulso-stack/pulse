@@ -9,6 +9,7 @@
 
 use pulso_core::model::{Boxes, Card, CardOrder, Shape, Theme};
 use pulso_core::validate;
+use pulso_core::weather::WeatherSide;
 use serde::Deserialize;
 
 /// The Tauri commands of the app. Keep in sync with `build.rs` and `capabilities/main.json`
@@ -110,10 +111,20 @@ pub enum ActionId {
     SetAiShape,
     /// Put the cards in the user's own boxes (value: [`Boxes`] in JSON; `{}` is none).
     SetCardBoxes,
+    /// The weather beside the clock, on or off.
+    SetWeather,
+    /// Search cities by name (value: the text).
+    SearchCity,
+    /// Take a city of the last search (value: its place in the list, from 0).
+    PickCity,
+    /// Where the weather is in a wide clock card (value: `date` or `right`).
+    SetWeatherSide,
+    /// Open the site of the weather service.
+    OpenWeatherSite,
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 48] = [
+pub const ACTIONS: [(ActionId, &str); 53] = [
     (ActionId::SetTheme, "set_theme"),
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
@@ -162,6 +173,11 @@ pub const ACTIONS: [(ActionId, &str); 48] = [
     (ActionId::SetClockShape, "set_clock_shape"),
     (ActionId::SetAiShape, "set_ai_shape"),
     (ActionId::SetCardBoxes, "set_card_boxes"),
+    (ActionId::SetWeather, "set_weather"),
+    (ActionId::SearchCity, "search_city"),
+    (ActionId::PickCity, "pick_city"),
+    (ActionId::SetWeatherSide, "set_weather_side"),
+    (ActionId::OpenWeatherSite, "open_weather_site"),
 ];
 
 impl ActionId {
@@ -197,6 +213,12 @@ pub enum Action {
     AiShape(Shape),
     /// The new boxes of the cards.
     CardBoxes(Boxes),
+    /// The name of a city to search for.
+    SearchCity(String),
+    /// A city of the last search.
+    PickCity(usize),
+    /// The new side of the weather.
+    WeatherSide(WeatherSide),
 }
 
 /// Why the window's request was refused.
@@ -265,6 +287,19 @@ impl Action {
                 .and_then(|text| serde_json::from_str(text).ok())
                 .map(Self::CardBoxes)
                 .ok_or(ActionError::BadValue),
+            ActionId::SearchCity => value
+                .map(str::trim)
+                .filter(|text| text.chars().count() >= 2 && !text.chars().any(char::is_control))
+                .map(|text| Self::SearchCity(text.to_string()))
+                .ok_or(ActionError::BadValue),
+            ActionId::PickCity => value
+                .and_then(|text| text.parse().ok())
+                .map(Self::PickCity)
+                .ok_or(ActionError::BadValue),
+            ActionId::SetWeatherSide => value
+                .and_then(WeatherSide::from_name)
+                .map(Self::WeatherSide)
+                .ok_or(ActionError::BadValue),
             ActionId::ChoosePhone => match value {
                 Some(serial) if validate::is_valid_serial(serial) => {
                     Ok(Self::ChoosePhone(serial.to_string()))
@@ -275,6 +310,7 @@ impl Action {
             | ActionId::SetKeepLandscape
             | ActionId::SetAutostart
             | ActionId::SetKeepPhone
+            | ActionId::SetWeather
             | ActionId::SetCard(_) => Ok(Self::Switch(id, switch_value(value)?)),
             _ if value.is_some() => Err(ActionError::BadValue),
             _ => Ok(Self::Plain(id)),
@@ -291,6 +327,9 @@ impl Action {
             Self::ClockShape(_) => ActionId::SetClockShape,
             Self::AiShape(_) => ActionId::SetAiShape,
             Self::CardBoxes(_) => ActionId::SetCardBoxes,
+            Self::SearchCity(_) => ActionId::SearchCity,
+            Self::PickCity(_) => ActionId::PickCity,
+            Self::WeatherSide(_) => ActionId::SetWeatherSide,
         }
     }
 }
@@ -480,6 +519,33 @@ mod tests {
         assert!(
             include_str!("../ui/app.js").contains("run('set_card_boxes', JSON.stringify(boxes))")
         );
+    }
+
+    #[test]
+    fn weather_values_are_checked() {
+        let search = Action::parse("search_city", Some("  São Paulo "));
+        assert_eq!(search, Ok(Action::SearchCity("São Paulo".to_string())));
+        assert_eq!(
+            Action::parse("pick_city", Some("0")),
+            Ok(Action::PickCity(0))
+        );
+        let side = Action::parse("set_weather_side", Some("right"));
+        assert_eq!(side, Ok(Action::WeatherSide(WeatherSide::Right)));
+        let on = Action::parse("set_weather", Some("on"));
+        assert_eq!(on, Ok(Action::Switch(ActionId::SetWeather, true)));
+        let long = "x".repeat(MAX_INPUT + 1);
+        for (name, bad) in [
+            ("search_city", ""),
+            ("search_city", " x "),
+            ("search_city", "a\nb"),
+            ("search_city", long.as_str()),
+            ("pick_city", "-1"),
+            ("pick_city", "first"),
+            ("set_weather_side", "left"),
+            ("set_weather", "yes"),
+        ] {
+            assert_eq!(Action::parse(name, Some(bad)), Err(ActionError::BadValue));
+        }
     }
 
     #[test]

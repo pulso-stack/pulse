@@ -1,6 +1,6 @@
 //! Opens a web page or a folder with the OS (plan 2, "Small OS services"): `ShellExecuteW`
 //! on Windows, `/usr/bin/open` on macOS. Only the fixed targets of [`Target`] exist: the
-//! dashboard on this PC, a folder of Pulso's, and five fixed web pages.
+//! dashboard on this PC, a folder of Pulso's, and six fixed web pages.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -21,6 +21,9 @@ const RELEASES: &str = "https://github.com/pulso-stack/pulse/releases/latest";
 /// Microsoft's WebView2 runtime download page (plan 4.5, "WebView2 missing").
 const WEBVIEW_DOWNLOAD: &str = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
+/// Where the weather comes from.
+const WEATHER: &str = "https://open-meteo.com/";
+
 /// Something Pulso may open.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Target {
@@ -38,6 +41,8 @@ pub enum Target {
     Releases,
     /// Microsoft's WebView2 download page.
     WebViewDownload,
+    /// The site of the weather service.
+    Weather,
 }
 
 impl Target {
@@ -60,6 +65,7 @@ impl Target {
             Self::Help => HELP.to_string(),
             Self::Releases => RELEASES.to_string(),
             Self::WebViewDownload => WEBVIEW_DOWNLOAD.to_string(),
+            Self::Weather => WEATHER.to_string(),
         };
         Some(OsString::from(url))
     }

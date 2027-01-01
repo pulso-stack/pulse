@@ -169,6 +169,7 @@ mod tests {
                 clock_shape: Default::default(),
                 ai_shape: crate::model::Shape::Wide,
                 boxes: Default::default(),
+                weather: None,
             }
         }
     }

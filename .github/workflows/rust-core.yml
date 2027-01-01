@@ -197,9 +197,9 @@ jobs:
           shared-key: linux
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Clippy
-        run: cargo clippy --locked -p pulso-core -p pulso-adb -p pulso-metrics -p pulso-cli --all-targets -- -D warnings
+        run: cargo clippy --locked -p pulso-core -p pulso-adb -p pulso-weather -p pulso-metrics -p pulso-cli --all-targets -- -D warnings
       - name: Tests
-        run: cargo test --locked -p pulso-core -p pulso-adb -p pulso-metrics -p pulso-cli
+        run: cargo test --locked -p pulso-core -p pulso-adb -p pulso-weather -p pulso-metrics -p pulso-cli
 
   test:
     name: Test (${{ matrix.key }})

@@ -47,6 +47,9 @@
     }
     document.title = t('title');
     byId('screen-side').setAttribute('aria-label', t('cards.side'));
+    byId('weather-side').setAttribute('aria-label', t('weather.side'));
+    byId('city-name').setAttribute('aria-label', t('weather.city'));
+    byId('city-name').setAttribute('placeholder', t('weather.city'));
     var shapes = document.querySelectorAll('.shape');
     for (var k = 0; k < shapes.length; k += 1) {
       shapes[k].setAttribute('aria-label', t('cards.shape.' + shapes[k].getAttribute('data-card')));
@@ -259,6 +262,46 @@
       choices[i].setAttribute('aria-pressed', String(choices[i].getAttribute('data-value') === shape));
     }
   }
+
+  // --- The weather ---
+  var lastCities = null;   // the buttons are rebuilt only when the cities change
+  function renderWeather(settings, weather) {
+    var city = settings.city, state = '';
+    setChecked('set_weather', settings.on);
+    setText(byId('weather-now'), settings.on && city ? city.name : t('weather.off'));
+    if (weather.search === 'running') { state = t('weather.searching'); }
+    else if (weather.search === 'failed') { state = t('weather.failed'); }
+    else if (weather.search === 'found') { state = t(weather.cities.length ? 'weather.pick' : 'weather.none'); }
+    else if (settings.on && !city) { state = t('weather.noCity'); }
+    else if (weather.failing) { state = t('weather.failing'); }
+    else if (city) { state = t('weather.chosen') + ' ' + city.name + (city.region ? ', ' + city.region : '') + '.'; }
+    if (byId('city-state').textContent !== state) { setText(byId('city-state'), state); }
+    byId('city-state').hidden = !state;
+    byId('city-form').querySelector('button').disabled = weather.search === 'running';
+    var key = JSON.stringify(weather.cities);
+    if (key !== lastCities) {
+      lastCities = key;
+      clear(byId('city-list'));
+      weather.cities.forEach(function (found, index) {
+        var button = document.createElement('button');
+        button.type = 'button';
+        button.setAttribute('data-action', 'pick_city');
+        button.setAttribute('data-value', String(index));
+        setText(button, found[0] + (found[1] ? ', ' + found[1] : ''));
+        byId('city-list').appendChild(button);
+      });
+      byId('city-list').hidden = !weather.cities.length;
+    }
+    var sides = byId('weather-side').querySelectorAll('button');
+    for (var i = 0; i < sides.length; i += 1) {
+      sides[i].setAttribute('aria-pressed', String(sides[i].getAttribute('data-value') === (settings.side || 'date')));
+    }
+  }
+  byId('city-form').addEventListener('submit', function (event) {
+    event.preventDefault();
+    var text = byId('city-name').value.trim();
+    if (text.length > 1) { run('search_city', text); }
+  });
 
   // --- The order of the cards ---
   // A row is moved by moving its neighbours around it, so it keeps the pointer and the focus.
@@ -763,6 +806,7 @@
     renderShape('clock', next.settings.clockShape);
     renderShape('ai', next.settings.aiShape);
     renderBoxes();
+    renderWeather(next.settings.weather, next.weather);
     var chosen = next.settings.serialTail ? next.settings.serialTail : null;
     setText(byId('value-phone'), next.phone ? phoneText(next.phone) : (chosen || t('value.automatic')));
     setText(byId('value-browser'), next.settings.browser || t('value.automatic'));

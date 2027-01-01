@@ -143,6 +143,13 @@
   }
   #status.off { background: #4a1f24; color: var(--alert); }
   #hint { font-size: 13px; color: #5c667a; margin-top: 6px; }
+  /* The weather (optional): icon and temperature, then the city with the highest and lowest of the day */
+  #weather { display: flex; align-items: center; justify-content: center; gap: .45em; max-width: 100%; margin-top: 8px; font-size: 16px; line-height: 1.2; }
+  #weatherIcon { flex: none; width: 1.7em; height: 1.7em; color: var(--up); }
+  #weatherTemp { flex: none; font-size: 1.45em; font-weight: 600; }
+  #weatherMore { display: flex; flex-direction: column; min-width: 0; font-size: .8em; text-align: left; white-space: nowrap; }
+  #weatherPlace { overflow: hidden; text-overflow: ellipsis; }
+  #weatherRange { color: var(--muted); }
 
   /* Small per-core CPU bars */
   #cores { display: flex; gap: 2px; height: 22px; align-items: flex-end; margin-top: 4px; }
@@ -190,6 +197,14 @@
   }
   /* A small phone in landscape: no room for the session ids beside the state */
   @media (orientation: landscape) and (max-width: 700px) { .ai-row .tag { display: none; } }
+  /* The same with the weather in a tall clock card: the lines below the time get closer */
+  @media (orientation: landscape) and (max-height: 500px) {
+    #app.has-ai:not(.flow) .with-weather #hint { display: none; }
+    #app.has-ai:not(.flow) .with-weather #date { margin-top: 1px; line-height: 1.2; }
+    #app.has-ai:not(.flow) .with-weather #host { margin-top: 1px; font-size: 13px; line-height: 1.2; }
+    #app.has-ai:not(.flow) .with-weather #weather { margin-top: 2px; font-size: 14px; }
+    #app.has-ai:not(.flow) .with-weather #status { margin-top: 3px; padding: 0 10px; font-size: 12px; }
+  }
   #ai.waiting { border-color: var(--wait); background: #211c14; }
   #ai.waiting .title { color: var(--wait); }
   .ai-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 1.5px 0; font-size: 16px; line-height: 19px; white-space: nowrap; }
@@ -294,6 +309,11 @@
     [data-theme="aurora"] #app:not(.m0):not(.flow) #host { grid-area: 2 / 2; align-self: start; margin-top: 2px; }
     [data-theme="aurora"] #app:not(.m0):not(.flow) #top > div:nth-last-child(2) { text-align: right; }
     [data-theme="aurora"] #app:not(.m0):not(.flow) #hint { margin: 0; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #top.with-weather { grid-template-columns: max-content max-content 1fr auto; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #weather { grid-area: 1 / 3 / 3; justify-self: start; margin: 0; padding-left: 18px; border-left: 1px solid var(--border); font-size: 20px; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #top.weather-right #weather { justify-self: end; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #top.with-weather > div:nth-last-child(2) { grid-area: 1 / 4; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #top.with-weather #hint { grid-area: 2 / 4; }
   }
   [data-theme="orbita"] {
     --bg: #101214; --card: #1b1e20; --border: #34393c; --text: #fafafa; --muted: #b6bcc1;
@@ -371,6 +391,8 @@
   }
   [data-theme="blocos"] #clock { font-weight: 700; }
   [data-theme="blocos"] #status.off { color: #ffafac; }
+  [data-theme="blocos"] #weatherIcon { color: #b3401a; }
+  [data-theme="serra"] #weather { background: #f2ebdaed; border-radius: 6px; padding: 1px 8px; }
   [data-theme="blocos"] #cpu { background: #c2b1ff; }
   [data-theme="blocos"] #ram { background: #d9f881; }
   [data-theme="blocos"] #gpu { background: #ffaf85; }
@@ -430,6 +452,15 @@
     #app.strip.has-top #hint { grid-area: 1 / 3 / 3; margin: 0; }
     #app.strip.has-top #top > div:nth-last-child(2) { grid-area: 1 / 4 / 3; }
     #app.strip.has-top #status { margin: 0; }
+    /* With the weather: beside the date, or (.weather-right) before the status at the right end */
+    #app.strip.has-top #top.with-weather { grid-template-columns: max-content minmax(0, max-content) auto minmax(0, 1fr) auto auto; }
+    #app.strip.has-top #weather { grid-area: 1 / 3 / 3; margin: 0; padding-left: 16px; border-left: 1px solid var(--border); font-size: clamp(14px, 3.4vh, 24px); }
+    #app.strip.has-top #top.with-weather #hint { grid-area: 1 / 5 / 3; }
+    #app.strip.has-top #top.with-weather > div:nth-last-child(2) { grid-area: 1 / 6 / 3; }
+    #app.strip.has-top #top.weather-right { grid-template-columns: max-content minmax(0, 1fr) auto auto auto; }
+    #app.strip.has-top #top.weather-right #hint { grid-area: 1 / 3 / 3; }
+    #app.strip.has-top #top.weather-right #weather { grid-area: 1 / 4 / 3; }
+    #app.strip.has-top #top.weather-right > div:nth-last-child(2) { grid-area: 1 / 5 / 3; }
     /* The hills are beside the clock, not behind its digits. */
     [data-theme="serra"] #app.strip #art {
       left: auto; right: 0; width: 42%; height: 100%;
@@ -445,7 +476,7 @@
     .ai-tall .pill { padding: 0 7px; font-size: 12px; }
     .ai-tall .ai-windows { grid-auto-flow: row; gap: 4px; }
   }
-  @media (orientation: landscape) and (max-width: 1000px) { #app.strip.ai-tall #hint { display: none; } }
+  @media (orientation: landscape) and (max-width: 1000px) { #app.strip.ai-tall #hint, #app.strip .with-weather #hint { display: none; } }
   @media (orientation: landscape) and (max-width: 700px) { #app.strip.has-top #hint { display: none; } }
   /* A phone: the cards are low, and up to five are beside each other. */
   @media (orientation: landscape) and (max-height: 540px) {
@@ -544,6 +575,8 @@
   #app.boxes #top #status { font-size: var(--hf) !important; margin-top: .35em; padding: .1em .8em; white-space: nowrap; }
   #app.boxes #top #hint { font-size: var(--hf) !important; margin-top: .3em; white-space: nowrap; }
   [data-theme="serra"] #app.boxes #top::before { flex: 1; }
+  #app.boxes #top #weather { font-size: var(--wf) !important; margin-top: .35em; }
+  #app.boxes #top.fit-nomore #weatherMore, #app.boxes #top.fit-noweather #weather { display: none !important; }
   #app.boxes #top.fit-nohint #hint, #app.boxes #top.fit-nohost #host, #app.boxes #top.fit-nostatus > div:nth-last-child(2), #app.boxes #top.fit-nodate #date { display: none !important; }
   #app.boxes #top.fit-strip { display: grid; grid-template-columns: max-content minmax(0, 1fr) auto auto; grid-template-rows: 1fr 1fr; gap: 0 .9em; align-items: center; text-align: left; }
   #app.boxes #top.fit-strip::before, #app.boxes #top.fit-strip::after { display: none; }
@@ -554,6 +587,12 @@
   #app.boxes #top.fit-strip #hint { grid-area: 1 / 3 / 3; margin: 0; }
   #app.boxes #top.fit-strip > div:nth-last-child(2) { grid-area: 1 / 4 / 3; }
   #app.boxes #top.fit-strip #status { margin: 0; }
+  #app.boxes #top.fit-strip.with-weather { grid-template-columns: max-content auto auto minmax(0, 1fr) auto auto; }
+  #app.boxes #top.fit-strip #weather { grid-area: 1 / 3 / 3; margin: 0; padding-left: .8em; border-left: 1px solid var(--border); }
+  #app.boxes #top.fit-strip.fit-nodate #weather { padding-left: 0; border: 0; }
+  #app.boxes #top.fit-strip.with-weather #hint { grid-area: 1 / 5 / 3; }
+  #app.boxes #top.fit-strip.with-weather > div:nth-last-child(2) { grid-area: 1 / 6 / 3; }
+  #app.boxes #top.fit-strip.weather-right #weather { justify-self: end; grid-area: 1 / 4 / 3; }
   [data-theme="serra"] #app.boxes #top.fit-strip #art { left: auto; right: 0; width: 55%; height: 100%; -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%); mask-image: linear-gradient(90deg, transparent, #000 40%); }
   /* Blocos: the rays of a small clock would be behind its date. */
   [data-theme="blocos"] #app.boxes #top.fit-plain { background: #f6f4ec; }
@@ -566,6 +605,11 @@
     <div id="clock">--:--</div>
     <div id="date">&nbsp;</div>
     <div id="host">&nbsp;</div>
+    <div id="weather" hidden>
+      <svg id="weatherIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" role="img"><path/></svg>
+      <b id="weatherTemp"></b>
+      <span id="weatherMore"><span id="weatherPlace"></span><span id="weatherRange"></span></span>
+    </div>
     <div><span id="status" class="off">connecting…</span></div>
     <div id="hint">tap the screen for full screen</div>
   </section>
@@ -1090,7 +1134,7 @@ function placeBoxes() {
     CARDS.forEach(name => {
       const card = cardOf(name);
       clearFit(card);
-      ['--x', '--y', '--w', '--h', '--vf', '--tf', '--px', '--py', '--cf', '--df', '--hf'].forEach(key => card.style.removeProperty(key));
+      ['--x', '--y', '--w', '--h', '--vf', '--tf', '--px', '--py', '--cf', '--df', '--hf', '--wf'].forEach(key => card.style.removeProperty(key));
       card.querySelectorAll('.fit-out').forEach(row => row.classList.remove('fit-out'));
       if (['cpu', 'ram', 'gpu'].includes(name)) card.classList.add('meter-card');
     });
@@ -1233,20 +1277,27 @@ function fitTop(card, w, h) {
   card.classList.toggle('fit-plain', h < 110 || w < 300);
   card.style.setProperty('--cf', '100px');
   const ratio = clock.getBoundingClientRect().width / 100 || 2.6;
-  const parts = [clock, $('date'), $('host'), $('status'), $('hint')];
-  const drops = ['fit-nohint', 'fit-nohost', 'fit-nostatus', 'fit-nodate'];
-  const shares = strip ? [.9, .9, .9, .9, .94] : [.4, .44, .52, .64, .94], widths = strip ? [.42, .46, .5, .62, 1] : [1, 1, 1, 1, 1];
+  const weather = !$('weather').hidden;
+  const parts = [clock, $('date'), $('host'), $('status'), $('hint')].concat(weather ? [$('weatherTemp'), $('weatherPlace'), $('weatherRange')] : []);
+  // What goes first when there is no room, with the share of the card the clock then gets. The
+  // temperature outlasts the date: a small card shows the time and the weather.
+  const drops = weather ? ['fit-nohint', 'fit-nostatus', 'fit-nohost', 'fit-nomore', 'fit-nodate', 'fit-noweather'] : ['fit-nohint', 'fit-nohost', 'fit-nostatus', 'fit-nodate'];
+  const shares = weather ? (strip ? [.9, .9, .9, .9, .9, .9, .94] : [.3, .33, .36, .4, .44, .56, .94]) : strip ? [.9, .9, .9, .9, .94] : [.4, .44, .52, .64, .94];
+  const widths = !strip ? shares.map(() => 1) : weather ? [.3, .33, .36, .38, .46, .62, 1] : [.42, .46, .5, .62, 1];
   const ok = () => parts.every(part => whole(part, card)) && card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1;
   let cf = 0;
   const fonts = () => {
     card.style.setProperty('--cf', cf.toFixed(1) + 'px');
     card.style.setProperty('--df', clamp(9, cf * (strip ? .3 : .2), 26).toFixed(1) + 'px');
     card.style.setProperty('--hf', clamp(8, cf * (strip ? .24 : .15), 18).toFixed(1) + 'px');
+    card.style.setProperty('--wf', clamp(9, cf * (strip ? .4 : .28), 30).toFixed(1) + 'px');
   };
-  for (let level = 0; level <= 4; level++) {
+  for (let level = 0; level <= drops.length; level++) {
     if (level) card.classList.add(drops[level - 1]);
     cf = clamp(8, Math.min(high * shares[level], room * widths[level] / ratio), 300); fonts();
     if (ok()) return;
+    // With the weather a little smaller is better than without the next thing.
+    for (let i = 0; weather && i < 4; i++) { cf *= .9; fonts(); if (ok()) return; }
   }
   for (let i = 0; i < 16 && cf > 7 && !ok(); i++) { cf *= .92; fonts(); }
 }
@@ -1300,6 +1351,7 @@ function render(s) {
   setCards(s.hidden, s.processes);
   setBoxes(s.boxes);
   if (isShown('clock')) $('host').textContent = s.host || '';
+  renderWeather(s.weather);
   // Settle the height of the AI rows before sizing the charts and gauges.
   renderAi(isShown('ai') ? s.ai : null);
   if (isShown('cpu')) renderCpu(s.cpu);
@@ -1312,6 +1364,49 @@ function render(s) {
   drawCombined();
   paintClock();
   fitInfo();
+}
+
+// s.weather is optional: absent while the weather is off (the default), too old, or the clock is hidden.
+// One line icons on a 24 x 24 grid, by the groups of the WMO weather codes.
+const CLOUD = 'M7 14a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.2 7.2A3.5 3.5 0 0 1 17 14Z';
+const WEATHER = {
+  sun: ['Clear', 'M16 12a4 4 0 1 1-8 0a4 4 0 0 1 8 0M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.5 1.5M16.9 16.9l1.5 1.5M5.6 18.4l1.5-1.5M16.9 7.1l1.5-1.5'],
+  moon: ['Clear', 'M19.5 14.5A8 8 0 1 1 9.5 4.5a6.5 6.5 0 0 0 10 10Z'],
+  sunCloud: ['Partly cloudy', 'M9 2.5V4M3 8.5h1.5M4.8 4.3l1 1M13.2 4.3l-1 1M6 10.6A3.5 3.5 0 1 1 12.2 7.3M9.5 19.5a3.5 3.5 0 0 1-.3-7A4.8 4.8 0 0 1 18.4 13.5A3 3 0 0 1 18 19.5Z'],
+  moonCloud: ['Partly cloudy', 'M5 11.5A5 5 0 0 1 9 3.5a4 4 0 0 0 4.5 4.2M9.5 19.5a3.5 3.5 0 0 1-.3-7A4.8 4.8 0 0 1 18.4 13.5A3 3 0 0 1 18 19.5Z'],
+  cloud: ['Cloudy', 'M7 18a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.2 11.2A3.5 3.5 0 0 1 17 18Z'],
+  fog: ['Fog', CLOUD + 'M5 17.5h14M8 21h8'],
+  rain: ['Rain', CLOUD + 'M8 17.5l-1 3M12 17.5l-1 3M16 17.5l-1 3'],
+  snow: ['Snow', CLOUD + 'M8 18h.01M12 18h.01M16 18h.01M10 21h.01M14 21h.01'],
+  storm: ['Storm', CLOUD + 'M12.5 14l-2.5 4h4l-2.5 4']
+};
+function weatherKind(code, day) {
+  if (code === 0) return day ? 'sun' : 'moon';
+  if (code <= 2) return day ? 'sunCloud' : 'moonCloud';
+  if (code === 45 || code === 48) return 'fog';
+  if (code >= 95) return 'storm';
+  if (code >= 71 && code <= 77 || code === 85 || code === 86) return 'snow';
+  return code >= 51 ? 'rain' : 'cloud';
+}
+let weatherShown = '';
+function renderWeather(w) {
+  const good = w && typeof w === 'object' && [w.temp, w.high, w.low, w.code].every(Number.isFinite);
+  const key = good ? JSON.stringify([w.place, w.temp, w.high, w.low, w.code, w.day, w.side]) : '';
+  if (key === weatherShown) return;
+  weatherShown = key;
+  $('weather').hidden = !good;
+  $('top').classList.toggle('with-weather', !!good);
+  $('top').classList.toggle('weather-right', !!good && w.side === 'right');
+  if (good) {
+    const [label, path] = WEATHER[weatherKind(w.code, w.day)], degrees = v => Math.round(v) + '°';
+    $('weatherIcon').setAttribute('aria-label', label);
+    $('weatherIcon').firstElementChild.setAttribute('d', path);
+    $('weatherTemp').textContent = degrees(w.temp);
+    $('weatherPlace').textContent = String(w.place || '');
+    $('weatherRange').textContent = '↑ ' + degrees(w.high) + '\u2002↓ ' + degrees(w.low);
+  }
+  fitted.clock = '';
+  fitClock();
 }
 
 function renderCpu(cpu) {

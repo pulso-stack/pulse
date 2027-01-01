@@ -176,9 +176,9 @@ var calls = [], refuse = false;
 var cards = ['clock', 'ai', 'cpu', 'ram', 'gpu', 'net', 'processes', 'disks'];
 var state = {
   status: { key: 'x', text: 'x', dot: 'ok', buttons: [] }, view: 'status', rows: [], helpPanel: false,
-  phone: null, port: 8080, platform: 'windows', version: 'x', closeHint: false, selftest: false,
+  phone: null, port: 8080, platform: 'windows', version: 'x', closeHint: false, selftest: false, weather: { search: 'idle', cities: [], failing: false },
   ai: { places: [], found: false, waiting: 'off', usage: 'off' },
-  settings: { theme: 'classic', cards: {}, cardOrder: cards.slice(), clockShape: 'wide', aiShape: 'tall', cardBoxes: {} }
+  settings: { theme: 'classic', cards: {}, cardOrder: cards.slice(), clockShape: 'wide', aiShape: 'tall', cardBoxes: {}, weather: { on: false } }
 };
 cards.forEach(function (name) { state.settings.cards[name] = true; });
 window.__TAURI__ = { core: { invoke: function (command, args) {

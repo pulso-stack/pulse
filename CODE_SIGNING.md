@@ -86,7 +86,8 @@ In detail:
   answer asks a question and keeps only the resulting state. The page shows the first 8
   characters of the session id to tell sessions apart. The README has the details under
   [AI coding agents](README.md#ai-coding-agents-optional).
-- **Pulso's own code makes exactly one network request.** Pulso needs Google's Android
+- **Pulso's own code uses the network for two things only, each after the user agreed: a download
+  and, if the user turns it on, the weather.** The download: Pulso needs Google's Android
   platform-tools (`adb`) to talk to the phone. If no usable copy is already on the computer,
   Pulso asks first (the install dialog and the **Get started** screen name Google's terms and
   link to them), and only after the user agrees it downloads the official archive from
@@ -96,8 +97,18 @@ In detail:
   the computer or the phone. Google's server sees what any download shows (IP address and time);
   Google's handling of that is described in the
   [Google Privacy Policy](https://policies.google.com/privacy). The user can instead choose
-  **Use Android tools from a folder...** and point Pulso to an existing copy; then Pulso's own
-  code makes no network request at all.
+  **Use Android tools from a folder...** and point Pulso to an existing copy; then nothing
+  is downloaded.
+- **Weather (optional, off by default).** If the user turns it on and picks a city in the Pulso
+  window, Pulso asks [Open-Meteo](https://open-meteo.com) over HTTPS for the weather of that city:
+  `api.open-meteo.com` every 30 minutes, with the coordinates of the city rounded to about one
+  kilometre, and `geocoding-api.open-meteo.com` when the user searches, with the text of the
+  search. Redirects are refused. Pulso sends no identifier, no data about the computer or the
+  phone, and never the user's own location, which it does not know. Open-Meteo sees the IP
+  address and the time as well. It says that it uses them for technical reasons only, shares
+  them with nobody and deletes its logs after 90 days ([terms](https://open-meteo.com/en/terms)).
+  The phone asks nothing; it gets the result from the computer. While the weather is off, or
+  has no city, Pulso makes no such request.
 - Links in the app (this page, Google's terms, the help page, the Releases page and, when the
   WebView2 runtime is missing, Microsoft's download page for it) open in the user's browser only
   when clicked.

@@ -62,7 +62,12 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
   Pulso downloads Google's platform-tools archive from `dl.google.com` over HTTPS, never follows a
   redirect, caps the size and checks size and SHA-256 against a pin compiled into the program
   (`tools/platform-tools.json`) before extracting an allowlist of files. A pin without a SHA-256
-  downloads nothing. This is the only code in Pulso that uses the network.
+  downloads nothing. Besides this, only the optional weather uses the network.
+- **Weather (off by default).** Only while the user has it on, Pulso asks two fixed Open-Meteo hosts
+  over HTTPS, never follows a redirect, caps the answer at 64 KB and checks every value (range,
+  length, no control characters) before it is stored or shown. The page writes the name of the
+  city with `textContent`. A request holds rounded coordinates or the searched text, and no
+  identifier.
 - **adb server is untrusted.** Whatever listens on port 5037 may belong to another user. Every
   read is bounded, the exit status of each phone command is checked, and serials, package names
   and model names must match a strict grammar before use or display.
@@ -187,7 +192,8 @@ Tests run in GitHub Actions on every pull request, on the branch merged into `ma
 | Page CSP | `http/csp.rs`, `http/response.rs` | `the_page_csp_is_on_by_default_and_complete`; `tests/ci/page-csp.sh` (`Page` workflow: zero violations in headless Chrome, desktop and phone viewports) | implemented |
 | Size and time limits | `http/mod.rs`, `http/request.rs` | `oversized_headers_get_431`, `a_silent_connection_is_closed_after_the_read_timeout`, `a_slow_header_drip_is_cut_at_the_deadline`, `a_request_body_is_never_read_as_a_request`, `concurrent_clients_are_all_answered` | implemented |
 | Download only from `dl.google.com`, pinned size and SHA-256, safe extraction | `pulso-adb/src/fetch.rs`, `pin.rs`, `extract.rs` | `a_redirect_is_never_followed`, `google_sources_are_https_only`, `a_wrong_hash_is_refused_and_removed`, `an_oversized_download_is_cut_off`, `an_incomplete_pin_makes_no_request`, `zip_slip_is_refused_even_with_a_matching_pin`, `only_the_allowlist_is_extracted` | implemented |
-| Network code only in `fetch.rs` | whole workspace | `tests/ci/policy.sh` section "ureq: only crates/pulso-adb/src/fetch.rs" | implemented |
+| Weather: off by default, two hosts over HTTPS, no redirect, nothing asked without a city, answers bounded and checked | `pulso-weather/src/http.rs`, `open_meteo.rs`, `service.rs`, `pulso-core/src/weather.rs` | `the_weather_is_off_until_the_user_turns_it_on`, `nothing_is_asked_while_it_is_off_or_has_no_city`, `only_two_hosts_over_https`, `a_request_holds_the_rounded_place_and_nothing_else`, `a_query_value_cannot_add_parameters_or_leave_the_path`, `a_large_or_broken_answer_is_refused`, `a_strange_forecast_is_refused`, `the_weather_arrives_and_leaves_with_the_switch` | implemented |
+| Network code only in `fetch.rs` and the weather's `http.rs` | whole workspace | `tests/ci/policy.sh` section "ureq: only crates/pulso-adb/src/fetch.rs and crates/pulso-weather/src/http.rs" | implemented |
 | Foreign adb copies are checked | `pulso-adb/src/locate.rs` | `external_windows_copy_needs_signatures_and_version`, `macos_copy_needs_safe_permissions`, `unacceptable_copies_are_skipped` | implemented |
 | adb server treated as untrusted | `pulso-adb/src/wire.rs`, `pulso-core/src/validate.rs` | `blocks_are_bounded`, `output_is_bounded`, `messages_are_sanitized`, `missing_or_bad_marker_is_a_failure`, `bad_serials_and_free_text_never_reach_the_server`, `serials_follow_the_grammar`, `model_names_are_kept_or_dropped`, `an_old_or_broken_foreign_server_is_a_conflict_and_is_never_killed` | implemented |
 | Phone changes journaled and undone only if still ours | `pulso-adb/src/phone.rs`, `journal.rs` | `a_change_is_journaled_before_it_is_applied`, `a_value_the_user_changed_is_not_restored`, `a_killed_pulso_restores_after_the_restart`, `only_phones_in_the_journal_are_touched`, `an_existing_rule_is_not_ours_and_is_left_in_place`; for the rotation: `a_rotation_change_is_journaled_before_it_is_applied`, `a_rotation_the_user_changed_is_not_restored`, `a_killed_pulso_restores_the_rotation_after_the_restart`, `landscape_off_reads_and_writes_no_rotation` | implemented |
