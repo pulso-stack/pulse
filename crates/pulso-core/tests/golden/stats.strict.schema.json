@@ -138,6 +138,10 @@
       }
     },
     "theme": { "type": "string", "minLength": 1 },
+    "order": {
+      "type": "array",
+      "items": { "type": "string", "minLength": 1 }
+    },
     "hidden": {
       "type": "array",
       "items": { "type": "string", "minLength": 1 }

@@ -67,14 +67,21 @@
   <details id="cards" class="panel">
     <summary data-text="cards.title"></summary>
     <p class="small" data-text="cards.about"></p>
-    <label class="switch"><input type="checkbox" data-action="set_card_clock"><span data-text="cards.clock"></span></label>
-    <label class="switch"><input type="checkbox" data-action="set_card_ai"><span data-text="cards.ai"></span></label>
-    <label class="switch"><input type="checkbox" data-action="set_card_cpu"><span data-text="cards.cpu"></span></label>
-    <label class="switch"><input type="checkbox" data-action="set_card_ram"><span data-text="cards.ram"></span></label>
-    <label class="switch"><input type="checkbox" data-action="set_card_gpu"><span data-text="cards.gpu"></span></label>
-    <label class="switch"><input type="checkbox" data-action="set_card_net"><span data-text="cards.net"></span></label>
-    <label class="switch"><input type="checkbox" data-action="set_card_processes"><span data-text="cards.processes"></span></label>
-    <label class="switch"><input type="checkbox" data-action="set_card_disks"><span data-text="cards.disks"></span></label>
+    <p class="small" data-text="cards.order.about"></p>
+    <div id="card-list">
+      <div class="card-row" data-card="clock"><label class="switch"><input type="checkbox" data-action="set_card_clock"><span data-text="cards.clock"></span></label><button type="button" class="grip"></button></div>
+      <div class="card-row" data-card="ai"><label class="switch"><input type="checkbox" data-action="set_card_ai"><span data-text="cards.ai"></span></label><button type="button" class="grip"></button></div>
+      <div class="card-row" data-card="cpu"><label class="switch"><input type="checkbox" data-action="set_card_cpu"><span data-text="cards.cpu"></span></label><button type="button" class="grip"></button></div>
+      <div class="card-row" data-card="ram"><label class="switch"><input type="checkbox" data-action="set_card_ram"><span data-text="cards.ram"></span></label><button type="button" class="grip"></button></div>
+      <div class="card-row" data-card="gpu"><label class="switch"><input type="checkbox" data-action="set_card_gpu"><span data-text="cards.gpu"></span></label><button type="button" class="grip"></button></div>
+      <div class="card-row" data-card="net"><label class="switch"><input type="checkbox" data-action="set_card_net"><span data-text="cards.net"></span></label><button type="button" class="grip"></button></div>
+      <div class="card-row" data-card="processes"><label class="switch"><input type="checkbox" data-action="set_card_processes"><span data-text="cards.processes"></span></label><button type="button" class="grip"></button></div>
+      <div class="card-row" data-card="disks"><label class="switch"><input type="checkbox" data-action="set_card_disks"><span data-text="cards.disks"></span></label><button type="button" class="grip"></button></div>
+    </div>
+    <p id="card-moved" class="unseen" role="status" aria-live="polite"></p>
+    <div id="card-reset" class="buttons" hidden>
+      <button type="button" data-action="set_card_order" data-value="clock,ai,cpu,ram,gpu,net,processes,disks" data-text="cards.order.reset"></button>
+    </div>
   </details>
 
   <details id="advanced" class="panel">

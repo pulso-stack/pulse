@@ -606,6 +606,12 @@ pub const TEXTS: &[(&str, &str)] = &[
         "cards.about",
         "Choose what the dashboard shows. While a card is off, Pulso does not send its numbers to the page (with the clock off: not the computer name). The AI agents card appears only while something under AI coding tools is turned on and has something to show. Top processes shows the names of the programs that use the most CPU and memory; it is off until you turn it on, and while it is off Pulso does not look at them.",
     ),
+    (
+        "cards.order.about",
+        "To change the order, hold a card and drag it up or down. With the keyboard, go to the handle on the right and press the up or down arrow. With the phone on its side, the clock stays at the left or right edge and the AI agents card at the top or bottom.",
+    ),
+    ("cards.order.reset", "Original order"),
+    ("cards.move", "Move"),
     ("cards.clock", "Clock and computer name"),
     ("cards.ai", "AI agents"),
     ("cards.cpu", "CPU"),
