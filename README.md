@@ -435,7 +435,8 @@ The optional `order` key lists every card in the order the user chose; it is abs
 order. The optional `clockShape` key is `wide` when the user chose the wide clock, and
 `aiShape` is `tall` when the user chose the tall AI agents card. The optional `boxes` key holds the
 place and the size of each card, as left, top, width and height in ten-thousandths of the screen, for
-`landscape` and `portrait`; without it the page arranges the cards.
+`landscape` and `portrait` (cards side by side touch, and the page leaves the gap); without it the page
+arranges the cards.
 
 ### The older PowerShell / Perl version
 

@@ -326,7 +326,8 @@ impl From<CardOrder> for Vec<Card> {
     }
 }
 
-/// The place of one card: left, top, width and height in ten-thousandths of the screen.
+/// The place of one card: left, top, width and height in ten-thousandths of the screen. Cards side by
+/// side touch each other; the page leaves the gap between them.
 pub type CardBox = [u16; 4];
 
 /// The user's own arrangement: a box for every card, one set for each direction of the phone. A

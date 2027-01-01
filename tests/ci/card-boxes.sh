@@ -60,7 +60,11 @@ setTimeout(function () {
     for (;;) {
       var names = CARDS.slice().sort(function () { return random() - .5; }), out = {};
       if (cut(names, 0, 0, W, H, out)) {
-        Object.keys(out).forEach(function (name) { var q = out[name]; out[name] = [q[0] / W, q[1] / H, q[2] / W, q[3] / H].map(function (v) { return Math.floor(v * 10000); }); });
+        // In ten-thousandths, with half a gap around each card, so that they touch. Borders are rounded, not sizes.
+        Object.keys(out).forEach(function (name) {
+          var q = out[name], x = function (v) { return Math.round(v * 10000 / (W + GAP)); }, y = function (v) { return Math.round(v * 10000 / (H + GAP)); };
+          out[name] = [x(q[0]), y(q[1]), x(q[0] + q[2] + GAP) - x(q[0]), y(q[1] + q[3] + GAP) - y(q[1])];
+        });
         return out;
       }
     }
@@ -80,6 +84,8 @@ setTimeout(function () {
     if (!app.classList.contains('boxes')) bad('the boxes are not used');
     names.forEach(function (name) { var q = rects[name] = boxOf(name); area += (q[2] + GAP) * (q[3] + GAP); if (q[0] < -1 || q[1] < -1 || q[0] + q[2] > W + 1 || q[1] + q[3] > H + 1) bad(name + ' is off the screen'); });
     names.forEach(function (a, i) { names.slice(i + 1).forEach(function (b) { var p = rects[a], q = rects[b]; if (p[0] < q[0] + q[2] - 1 && q[0] < p[0] + p[2] - 1 && p[1] < q[1] + q[3] - 1 && q[1] < p[1] + p[3] - 1) bad(a + ' is over ' + b); }); });
+    // The gap between neighbours is the same on every screen.
+    if (full) names.forEach(function (a) { names.forEach(function (b) { var p = rects[a], q = rects[b], space = q[0] - p[0] - p[2]; if (a !== b && space > -1 && space < GAP * 3 && Math.abs(space - GAP) > 1.5 && p[1] < q[1] + q[3] - 1 && q[1] < p[1] + p[3] - 1) bad('the gap between ' + a + ' and ' + b + ' is ' + space.toFixed(1)); }); });
     if (full && area < (W + GAP) * (H + GAP) * .985) bad('a gap is left open, ' + Math.round(100 * area / (W + GAP) / (H + GAP)) + ' % is used');
     var must = { clock: ['clock'], cpu: ['cpuValue'], ram: ['ramValue'], gpu: ['gpuValue'], net: ['downValue', 'upValue'] };
     names.forEach(function (name) {
@@ -112,7 +118,7 @@ setTimeout(function () {
       var boxes = arrangement(), what = (theme || 'classic') + ' ' + i;
       sample.ai = ai; sample.hidden = []; sample.boxes = {}; sample.boxes[side] = boxes;
       draw(); check(what, true);
-      all().forEach(function (name) { var q = boxOf(name), want = boxes[name]; if (Math.abs(q[0] - want[0] * W / 10000) > 2 || Math.abs(q[1] - want[1] * H / 10000) > 2 || Math.abs(q[2] - want[2] * W / 10000) > 2 || Math.abs(q[3] - want[3] * H / 10000) > 2) problems.push(what + ' / ' + name + ' is not in its box'); });
+      all().forEach(function (name) { var q = boxOf(name), want = boxes[name], px = [want[0] * (W + GAP), want[1] * (H + GAP), want[2] * (W + GAP), want[3] * (H + GAP)].map(function (v) { return v / 10000; }); if (Math.abs(q[0] - px[0]) > 2 || Math.abs(q[1] - px[1]) > 2 || Math.abs(q[2] + GAP - px[2]) > 2 || Math.abs(q[3] + GAP - px[3]) > 2) problems.push(what + ' / ' + name + ' is not in its box'); });
       delete sample.ai; draw(); check(what + ' without AI', true);
       sample.ai = ai; sample.hidden = ['gpu', 'clock']; draw(); check(what + ' without two cards', true);
     }

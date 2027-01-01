@@ -1019,8 +1019,9 @@ function layout() {
 }
 /* ================= Boxes of the user's own ================= */
 // s.boxes: { landscape: { cpu: [x, y, width, height], ... }, portrait: { ... } } in ten-thousandths of the
-// screen, absent until the user moves or resizes a card (and on older servers). A direction without
-// boxes, or with a card that has none, keeps the automatic layout.
+// screen, absent until the user moves or resizes a card (and on older servers). Boxes side by side touch
+// each other there; the page leaves the same gap between them on every screen. A direction without boxes,
+// or with a card that has none, keeps the automatic layout.
 let boxes = null, boxesActive = false;
 let fitted = {};   // what the content of each card was fitted to
 const cardOf = (name) => $(name === 'clock' ? 'top' : name);
@@ -1038,7 +1039,8 @@ function boxesNow() {
   const good = (q) => Array.isArray(q) && q.length === 4 && q.every(v => Number.isFinite(v) && v >= 0 && v <= 10000) && q[2] > 0 && q[3] > 0;
   if (!side || typeof side !== 'object' || !shown.length || !shown.every(name => good(side[name]))) return null;
   const width = $('app').clientWidth, height = $('app').clientHeight, set = {};
-  shown.forEach(name => { const q = side[name]; set[name] = [q[0] * width, q[1] * height, q[2] * width, q[3] * height].map(v => v / 10000); });
+  const x = (v) => v * (width + CARD_GAP) / 10000, y = (v) => v * (height + CARD_GAP) / 10000;
+  shown.forEach(name => { const q = side[name]; set[name] = [x(q[0]), y(q[1]), Math.max(20, x(q[2]) - CARD_GAP), Math.max(20, y(q[3]) - CARD_GAP)]; });
   return closeGaps(set, width, height);
 }
 // The place of a card that is off, or of the AI card while it has nothing to show, goes to the cards
