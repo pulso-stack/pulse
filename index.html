@@ -476,6 +476,87 @@
     [data-theme="aurora"] #app.flow { --strip: 18%; }
     [data-theme="aurora"] #app.strip #art { opacity: .95; }
   }
+  /* Boxes of the user's own: every card has its place and its size, and its content adapts to them. The
+     script writes the box (--x, --y, --w, --h), the sizes of the text and the fit-* classes, which
+     leave out what the box has no room for: the chart first, the title last, never the value. */
+  #app.boxes { display: block !important; position: relative; }
+  #app.boxes #metrics { display: contents !important; }
+  #app.boxes #combined { display: none !important; }
+  #app.boxes.boxes > section, #app.boxes.boxes #metrics > .card {
+    position: absolute !important; left: var(--x); top: var(--y); width: var(--w); height: var(--h); margin: 0; min-width: 0; min-height: 0;
+  }
+  #app.boxes .card:not(.meter) { padding: var(--py) var(--px) !important; }
+  [data-theme="aurora"] #app.boxes .card { border-radius: min(20px, calc(var(--h) / 3)); }
+  [data-theme="blocos"] #app.boxes .card { border-radius: min(22px, calc(var(--h) / 3)); }
+  #app.boxes .fit-out { display: none !important; }
+  /* CPU, memory, GPU, network */
+  #app.boxes #metrics .card:not(.meter) .title { font-size: var(--tf) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; }
+  #app.boxes #metrics .card:not(.meter) .value { font-size: var(--vf) !important; white-space: nowrap; flex: none; }
+  #app.boxes #metrics .card:not(.meter) .info { font-size: var(--tf) !important; visibility: visible !important; flex: none; margin-top: 1px; }
+  #app.boxes #metrics .card:not(.meter) #cores { height: clamp(5px, calc(var(--h) * .1), 22px); flex: none; }
+  #app.boxes #metrics .chart { min-height: 0 !important; }
+  #app.boxes #metrics .card:not(.meter) .chart { margin: 4px 0 0; width: 100%; }
+  [data-theme="aurora"] #app.boxes #metrics .card:not(.meter) .chart { width: calc(100% + 2 * var(--px)); margin: 4px calc(-1 * var(--px)) calc(-1 * var(--py)); }
+  #app.boxes .net-row { flex-wrap: nowrap; gap: 0 .5em !important; flex: none; }
+  #app.boxes .fit-wrap .net-row { flex-wrap: wrap; }
+  #app.boxes .fit-nochart .chart, #app.boxes .fit-noinfo .info, #app.boxes .fit-noinfo #cores, #app.boxes .fit-noinfo #uptime, #app.boxes .fit-notitle .title { display: none !important; }
+  #app.boxes #metrics .card.fit-row:not(.meter) { flex-direction: row; align-items: center; justify-content: space-between; gap: 8px; }
+  #app.boxes #metrics .card.fit-row:not(.meter) .chart { align-self: stretch; flex: 1 1 0; width: 0; min-width: 0; margin: 0; }
+  [data-theme="aurora"] #app.boxes #metrics .card.fit-row:not(.meter) .chart { margin: calc(-1 * var(--py)) calc(-1 * var(--px)) calc(-1 * var(--py)) 0; }
+  #app.boxes #metrics .card.fit-row.fit-notitle:not(.meter) { justify-content: center; }
+  /* Top processes and disks: whole rows; the ones that do not fit go to a second column, out of sight */
+  #app.boxes #processList, #app.boxes #diskList { display: flex; flex-flow: column wrap; justify-content: flex-start; align-content: flex-start; flex: 1 1 0; min-height: 0; overflow: hidden; margin-top: 2px; gap: 0 40px; }
+  #app.boxes .process-row { font-size: var(--vf) !important; line-height: 1.38; flex: none; }
+  #app.boxes .process-row .size { font-size: .8em; min-width: 3.4em; }
+  #app.boxes .fit-nosize .process-row .size { display: none; }
+  #app.boxes .disk-row { font-size: var(--vf) !important; width: 100%; flex: none; padding: .18em 0; }
+  #app.boxes .disk-row .label b { flex: 0 1 auto; min-width: 0; }
+  #app.boxes .disk-row .label span { flex: none; }
+  #app.boxes .disk-row .bar { height: clamp(3px, .5em, 10px); margin-top: .15em; }
+  #app.boxes .fit-nobar .disk-row .bar, #app.boxes .fit-noname .disk-row .label b { display: none; }
+  #app.boxes .fit-noname .disk-row .label { justify-content: center; }
+  #app.boxes #disks .title { font-size: var(--tf) !important; white-space: nowrap; overflow: hidden; flex: none; }
+  #app.boxes #processes .title { font-size: var(--tf) !important; }
+  /* AI agents: the sessions that wait come first */
+  #app.boxes #ai { gap: 2px; }
+  #app.boxes #ai .title { font-size: var(--tf) !important; line-height: 1.3 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: none; }
+  #app.boxes #aiList { display: flex !important; flex-direction: column; column-count: auto !important; gap: 4px 20px; flex: 1 1 0; min-height: 0; min-width: 0; }
+  #app.boxes #ai.fit-cols #aiList { flex-direction: row; }
+  #app.boxes #aiList > div { min-width: 0; flex: none; }
+  #app.boxes #ai.fit-cols #aiList > div { flex: 1 1 0; }
+  #app.boxes #aiList > div:first-child { display: flex; flex-direction: column; }
+  #app.boxes #aiList .ai-limits { margin-top: 0 !important; }
+  #app.boxes #ai .ai-row { font-size: var(--vf) !important; line-height: 1.25 !important; padding: 1px 0 !important; }
+  #app.boxes #ai .ai-row.waiting { order: -1; }
+  #app.boxes #ai .ai-row .pill { font-size: .8em; max-width: none; padding: 0 .7em; }
+  #app.boxes #ai .ai-row .tag { font-size: .75em; }
+  #app.boxes #ai.fit-notag .ai-row .tag, #app.boxes #ai.fit-notag .ai-row .note { display: none; }
+  #app.boxes #ai.fit-count #aiList { display: none !important; }
+  #aiCount { display: none; align-self: center; margin: auto; padding: .1em .8em; border-radius: 99px; font-size: var(--vf); font-weight: 700; line-height: 1.3; white-space: nowrap; background: #222a3a; color: var(--muted); }
+  #app.boxes #ai.fit-count #aiCount { display: block; }
+  #app.boxes #ai.waiting #aiCount { background: var(--wait); color: #231900; }
+  [data-theme="serra"] #app.boxes #ai.waiting #aiCount { color: #fff; }
+  /* The clock */
+  #app.boxes #top { padding: var(--py) var(--px) !important; }
+  #app.boxes #top #clock { font-size: var(--cf) !important; }
+  #app.boxes #top #date { font-size: var(--df) !important; margin-top: .15em; white-space: nowrap; max-width: 100%; }
+  #app.boxes #top #host { font-size: var(--hf) !important; margin-top: .25em; white-space: nowrap; max-width: 100%; }
+  #app.boxes #top #status { font-size: var(--hf) !important; margin-top: .35em; padding: .1em .8em; white-space: nowrap; }
+  #app.boxes #top #hint { font-size: var(--hf) !important; margin-top: .3em; white-space: nowrap; }
+  [data-theme="serra"] #app.boxes #top::before { flex: 1; }
+  #app.boxes #top.fit-nohint #hint, #app.boxes #top.fit-nohost #host, #app.boxes #top.fit-nostatus > div:nth-last-child(2), #app.boxes #top.fit-nodate #date { display: none !important; }
+  #app.boxes #top.fit-strip { display: grid; grid-template-columns: max-content minmax(0, 1fr) auto auto; grid-template-rows: 1fr 1fr; gap: 0 .9em; align-items: center; text-align: left; }
+  #app.boxes #top.fit-strip::before, #app.boxes #top.fit-strip::after { display: none; }
+  #app.boxes #top.fit-strip #clock { grid-area: 1 / 1 / 3; }
+  #app.boxes #top.fit-strip #date { grid-area: 1 / 2; align-self: end; margin: 0; justify-self: start; color: inherit; }
+  #app.boxes #top.fit-strip #host { grid-area: 2 / 2; align-self: start; margin: 0; justify-self: start; }
+  #app.boxes #top.fit-strip.fit-nohost #date { grid-area: 1 / 2 / 3; align-self: center; }
+  #app.boxes #top.fit-strip #hint { grid-area: 1 / 3 / 3; margin: 0; }
+  #app.boxes #top.fit-strip > div:nth-last-child(2) { grid-area: 1 / 4 / 3; }
+  #app.boxes #top.fit-strip #status { margin: 0; }
+  [data-theme="serra"] #app.boxes #top.fit-strip #art { left: auto; right: 0; width: 55%; height: 100%; -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%); mask-image: linear-gradient(90deg, transparent, #000 40%); }
+  /* Blocos: the rays of a small clock would be behind its date. */
+  [data-theme="blocos"] #app.boxes #top.fit-plain { background: #f6f4ec; }
 </style>
 </head>
 <body>
@@ -492,6 +573,7 @@
   <section class="card" id="ai" data-card="ai" hidden>
     <div class="title" id="aiTitle">AI agents</div>
     <div id="aiList"></div>
+    <div id="aiCount"></div>
   </section>
 
   <div id="metrics">
@@ -762,7 +844,7 @@ function drawCombined() {
   combined.data = [cpuChart.data[0], ramChart.data[0], gpuChart.data[0]];
   combined.draw();
 }
-window.addEventListener('resize', () => { fitClock(); paintClock(); charts.forEach(c => c.draw()); drawCombined(); fitInfo(); });
+window.addEventListener('resize', () => { fitted = {}; placeBoxes(); fitClock(); paintClock(); charts.forEach(c => c.draw()); drawCombined(); fitInfo(); });
 
 /* ================= Cards ================= */
 // The user chooses the cards in the Pulso window. Each sample lists the cards that are off in
@@ -785,6 +867,7 @@ const isShown = (name) => hiddenCards.indexOf(name) < 0;
 function fitClock() {
   const card = $('top'), clock = $('clock');
   clock.style.fontSize = '';
+  if ($('app').classList.contains('boxes')) { fitted.clock = ''; fitAll(); return; }
   if (card.hidden) return;
   const size = parseFloat(getComputedStyle(clock).fontSize);
   const box = getComputedStyle(card);
@@ -796,6 +879,7 @@ function fitClock() {
 // A card can be too low for the small line below its value: then the line is not shown, rather than
 // cut in half. It keeps its place, so nothing else moves.
 function fitInfo() {
+  if (boxesActive) { ['ramInfo', 'gpuInfo'].forEach(id => { $(id).style.visibility = ''; }); return; }
   ['ramInfo', 'gpuInfo'].forEach(id => {
     const line = $(id), card = line.parentElement;
     const cut = line.scrollHeight > line.clientHeight + 2 || line.getBoundingClientRect().bottom > card.getBoundingClientRect().bottom;
@@ -930,8 +1014,259 @@ function layout() {
   $('empty').textContent = !nothing ? '' : isShown('ai')
     ? 'No AI agent to show right now.'
     : 'Every card is turned off. Turn one on in the Pulso window.';
+  placeBoxes();
   charts.forEach(c => c.draw());
 }
+/* ================= Boxes of the user's own ================= */
+// s.boxes: { landscape: { cpu: [x, y, width, height], ... }, portrait: { ... } } in ten-thousandths of the
+// screen, absent until the user moves or resizes a card (and on older servers). Boxes side by side touch
+// each other there; the page leaves the same gap between them on every screen. A direction without boxes,
+// or with a card that has none, keeps the automatic layout.
+let boxes = null, boxesActive = false;
+let fitted = {};   // what the content of each card was fitted to
+const cardOf = (name) => $(name === 'clock' ? 'top' : name);
+const clamp = (low, value, high) => Math.max(low, Math.min(high, value));
+function setBoxes(next) {
+  const valid = next && typeof next === 'object' ? next : null;
+  if (JSON.stringify(valid) === JSON.stringify(boxes)) return;
+  boxes = valid;
+  layout();
+}
+// The boxes of the cards that are on the screen now, in pixels, or null for the automatic layout.
+function boxesNow() {
+  const side = boxes && boxes[matchMedia('(orientation: landscape)').matches ? 'landscape' : 'portrait'];
+  const shown = CARDS.filter(name => name === 'ai' ? aiShown : isShown(name));
+  const good = (q) => Array.isArray(q) && q.length === 4 && q.every(v => Number.isFinite(v) && v >= 0 && v <= 10000) && q[2] > 0 && q[3] > 0;
+  if (!side || typeof side !== 'object' || !shown.length || !shown.every(name => good(side[name]))) return null;
+  const width = $('app').clientWidth, height = $('app').clientHeight, set = {};
+  const x = (v) => v * (width + CARD_GAP) / 10000, y = (v) => v * (height + CARD_GAP) / 10000;
+  shown.forEach(name => { const q = side[name]; set[name] = [x(q[0]), y(q[1]), Math.max(20, x(q[2]) - CARD_GAP), Math.max(20, y(q[3]) - CARD_GAP)]; });
+  return closeGaps(set, width, height);
+}
+// The place of a card that is off, or of the AI card while it has nothing to show, goes to the cards
+// around it: their borders go out little by little until they meet.
+const CARD_GAP = 10;
+function closeGaps(set, width, height) {
+  const names = Object.keys(set);
+  const room = (boxes, name, side) => {
+    const q = boxes[name], across = side % 2, a = across ? 1 : 0, b = across ? 0 : 1, ahead = side > 1;
+    let most = ahead ? (across ? height : width) - q[a] - q[a + 2] : q[a];
+    names.forEach(other => {
+      const o = boxes[other];
+      if (other === name || o[b] >= q[b] + q[b + 2] + CARD_GAP - 1 || q[b] >= o[b] + o[b + 2] + CARD_GAP - 1) return;   // not in this row: the boxes are rounded
+      if (ahead ? o[a] > q[a] : o[a] < q[a]) most = Math.min(most, (ahead ? o[a] - q[a] - q[a + 2] : q[a] - o[a] - o[a + 2]) - CARD_GAP);
+    });
+    return most;
+  };
+  const grow = (order) => {
+    const out = {};
+    names.forEach(name => { out[name] = set[name].slice(); });
+    order.forEach(sides => {
+      for (let again = true, guard = 0; again && guard < 400; guard++) {
+        again = false;
+        names.forEach(name => sides.forEach(side => {
+          const by = Math.min(6, room(out, name, side));
+          if (by < .01) return;
+          again = true;
+          out[name][side % 2 + 2] += by;
+          if (side < 2) out[name][side] -= by;
+        }));
+      }
+    });
+    return out;
+  };
+  // 0 left, 1 up, 2 right, 3 down. The order that leaves the least empty wins.
+  const area = (boxes) => names.reduce((sum, name) => sum + (boxes[name][2] + CARD_GAP) * (boxes[name][3] + CARD_GAP), 0);
+  return [[[0, 2], [1, 3]], [[1, 3], [0, 2]], [[0], [1], [2], [3]], [[1], [0], [3], [2]], [[2], [3], [0], [1]], [[3], [2], [1], [0]]]
+    .map(grow).reduce((best, next) => area(next) > area(best) + 1 ? next : best);
+}
+// Puts the cards in their boxes, or back into the automatic layout.
+function placeBoxes() {
+  const app = $('app'), set = boxesNow();
+  app.classList.toggle('boxes', !!set);
+  if (!set) {
+    if (!boxesActive) return;
+    boxesActive = false; fitted = {};
+    CARDS.forEach(name => {
+      const card = cardOf(name);
+      clearFit(card);
+      ['--x', '--y', '--w', '--h', '--vf', '--tf', '--px', '--py', '--cf', '--df', '--hf'].forEach(key => card.style.removeProperty(key));
+      card.querySelectorAll('.fit-out').forEach(row => row.classList.remove('fit-out'));
+      if (['cpu', 'ram', 'gpu'].includes(name)) card.classList.add('meter-card');
+    });
+    return;
+  }
+  boxesActive = true;
+  app.classList.add('flow');   // not the other arrangements
+  ['split', 'low', 'strip', 'ai-tall', 'beside', 'mixed', 'clock-right', 'ai-first'].forEach(name => app.classList.remove(name));
+  $('metrics').classList.remove('linked');
+  Object.keys(set).forEach(name => {
+    ['--x', '--y', '--w', '--h'].forEach((key, i) => cardOf(name).style.setProperty(key, set[name][i].toFixed(1) + 'px'));
+  });
+  fitAll();
+}
+
+// The content of a card, for the size of its box.
+// The text of the element is whole: inside its own box and inside the card.
+function whole(el, card) {
+  if (!el || !el.getClientRects().length) return true;
+  const range = document.createRange(); range.selectNodeContents(el);
+  const t = range.getBoundingClientRect(), b = el.getBoundingClientRect(), q = sight(el, card);
+  if (!t.width && !t.height) return true;
+  const inside = (a, o) => a.left >= o.left - 1 && a.right <= o.right + 1 && a.top >= o.top - 1.5 && a.bottom <= o.bottom + 1.5;
+  return inside(b, q) && t.left >= q.left - 1 && t.right <= q.right + 1 && t.right <= b.right + 1.5 && t.left >= b.left - 1.5;
+}
+// What can be seen around an element: the card, less what the lists in between cut off.
+function sight(el, card) {
+  const c = card.getBoundingClientRect(), q = { left: c.left, top: c.top, right: c.right, bottom: c.bottom };
+  for (let up = el.parentElement; up && up !== card; up = up.parentElement) {
+    if (up.id !== 'processList' && up.id !== 'diskList' && up.id !== 'aiList') continue;
+    const r = up.getBoundingClientRect();
+    q.left = Math.max(q.left, r.left); q.top = Math.max(q.top, r.top); q.right = Math.min(q.right, r.right); q.bottom = Math.min(q.bottom, r.bottom);
+  }
+  return q;
+}
+const clearFit = card => [...card.classList].filter(c => c.indexOf('fit-') === 0).forEach(c => card.classList.remove(c));
+function pad(card, w, h) {
+  const px = w < 130 ? 6 : w < 220 ? 9 : 12, py = h < 56 ? 2 : h < 110 ? 6 : 10;
+  card.style.setProperty('--px', px + 'px'); card.style.setProperty('--py', py + 'px');
+}
+function fitMetric(name, card, w, h) {
+  clearFit(card);
+  pad(card, w, h);
+  const net = name === 'net', title = card.querySelector('.title'), chart = card.querySelector('.chart');
+  const values = net ? [$('downValue'), $('upValue')] : [$(name + 'Value')];
+  const second = name === 'cpu' ? $('cores') : card.querySelector('.info');
+  if (!net) {
+    // Órbita: the gauge of the page sizes itself. Where its texts do not fit, the card is a plain one.
+    card.classList.add('meter-card');
+    CHART_OF[name].draw();
+    if (card.classList.contains('meter')) {
+      if (values.every(v => whole(v, card)) && whole(title, card) && (name === 'cpu' || whole(second, card))) return;
+      card.classList.remove('meter-card', 'meter', 'compact'); card.style.fontSize = '';
+    }
+  }
+  let vf = net ? clamp(12, Math.min(h * .2, w / 11.5), 44) : clamp(15, Math.min(h * .3, w / (name === 'gpu' ? 6 : 4.6)), 72);
+  const fonts = () => { card.style.setProperty('--vf', vf.toFixed(1) + 'px'); card.style.setProperty('--tf', clamp(9, vf * (net ? .6 : .42), 15).toFixed(1) + 'px'); };
+  const on = c => card.classList.contains(c);
+  const ok = () => values.every(v => whole(v, card)) && (on('fit-notitle') || whole(title, card)) && (on('fit-noinfo') || !second || whole(second, card));
+  fonts();
+  if (net && !ok() && h > vf * 4) { card.classList.add('fit-wrap'); if (!ok()) card.classList.remove('fit-wrap'); }
+  if (chart.clientHeight < 16) card.classList.add('fit-nochart');
+  if (!ok()) card.classList.add('fit-nochart');
+  if (!ok()) card.classList.add('fit-noinfo');
+  if (!ok()) {
+    card.classList.add('fit-row'); card.classList.remove('fit-nochart', 'fit-wrap');
+    vf = net ? clamp(10, Math.min(h * .42, w / 14), 26) : clamp(12, h * .5, 40); fonts();
+    if (chart.clientWidth < 44 || chart.clientHeight < 14) card.classList.add('fit-nochart');
+  }
+  if (!ok()) card.classList.add('fit-nochart');
+  if (!ok()) card.classList.add('fit-notitle');
+  for (let i = 0; i < 16 && vf > 7 && !ok(); i++) { vf *= .9; fonts(); }
+}
+// Rows of a list that are whole and in sight.
+const rowsSeen = (rows, card) => rows.filter(row => { const b = row.getBoundingClientRect(), q = sight(row, card); return b.width && b.left >= q.left - 1 && b.right <= q.right + 1 && b.top >= q.top - 1 && b.bottom <= q.bottom + 1; });
+function fitList(name, card, w, h) {
+  clearFit(card);
+  pad(card, w, h);
+  const rows = [...card.querySelectorAll(name === 'disks' ? '.disk-row' : '.process-row')], title = card.querySelector('.title');
+  let vf = clamp(10, Math.min(h / 6.5, w / 15), 22);
+  const fonts = () => { card.style.setProperty('--vf', vf.toFixed(1) + 'px'); card.style.setProperty('--tf', clamp(9, vf * .85, 14).toFixed(1) + 'px'); };
+  const values = row => name === 'disks' ? whole(row.querySelector('.label span'), card) : whole(row.querySelector('b'), card);
+  const seen = () => rowsSeen(rows, card).filter(values).length;
+  fonts();
+  if (!rows.length) return;
+  if (name === 'processes' && w < 170) card.classList.add('fit-nosize');
+  if (name === 'disks' && (!whole($('uptime'), card) || title.scrollWidth > title.clientWidth + 1)) card.classList.add('fit-noinfo');
+  // A smaller text comes before losing the bars.
+  if (name === 'disks') for (let size = parseFloat(card.style.getPropertyValue('--vf')); size > 12 && seen() < rows.length; size -= 1) card.style.setProperty('--vf', (size - 1).toFixed(1) + 'px');
+  if (name === 'disks' && seen() < rows.length) { card.classList.add('fit-nobar'); if (seen() < 1) card.classList.add('fit-noinfo'); }
+  if (seen() < 1) card.classList.add('fit-notitle');
+  for (let i = 0; i < 12 && vf > 5.5 && seen() < 1; i++) { vf *= .9; fonts(); }
+  // A row in sight with its value cut: the name gives way.
+  if (name === 'disks' && rowsSeen(rows, card).some(row => !values(row))) card.classList.add('fit-noname');
+}
+function fitAi(card, w, h) {
+  clearFit(card);
+  pad(card, w, h);
+  const list = $('aiList'), left = list.firstElementChild, right = list.lastElementChild, title = $('aiTitle');
+  if (!left) return;
+  const rows = [...left.children], waiting = rows.filter(row => row.classList.contains('waiting'));
+  rows.forEach(row => row.classList.remove('fit-out')); if (right) right.classList.remove('fit-out');
+  let vf = clamp(10, Math.min(h / 7, w / 20), 18);
+  const fonts = () => { card.style.setProperty('--vf', vf.toFixed(1) + 'px'); card.style.setProperty('--tf', clamp(9, vf * .8, 14).toFixed(1) + 'px'); };
+  fonts();
+  if (w < 300) card.classList.add('fit-notag');
+  const limits = right && right !== left && right.children.length > 0;
+  if (limits && w >= 520) card.classList.add('fit-cols');
+  const box = getComputedStyle(card), room = card.clientHeight - parseFloat(box.paddingTop) - parseFloat(box.paddingBottom);
+  const rowH = rows.length ? rows[0].getBoundingClientRect().height : 0, titleH = title.getBoundingClientRect().height + 2;
+  const cols = card.classList.contains('fit-cols');
+  // The limits of the plans go first.
+  if (limits) {
+    const need = right.lastElementChild.getBoundingClientRect().bottom - right.getBoundingClientRect().top;
+    if (cols ? need > room - titleH + 1 : titleH + rows.length * rowH + 4 + need > room + 1) { right.classList.add('fit-out'); card.classList.remove('fit-cols'); }
+  }
+  // Then the sessions that do not wait, from the last one; then the title.
+  let fit = rowH ? Math.floor((room - titleH + 1) / rowH) : 0;
+  if (rows.length && (fit < 1 || fit < waiting.length)) { card.classList.add('fit-notitle'); fit = Math.floor((room + 1) / rowH); }
+  const keep = waiting.concat(rows.filter(row => !waiting.includes(row))).slice(0, Math.max(0, fit));
+  rows.forEach(row => row.classList.toggle('fit-out', !keep.includes(row)));
+  // Not even the waiting ones fit, or a label is cut: how many there are.
+  const cut = keep.some(row => !whole(row.querySelector('.pill'), card));
+  if (rows.length && (fit < Math.max(1, waiting.length) || cut)) {
+    card.classList.add('fit-count', 'fit-notitle');
+    $('aiCount').textContent = waiting.length ? waiting.length + ' waiting for you' : rows.length + (rows.length === 1 ? ' agent' : ' agents');
+    vf = clamp(9, Math.min(h * .5, w / 9), 22); fonts();
+    for (let i = 0; i < 14 && vf > 6 && !whole($('aiCount'), card); i++) {
+      if (i === 4 && waiting.length) $('aiCount').textContent = waiting.length + ' waiting';
+      vf *= .9; fonts();
+    }
+  } else if (!rows.length && card.classList.contains('fit-notitle')) card.classList.remove('fit-notitle');
+}
+function fitTop(card, w, h) {
+  clearFit(card);
+  pad(card, w, h);
+  const clock = $('clock'), strip = w / h >= 3;
+  const box = getComputedStyle(card), room = w - parseFloat(box.paddingLeft) - parseFloat(box.paddingRight) - 2, high = h - parseFloat(box.paddingTop) - parseFloat(box.paddingBottom) - 2;
+  card.classList.toggle('fit-strip', strip);
+  card.classList.toggle('fit-plain', h < 110 || w < 300);
+  card.style.setProperty('--cf', '100px');
+  const ratio = clock.getBoundingClientRect().width / 100 || 2.6;
+  const parts = [clock, $('date'), $('host'), $('status'), $('hint')];
+  const drops = ['fit-nohint', 'fit-nohost', 'fit-nostatus', 'fit-nodate'];
+  const shares = strip ? [.9, .9, .9, .9, .94] : [.4, .44, .52, .64, .94], widths = strip ? [.42, .46, .5, .62, 1] : [1, 1, 1, 1, 1];
+  const ok = () => parts.every(part => whole(part, card)) && card.scrollHeight <= card.clientHeight + 1 && card.scrollWidth <= card.clientWidth + 1;
+  let cf = 0;
+  const fonts = () => {
+    card.style.setProperty('--cf', cf.toFixed(1) + 'px');
+    card.style.setProperty('--df', clamp(9, cf * (strip ? .3 : .2), 26).toFixed(1) + 'px');
+    card.style.setProperty('--hf', clamp(8, cf * (strip ? .24 : .15), 18).toFixed(1) + 'px');
+  };
+  for (let level = 0; level <= 4; level++) {
+    if (level) card.classList.add(drops[level - 1]);
+    cf = clamp(8, Math.min(high * shares[level], room * widths[level] / ratio), 300); fonts();
+    if (ok()) return;
+  }
+  for (let i = 0; i < 16 && cf > 7 && !ok(); i++) { cf *= .92; fonts(); }
+}
+function fitAll() {
+  charts.forEach(chart => chart.draw());   // Órbita decides here which cards are gauges
+  CARDS.forEach(name => {
+    const card = cardOf(name);
+    if (card.hidden) return;
+    const w = card.clientWidth, h = card.clientHeight;
+    const key = [w, h, theme, name === 'ai' || name === 'disks' || name === 'processes' ? card.textContent : card.textContent.length, card.classList.contains('meter'), card.classList.contains('meter-card')].join('|');
+    if (fitted[name] === key && name !== 'ai') return;
+    if (name === 'clock') fitTop(card, w, h);
+    else if (name === 'ai') fitAi(card, w, h);
+    else if (name === 'processes' || name === 'disks') fitList(name, card, w, h);
+    else fitMetric(name, card, w, h);
+    fitted[name] = key;
+  });
+  paintClock(); charts.forEach(chart => chart.draw());
+}
+
 // Names this page does not know are left out, and a card that is not named goes to the end.
 function setOrder(order) {
   const named = Array.isArray(order) ? CARDS.filter(name => order.includes(name)).sort((a, b) => order.indexOf(a) - order.indexOf(b)) : [];
@@ -963,6 +1298,7 @@ function render(s) {
   setOrder(s.order);
   setShapes(s.clockShape, s.aiShape);
   setCards(s.hidden, s.processes);
+  setBoxes(s.boxes);
   if (isShown('clock')) $('host').textContent = s.host || '';
   // Settle the height of the AI rows before sizing the charts and gauges.
   renderAi(isShown('ai') ? s.ai : null);
@@ -972,6 +1308,7 @@ function render(s) {
   if (isShown('net')) renderNet(s.net);
   if (isShown('processes')) renderProcesses(s.processes);
   if (isShown('disks')) renderDisks(s);
+  if (boxesActive) fitAll();
   drawCombined();
   paintClock();
   fitInfo();
