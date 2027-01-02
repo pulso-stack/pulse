@@ -99,6 +99,7 @@ setTimeout(function () {
         });
       });
       if (name === 'clock' && sample.weather && document.getElementById('date').getClientRects().length && !document.getElementById('weatherTemp').getClientRects().length) bad('the date is there without the weather');
+      if (name === 'clock' && sample.weather && document.getElementById('weatherIcon').getClientRects().length && document.getElementById('weatherIcon').getBoundingClientRect().left < document.getElementById('weather').getBoundingClientRect().left - 1) bad('the weather icon is over its line');
       if (name === 'processes' || name === 'disks') {
         var value = name === 'disks' ? '.disk-row .label span' : '.process-row b', seen = Array.from(card.querySelectorAll(value)).filter(function (el) { return inside(el, card); });
         if (!seen.length) bad(name + ' shows no row');
