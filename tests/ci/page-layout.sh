@@ -127,6 +127,9 @@ setTimeout(function () {
   ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue', 'aiTitle'].concat(document.getElementById('clockWeather').hidden ? [] : ['weatherIcon', 'weatherTemp', 'weatherRange'], document.getElementById('weather').hidden ? [] : ['skyPlace', 'skyTemp', 'skyName', 'skyRange']).forEach(function (id) {
     check(document.getElementById(id), id);
   });
+  // In the strip the city and the range are there when there is room, not below the line.
+  var line = document.getElementById('clockWeather'), range = document.getElementById('weatherRange');
+  if (!line.hidden && document.querySelector('#app.strip') && range.getBoundingClientRect().bottom > line.getBoundingClientRect().bottom + 1) cut.push('weatherRange');
   // Around a wide clock or AI card the others are low: a small line is whole or not there, never cut in half.
   var checkInfo = function (name) {
     if (!document.querySelector('#app.flow')) return;

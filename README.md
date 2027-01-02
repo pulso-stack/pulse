@@ -213,16 +213,17 @@ in its place: from edge to edge at the top as the first of the list and at the b
 between the cards, where a tall card stays beside it.
 Only in the original order is the wide AI agents card below the others.
 
-**Weather beside the clock.** Off at first. Open **Weather** in the Pulso window, search for your city
+**Weather with the clock.** Off at first. Open **Weather** in the Pulso window, search for your city
 and choose it. The clock card then shows the temperature, the sky, and the highest and lowest
-temperature of the day, in degrees Celsius. In a wide clock you choose whether they are beside the date
+temperature of the day, in degrees Celsius, over a photo of the sky by day or by night. Turn off **Photo
+of the sky behind the clock** to keep the look of the theme. In a wide clock you choose whether they are beside the date
 or on the right. A small clock card shows less: the icon and the temperature stay longest. The PC asks
 [Open-Meteo](https://open-meteo.com) every 30 minutes; the phone asks nothing. Without a new answer for
 two hours the weather disappears until there is one. Weather data by
 [Open-Meteo.com](https://open-meteo.com) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 **Or in a card of its own.** With the weather on, turn on **Weather** under **Dashboard cards**: the card
-shows the same over a photo of the sky, by day and by night. You move it and change its size like the
+shows the same over the photo, without the time. You move it and change its size like the
 others, and the clock no longer shows the weather. The photos are inside Pulso, so the phone downloads
 nothing; they are free of rights, and [this list](crates/pulso-core/sky/SOURCES.md) says where each one
 comes from.

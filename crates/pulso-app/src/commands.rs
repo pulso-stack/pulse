@@ -113,6 +113,8 @@ pub enum ActionId {
     SetCardBoxes,
     /// The weather beside the clock, on or off.
     SetWeather,
+    /// The photo of the sky behind the clock, on or off.
+    SetWeatherPhoto,
     /// Search cities by name (value: the text).
     SearchCity,
     /// Take a city of the last search (value: its place in the list, from 0).
@@ -124,7 +126,7 @@ pub enum ActionId {
 }
 
 /// Every action and its wire name, in the order the tests check them.
-pub const ACTIONS: [(ActionId, &str); 54] = [
+pub const ACTIONS: [(ActionId, &str); 55] = [
     (ActionId::SetTheme, "set_theme"),
     (ActionId::ShowOnPhone, "show_on_phone"),
     (ActionId::PreviewOnPc, "preview_on_pc"),
@@ -175,6 +177,7 @@ pub const ACTIONS: [(ActionId, &str); 54] = [
     (ActionId::SetAiShape, "set_ai_shape"),
     (ActionId::SetCardBoxes, "set_card_boxes"),
     (ActionId::SetWeather, "set_weather"),
+    (ActionId::SetWeatherPhoto, "set_weather_photo"),
     (ActionId::SearchCity, "search_city"),
     (ActionId::PickCity, "pick_city"),
     (ActionId::SetWeatherSide, "set_weather_side"),
@@ -312,6 +315,7 @@ impl Action {
             | ActionId::SetAutostart
             | ActionId::SetKeepPhone
             | ActionId::SetWeather
+            | ActionId::SetWeatherPhoto
             | ActionId::SetCard(_) => Ok(Self::Switch(id, switch_value(value)?)),
             _ if value.is_some() => Err(ActionError::BadValue),
             _ => Ok(Self::Plain(id)),
@@ -545,6 +549,8 @@ mod tests {
         assert_eq!(side, Ok(Action::WeatherSide(WeatherSide::Right)));
         let on = Action::parse("set_weather", Some("on"));
         assert_eq!(on, Ok(Action::Switch(ActionId::SetWeather, true)));
+        let photo = Action::parse("set_weather_photo", Some("off"));
+        assert_eq!(photo, Ok(Action::Switch(ActionId::SetWeatherPhoto, false)));
         let long = "x".repeat(MAX_INPUT + 1);
         for (name, bad) in [
             ("search_city", ""),
