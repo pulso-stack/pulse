@@ -101,6 +101,7 @@ setTimeout(function () {
       });
       if (name === 'clock' && !document.getElementById('clockWeather').hidden && document.getElementById('date').getClientRects().length && !document.getElementById('weatherTemp').getClientRects().length) bad('the date is there without the weather');
       if (name === 'clock' && document.getElementById('weatherIcon').getClientRects().length && document.getElementById('weatherIcon').getBoundingClientRect().left < document.getElementById('clockWeather').getBoundingClientRect().left - 1) bad('the weather icon is over its line');
+      if (name === 'clock' && card.classList.contains('sky') !== (!document.getElementById('clockWeather').hidden && !sample.weather.plain)) bad('the photo is not as the user chose');
       if (name === 'weather' && !document.getElementById('clockWeather').hidden) bad('the weather is there twice');
       if (name === 'processes' || name === 'disks') {
         var value = name === 'disks' ? '.disk-row .label span' : '.process-row b', seen = Array.from(card.querySelectorAll(value)).filter(function (el) { return inside(el, card); });
@@ -122,6 +123,7 @@ setTimeout(function () {
     for (var i = 0; i < 8; i += 1) {
       // In its own card, and beside the clock while that card is off.
       sample.weather.side = i % 4 === 1 ? 'right' : undefined;
+      sample.weather.plain = i % 8 > 4 ? true : undefined;
       var off = i % 2 ? ['weather'] : [];
       var boxes = arrangement(), what = (theme || 'classic') + ' ' + i;
       sample.ai = ai; sample.hidden = off; sample.boxes = {}; sample.boxes[side] = boxes;

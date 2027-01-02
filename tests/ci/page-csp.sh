@@ -236,6 +236,12 @@ if ! grep -q -F 'src="sky/rain.webp"' "$out/sky.html"; then
   echo "::error title=Page cards (sky)::The Weather card does not show its photo."
   failed=1
 fi
+# The same photo behind the clock, while that card is off.
+check_hidden clock-sky gpu,net,processes,weather "m3 has-ai has-top" "m5" --weather
+if ! grep -q -E 'id="clockSky"[^>]* src="sky/rain.webp"' "$out/clock-sky.html" || grep -q -E 'id="clockWeather" hidden' "$out/clock-sky.html"; then
+  echo "::error title=Page cards (clock-sky)::The clock does not show the weather over its photo."
+  failed=1
+fi
 for photo in sun sun-cloud cloud fog rain storm snow moon moon-cloud; do
   if [ "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${url}sky/$photo.webp")" != '200 image/webp' ]; then
     echo "::error title=Page cards (sky)::The photo $photo is not served."

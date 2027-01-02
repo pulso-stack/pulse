@@ -72,7 +72,8 @@ impl WeatherService {
 
     /// Takes the settings of the user. What no longer fits them leaves the page at once.
     pub fn apply(self: &Arc<Self>, settings: &WeatherSettings) {
-        self.switches.set_weather_side(settings.side);
+        self.switches
+            .set_weather_look(settings.side, settings.plain);
         let mut state = self.lock();
         if state.settings.wanted() != settings.wanted() {
             self.switches.set_weather(None);
@@ -176,6 +177,7 @@ impl WeatherService {
                     day: report.day,
                     age: 0,
                     side: state.settings.side,
+                    plain: state.settings.plain,
                 }));
                 EVERY
             }
@@ -268,6 +270,7 @@ mod tests {
             on,
             city: City::new(city, "", 1.0, 2.0),
             side: WeatherSide::Date,
+            plain: false,
         }
     }
 
@@ -307,8 +310,10 @@ mod tests {
         // Another side: nothing is asked again and the weather stays.
         let mut right = settings(true, "Exampleville");
         right.side = WeatherSide::Right;
+        right.plain = true;
         service.apply(&right);
         assert_eq!(switches.weather().unwrap().side, WeatherSide::Right);
+        assert!(switches.weather().unwrap().plain);
         assert!(asked.recv_timeout(SHORT).is_err());
         service.apply(&settings(false, "Exampleville"));
         assert!(switches.weather().is_none());

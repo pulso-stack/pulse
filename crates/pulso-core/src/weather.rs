@@ -29,6 +29,11 @@ struct RawCity {
     longitude: i16,
 }
 
+/// For `skip_serializing_if`.
+fn is_false(value: &bool) -> bool {
+    !value
+}
+
 /// Longest name of a city or of its region, in characters.
 const MAX_NAME: usize = 60;
 
@@ -105,6 +110,9 @@ pub struct WeatherSettings {
     /// Where the weather is in a wide clock card.
     #[serde(skip_serializing_if = "WeatherSide::is_date")]
     pub side: WeatherSide,
+    /// The clock card keeps the look of its theme, without the photo of the sky.
+    #[serde(skip_serializing_if = "is_false")]
+    pub plain: bool,
 }
 
 impl WeatherSettings {
@@ -141,6 +149,9 @@ pub struct Weather {
     /// Where it is in a wide clock card; absent beside the date.
     #[serde(default, skip_serializing_if = "WeatherSide::is_date")]
     pub side: WeatherSide,
+    /// No photo of the sky behind the clock; absent with the photo.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub plain: bool,
 }
 
 #[cfg(test)]
@@ -193,6 +204,15 @@ mod tests {
         assert_eq!(settings.wanted(), settings.city.as_ref());
         settings.city = None;
         assert!(settings.wanted().is_none());
+    }
+
+    #[test]
+    fn the_photo_is_there_until_the_user_takes_it_away() {
+        let settings = WeatherSettings::default();
+        assert!(!settings.plain);
+        assert_eq!(serde_json::to_string(&settings).unwrap(), r#"{"on":false}"#);
+        let plain: WeatherSettings = serde_json::from_str(r#"{"plain":true}"#).unwrap();
+        assert!(plain.plain && !plain.is_untouched());
     }
 
     #[test]
