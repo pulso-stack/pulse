@@ -31,6 +31,14 @@ pub enum Theme {
     Terminal,
     /// Pastel tiles.
     Blocos,
+    /// White lines on a cobalt drawing sheet.
+    Blueprint,
+    /// White station board with black rules and one red.
+    Transit,
+    /// Amber figures in the windows of a metal receiver.
+    Hifi,
+    /// Two fluorescent inks on deep green.
+    Riso,
 }
 
 impl Theme {

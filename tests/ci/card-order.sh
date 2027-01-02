@@ -201,7 +201,7 @@ setTimeout(function () {
   ];
   var hidden = [['processes'], [], ['processes', 'gpu'], ['clock', 'processes'], ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks']];
   [[undefined, undefined], ['wide', undefined], [undefined, 'tall'], ['wide', 'tall']].forEach(function (shape) {
-  [undefined, 'aurora', 'orbita', 'serra', 'terminal', 'blocos'].forEach(function (theme) {
+  [undefined, 'aurora', 'orbita', 'serra', 'terminal', 'blocos', 'blueprint', 'transit', 'hifi', 'riso'].forEach(function (theme) {
     orders.forEach(function (order) {
       hidden.forEach(function (off) {
         cases += 1;
@@ -316,7 +316,7 @@ window.addEventListener('message', function (event) {
 EOF
   run_page "$name"
   problems="$(sed -n 's/^problems=//p' "$out/$name.txt")"
-  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=840' "$out/$name.txt" || [ -z "$problems" ]; then
+  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=1400' "$out/$name.txt" || [ -z "$problems" ]; then
     echo "::error title=Card order::The page did not run all its cases ($name)."
     tail -n 20 "$out/$name.log"
     failed=1

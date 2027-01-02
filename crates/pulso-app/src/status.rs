@@ -601,6 +601,10 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("themes.serra", "Serra"),
     ("themes.terminal", "Terminal"),
     ("themes.blocos", "Blocos"),
+    ("themes.blueprint", "Blueprint"),
+    ("themes.transit", "Swiss Transit"),
+    ("themes.hifi", "Hi-Fi"),
+    ("themes.riso", "Riso"),
     ("cards.title", "Dashboard cards"),
     (
         "cards.about",

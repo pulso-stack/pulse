@@ -167,7 +167,7 @@ setTimeout(function () {
   var sample = JSON.parse(document.getElementById('layoutStats').textContent);
   if ((innerWidth === 785 && innerHeight === 393) || (innerWidth === 393 && innerHeight === 785)) {
     var initial = getComputedStyle(document.body).backgroundColor;
-    ['aurora', 'orbita', 'serra', 'terminal', 'blocos', undefined].forEach(function (name) {
+    ['aurora', 'orbita', 'serra', 'terminal', 'blocos', 'blueprint', 'transit', 'hifi', 'riso', undefined].forEach(function (name) {
       sample.theme = name;
       render(sample);
       fitClock();
@@ -179,6 +179,17 @@ setTimeout(function () {
         check(document.getElementById(id), name + '-' + id);
       });
       checkInfo(name + '-');
+      // The CPU card draws its chart, and a session that waits, or a lost connection, does not look like the usual.
+      var chart = document.getElementById('cpuChart'), look = function (el) { var s = getComputedStyle(el); return s.backgroundColor + s.color; };
+      if (chart.clientHeight && !chart.getContext('2d').getImageData(0, 0, chart.width, chart.height).data.some(Boolean)) cut.push(name + '-chart');
+      var row = document.querySelector('#aiList .ai-row'), label = row.querySelector('.pill'), status = document.getElementById('status');
+      var looks = ['idle', 'working', 'done', 'waiting'].map(function (state) { row.className = 'ai-row ' + state; return look(row) + look(label); });
+      if (looks.indexOf(looks[3]) !== 3 || looks[1] === looks[2]) cut.push(name + '-states');
+      row.className = 'ai-row working';
+      var online = look(status);
+      status.classList.add('off');
+      if (look(status) === online) cut.push(name + '-off');
+      status.classList.remove('off');
     });
   }
   window.parent.postMessage([

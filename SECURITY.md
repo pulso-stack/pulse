@@ -15,7 +15,8 @@ and `macos/` receive no fixes (they are kept for Smart App Control PCs until `1.
 ## Verifying a download
 
 Every release is built by [`.github/workflows/release-rust.yml`](.github/workflows/release-rust.yml)
-from a version tag, on GitHub-hosted runners. Download the files from the
+from a version tag signed with the project's key ([`.github/allowed_signers`](.github/allowed_signers)),
+on GitHub-hosted runners. Download the files from the
 [Releases page](https://github.com/pulso-stack/pulse/releases) only.
 
 1. **Checksum.** Compare the file with the line for it in `SHA256SUMS.txt`:

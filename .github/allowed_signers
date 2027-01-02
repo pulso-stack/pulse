@@ -1,0 +1,3 @@
+# The keys that may sign release tags (ssh-keygen "allowed signers" format). Read from main by
+# tests/ci/release-check.sh. Public keys only.
+366256078+pulso-stack@users.noreply.github.com namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExxJSRXy6EhgjKekBGWwg5SByviQJd+G6z3lLSVZcGw

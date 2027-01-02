@@ -183,7 +183,9 @@ GPU card shows usage and memory in use only; the GPU name and total memory for o
 planned.
 
 **Themes.** In the Pulso window, open **Themes** and choose Classic (the original look),
-Aurora, Órbita, Serra, Terminal or Blocos. The window and dashboard share your choice.
+Aurora, Órbita, Serra, Terminal, Blocos, Blueprint, Swiss Transit, Hi-Fi or Riso. The window and
+dashboard share your choice. In the last four the CPU card has its own kind of chart (a measured
+line, bars, a needle meter or columns of dots), and Memory and GPU show a bar of the use right now.
 The dashboard changes on its next update, and Pulso remembers the theme after you quit.
 Use **Preview on this PC** to try a theme without a phone.
 
@@ -448,7 +450,8 @@ cards that are off. A program that reads `/api/stats` should look at it first, b
 the section of a hidden card is empty: zeros for CPU, memory and network, an empty `host`
 without the clock, no GPU, and no disks and no `uptime` without the Disks card. Another optional key,
 `processes`, is there only while the Top processes card is on. The optional `theme` key is
-one of `aurora`, `orbita`, `serra`, `terminal` or `blocos`. Its absence selects Classic.
+one of `aurora`, `orbita`, `serra`, `terminal`, `blocos`, `blueprint`, `transit`, `hifi` or
+`riso`. Its absence selects Classic.
 The optional `order` key lists every card in the order the user chose; it is absent for the original
 order. The optional `clockShape` key is `wide` when the user chose the wide clock, and
 `aiShape` is `tall` when the user chose the tall AI agents card. The optional `boxes` key holds the
