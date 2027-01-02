@@ -44,8 +44,9 @@ on:
 
 permissions: {}
 
+# A new push to a pull request cancels the run before it. Runs on main are never cancelled.
 concurrency:
-  group: rust-metrics-win-${{ github.event.pull_request.number || github.ref }}
+  group: rust-metrics-win-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 defaults:
