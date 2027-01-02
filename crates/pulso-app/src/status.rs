@@ -644,10 +644,12 @@ pub const TEXTS: &[(&str, &str)] = &[
     ("cards.net", "Network"),
     ("cards.processes", "Top processes"),
     ("cards.disks", "Disks"),
+    ("cards.weather", "Weather"),
+    ("cards.weather.off", "Weather (choose the city below)"),
     ("weather.title", "Weather"),
     (
         "weather.about",
-        "Shows the weather of a city beside the clock. It is off at first, because it uses the internet: while it is on, this PC asks Open-Meteo for the weather of the city every 30 minutes, and once for each search. Open-Meteo sees the city and the internet address of this PC, and deletes its logs after 90 days. Your own location is not used, and the phone asks nothing.",
+        "Shows the weather of a city beside the clock, or as a picture in a card of its own: turn on Weather in Dashboard cards. It is off at first, because it uses the internet: while it is on, this PC asks Open-Meteo for the weather of the city every 30 minutes, and once for each search. Open-Meteo sees the city and the internet address of this PC, and deletes its logs after 90 days. Your own location is not used, and the phone asks nothing.",
     ),
     ("weather.on", "Show the weather"),
     ("weather.off", "Off"),

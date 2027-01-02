@@ -45,6 +45,7 @@ setTimeout(function () {
     cpu: { total: 100, cores: [20, 50, 30, 60, 10, 90, 100, 5] }, ram: { used: 15.9e9, total: 17e9 }, net: { down: 987.6e6, up: 123.4e6 },
     gpu: { name: 'GPU', usage: 100, temp: 87, memUsed: 11.9e9, memTotal: 12.9e9 },
     disks: [{ name: 'C:', label: 'System', total: 5e11, free: 2e11, usage: 60 }, { name: 'D:', label: 'Archive', total: 2e12, free: 1e10, usage: 99 }],
+    weather: { place: 'Santo Antonio do Exemplo', temp: -12, high: 31, low: -19, code: 95, day: true, age: 5 },
     processes: ['browser', 'a-long-program-name', 'editor', 'tool', 'x'].map(function (name, i) { return { name: name, cpu: 99 - i * 9, ram: 9.9e9 / (i + 1) }; })
   };
   var ai = { sessions: sessions, usage: [{ tool: 'claude', age: 5, model: 'Opus', fiveHour: { used: 100, length: 18000, resetsIn: 14400 }, week: { used: 41, length: 604800, resetsIn: 86400 } }] };
@@ -88,18 +89,19 @@ setTimeout(function () {
     // The gap between neighbours is the same on every screen.
     if (full) names.forEach(function (a) { names.forEach(function (b) { var p = rects[a], q = rects[b], space = q[0] - p[0] - p[2]; if (a !== b && space > -1 && space < GAP * 3 && Math.abs(space - GAP) > 1.5 && p[1] < q[1] + q[3] - 1 && q[1] < p[1] + p[3] - 1) bad('the gap between ' + a + ' and ' + b + ' is ' + space.toFixed(1)); }); });
     if (full && area < (W + GAP) * (H + GAP) * .985) bad('a gap is left open, ' + Math.round(100 * area / (W + GAP) / (H + GAP)) + ' % is used');
-    var must = { clock: ['clock'], cpu: ['cpuValue'], ram: ['ramValue'], gpu: ['gpuValue'], net: ['downValue', 'upValue'] };
+    var must = { clock: ['clock'], cpu: ['cpuValue'], ram: ['ramValue'], gpu: ['gpuValue'], weather: ['skyTemp'], net: ['downValue', 'upValue'] };
     names.forEach(function (name) {
       var card = element(name);
       (must[name] || []).forEach(function (id) { if (!inside(document.getElementById(id), card)) bad(id + ' is cut off'); });
-      ['.info', '#date', '#host', '#status', '#hint', '#weatherIcon', '#weatherTemp', '#weatherRange', '.title'].forEach(function (selector) {
+      ['.info', '#date', '#host', '#status', '#hint', '#weatherIcon', '#weatherTemp', '#weatherRange', '#skyPlace', '#skyName', '#skyRange', '.title'].forEach(function (selector) {
         card.querySelectorAll(selector).forEach(function (el) {
           var b = el.getBoundingClientRect(), q = card.getBoundingClientRect();
           if (b.height && (b.bottom > q.bottom + 1.5 || b.top < q.top - 1.5 || b.right > q.right + 1.5)) bad(name + ' ' + selector + ' is half cut');
         });
       });
-      if (name === 'clock' && sample.weather && document.getElementById('date').getClientRects().length && !document.getElementById('weatherTemp').getClientRects().length) bad('the date is there without the weather');
-      if (name === 'clock' && sample.weather && document.getElementById('weatherIcon').getClientRects().length && document.getElementById('weatherIcon').getBoundingClientRect().left < document.getElementById('weather').getBoundingClientRect().left - 1) bad('the weather icon is over its line');
+      if (name === 'clock' && !document.getElementById('clockWeather').hidden && document.getElementById('date').getClientRects().length && !document.getElementById('weatherTemp').getClientRects().length) bad('the date is there without the weather');
+      if (name === 'clock' && document.getElementById('weatherIcon').getClientRects().length && document.getElementById('weatherIcon').getBoundingClientRect().left < document.getElementById('clockWeather').getBoundingClientRect().left - 1) bad('the weather icon is over its line');
+      if (name === 'weather' && !document.getElementById('clockWeather').hidden) bad('the weather is there twice');
       if (name === 'processes' || name === 'disks') {
         var value = name === 'disks' ? '.disk-row .label span' : '.process-row b', seen = Array.from(card.querySelectorAll(value)).filter(function (el) { return inside(el, card); });
         if (!seen.length) bad(name + ' shows no row');
@@ -118,15 +120,16 @@ setTimeout(function () {
     draw();
     var before = automatic();
     for (var i = 0; i < 8; i += 1) {
-      sample.weather = i % 2 ? { place: 'Santo Antonio do Exemplo', temp: -12, high: 31, low: -19, code: 95, day: true, age: 5, side: i % 4 === 1 ? 'right' : undefined } : undefined;
+      // In its own card, and beside the clock while that card is off.
+      sample.weather.side = i % 4 === 1 ? 'right' : undefined;
+      var off = i % 2 ? ['weather'] : [];
       var boxes = arrangement(), what = (theme || 'classic') + ' ' + i;
-      sample.ai = ai; sample.hidden = []; sample.boxes = {}; sample.boxes[side] = boxes;
-      draw(); check(what, true);
-      all().forEach(function (name) { var q = boxOf(name), want = boxes[name], px = [want[0] * (W + GAP), want[1] * (H + GAP), want[2] * (W + GAP), want[3] * (H + GAP)].map(function (v) { return v / 10000; }); if (Math.abs(q[0] - px[0]) > 2 || Math.abs(q[1] - px[1]) > 2 || Math.abs(q[2] + GAP - px[2]) > 2 || Math.abs(q[3] + GAP - px[3]) > 2) problems.push(what + ' / ' + name + ' is not in its box'); });
+      sample.ai = ai; sample.hidden = off; sample.boxes = {}; sample.boxes[side] = boxes;
+      draw(); check(what, !off.length);
+      if (!off.length) all().forEach(function (name) { var q = boxOf(name), want = boxes[name], px = [want[0] * (W + GAP), want[1] * (H + GAP), want[2] * (W + GAP), want[3] * (H + GAP)].map(function (v) { return v / 10000; }); if (Math.abs(q[0] - px[0]) > 2 || Math.abs(q[1] - px[1]) > 2 || Math.abs(q[2] + GAP - px[2]) > 2 || Math.abs(q[3] + GAP - px[3]) > 2) problems.push(what + ' / ' + name + ' is not in its box'); });
       delete sample.ai; draw(); check(what + ' without AI', true);
-      sample.ai = ai; sample.hidden = ['gpu', 'clock']; draw(); check(what + ' without two cards', true);
+      sample.ai = ai; sample.hidden = ['gpu', 'clock'].concat(off); draw(); check(what + ' without two cards', true);
     }
-    delete sample.weather;
     // One card has no box: the page arranges the cards, and as if there had never been any.
     sample.hidden = []; delete boxes.net; sample.boxes = {}; sample.boxes[side] = boxes;
     draw();

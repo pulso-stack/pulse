@@ -1,7 +1,8 @@
 //! Pure request decisions (Host, Origin, Sec-Fetch-*, method, route); no I/O.
 //!
 //! Order of the checks (plan 3.6 items 2 to 6): Host, method, Origin, Sec-Fetch-Site, path.
-//! Nothing here looks at the file system: the three routes are the only things served.
+//! Nothing here looks at the file system: the page, the sample and the photos of the sky are
+//! the only things served, all from memory.
 
 use crate::http::request::{HeaderValue, RequestHead};
 
@@ -14,6 +15,8 @@ pub enum Route {
     Page,
     /// The latest sample: `/api/stats`.
     Stats,
+    /// A photo of the Weather card: one of the fixed paths of [`crate::sky`].
+    Sky(&'static [u8]),
 }
 
 /// Why a request is refused.
@@ -25,7 +28,7 @@ pub enum Rejection {
     MethodNotAllowed,
     /// The request comes from another site: 403.
     Forbidden,
-    /// The path is not one of the three routes: 404.
+    /// The path is not one of the routes: 404.
     NotFound,
 }
 
@@ -65,7 +68,7 @@ pub fn route_of(target: &str) -> Option<Route> {
     match path {
         "/" | "/index.html" => Some(Route::Page),
         "/api/stats" => Some(Route::Stats),
-        _ => None,
+        _ => crate::sky::photo(path).map(Route::Sky),
     }
 }
 
@@ -97,7 +100,7 @@ fn origin_is_ours(origin: HeaderValue<'_>, port: u16) -> bool {
 }
 
 /// `Sec-Fetch-Site` must be absent, `same-origin` or `none`. Any other value is accepted only
-/// for a top-level navigation, and never for `/api/stats`.
+/// for a top-level navigation, and never for `/api/stats` or a photo.
 fn fetch_site_is_allowed(head: &RequestHead<'_>, route: Option<Route>) -> bool {
     let site = head.sec_fetch_site;
     if site == HeaderValue::Absent || holds(site, "same-origin") || holds(site, "none") {
@@ -105,7 +108,7 @@ fn fetch_site_is_allowed(head: &RequestHead<'_>, route: Option<Route>) -> bool {
     }
     let is_navigation = holds(head.sec_fetch_mode, "navigate");
     let is_document = holds(head.sec_fetch_dest, "document");
-    route != Some(Route::Stats) && is_navigation && is_document
+    !matches!(route, Some(Route::Stats | Route::Sky(_))) && is_navigation && is_document
 }
 
 /// True when the header appears once with exactly this token (case ignored).
@@ -133,13 +136,17 @@ mod tests {
     }
 
     #[test]
-    fn the_three_routes_are_served() {
+    fn the_routes_are_served() {
         let page = Verdict::Serve(Route::Page);
         let stats = Verdict::Serve(Route::Stats);
         assert_eq!(decide(&get("/"), PORT), page);
         assert_eq!(decide(&get("/index.html"), PORT), page);
         assert_eq!(decide(&get("/api/stats"), PORT), stats);
         assert_eq!(decide(&get("/api/stats?t=1"), PORT), stats);
+        for (path, photo) in crate::sky::PHOTOS {
+            let sky = Verdict::Serve(Route::Sky(photo));
+            assert_eq!(decide(&get(path), PORT), sky);
+        }
         let head = request("HEAD", "/", b"LocalHost");
         assert_eq!(decide(&head, PORT), page);
     }
@@ -154,6 +161,9 @@ mod tests {
             "/api",
             "//",
             "/../README.md",
+            "/sky/",
+            "/sky/SOURCES.md",
+            "/sky/rain.webp/",
             "http://localhost:8080/",
         ];
         for target in targets {
@@ -258,6 +268,7 @@ mod tests {
         assert_eq!(decide(&navigation("/"), PORT), page);
         assert_eq!(decide(&navigation("/index.html"), PORT), page);
         assert_eq!(decide(&navigation("/api/stats"), PORT), forbidden);
+        assert_eq!(decide(&navigation("/sky/rain.webp"), PORT), forbidden);
         assert_eq!(decide(&navigation("/nothing"), PORT), not_found);
         let mut framed = get("/");
         framed.note("Sec-Fetch-Site", b"cross-site");

@@ -300,6 +300,7 @@ fn respond(shared: &Shared, bytes: &[u8]) -> Vec<u8> {
             let reply = Reply::page(crate::INDEX_HTML, page_policy);
             response::encode(&reply, head_only)
         }
+        Verdict::Serve(Route::Sky(photo)) => response::encode(&Reply::photo(photo), head_only),
         Verdict::Reject(rejection) => response::encode(&Reply::rejection(rejection), head_only),
     }
 }

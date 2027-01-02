@@ -252,11 +252,13 @@ pub enum Card {
     Processes,
     /// Disks and the time since boot.
     Disks,
+    /// The weather as a picture (off until turned on).
+    Weather,
 }
 
 impl Card {
     /// Every card, in the order the page shows them.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Clock,
         Self::Ai,
         Self::Cpu,
@@ -265,6 +267,7 @@ impl Card {
         Self::Net,
         Self::Processes,
         Self::Disks,
+        Self::Weather,
     ];
 
     /// The name used in the contract and in the settings file.
@@ -278,6 +281,7 @@ impl Card {
             Self::Net => "net",
             Self::Processes => "processes",
             Self::Disks => "disks",
+            Self::Weather => "weather",
         }
     }
 
@@ -640,7 +644,7 @@ mod tests {
         let original = CardOrder::default();
         assert_eq!(original.cards(), Card::ALL);
         assert!(original.is_original());
-        let names = "disks,ai,cpu,ram,gpu,net,processes,clock";
+        let names = "disks,ai,cpu,ram,weather,gpu,net,processes,clock";
         let moved = CardOrder::from_names(names).unwrap();
         assert!(!moved.is_original());
         assert_eq!(moved.cards()[0], Card::Disks);
@@ -656,7 +660,7 @@ mod tests {
         for bad in ["[\"cpu\",\"cpu\"]", "[\"battery\"]", "\"cpu\"", "{}", "[0]"] {
             assert!(serde_json::from_str::<CardOrder>(bad).is_err(), "{bad}");
         }
-        let twice = "disks,ai,cpu,ram,gpu,net,processes,disks";
+        let twice = "disks,ai,cpu,ram,gpu,net,processes,weather,disks";
         for bad in [
             "",
             "cpu",

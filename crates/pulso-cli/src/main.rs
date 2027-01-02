@@ -110,14 +110,18 @@ fn serve(options: ServeOptions) -> ExitCode {
         }
     };
     let phone = phone_service(&options);
-    // The cards of a new installation, changed by the two options.
+    // The cards of a new installation, changed by the three options.
     let mut shown = Cards::default();
     shown.set(Card::Processes, options.top_processes);
+    shown.set(Card::Weather, options.weather);
     for card in &options.hidden {
         shown.set(*card, false);
     }
     let switches = CardSwitches::new(&shown);
     switches.set_order(options.order);
+    if options.weather {
+        switches.set_weather(Some(pulso_metrics::fake::weather()));
+    }
     let mut sampler: Box<dyn Sampler> = match options.fake_metrics {
         true => Box::new(FakeSampler),
         false => pulso_metrics::system_sampler(&switches),

@@ -48,7 +48,7 @@ cp "$root/crates/pulso-app/ui/app.js" "$root/crates/pulso-app/ui/arrange.js" "$r
 cat > "$out/window-before.html" <<'EOF'
 <script>
 var calls = [], refuse = false;
-var cards = ['clock', 'ai', 'cpu', 'ram', 'gpu', 'net', 'processes', 'disks'];
+var cards = ['clock', 'ai', 'cpu', 'ram', 'gpu', 'net', 'processes', 'disks', 'weather'];
 var state = {
   status: { key: 'x', text: 'x', dot: 'ok', buttons: [] }, view: 'status', rows: [], helpPanel: false,
   phone: null, port: 8080, platform: 'windows', version: 'x', closeHint: false, selftest: false, weather: { search: 'idle', cities: [], failing: false },
@@ -141,23 +141,23 @@ awk -v before="$out/window-before.html" -v after="$out/window-after.html" '
   $0 == "<script src=\"app.js\"></script>" { while ((getline line < after) > 0) print line }
 ' "$root/crates/pulso-app/ui/index.html" > "$out/window.html"
 cat > "$out/window.expected" <<'EOF'
-handle: clock ai net cpu ram gpu processes disks | set_card_order=clock,ai,net,cpu,ram,gpu,processes,disks
-text: ai net cpu ram gpu processes disks clock | set_card_order=ai,net,cpu,ram,gpu,processes,disks,clock
-finger on the text: ai net cpu ram gpu processes disks clock | nothing sent
-finger on the handle: net cpu ai ram gpu processes disks clock | set_card_order=net,cpu,ai,ram,gpu,processes,disks,clock
-escape: net cpu ai ram gpu processes disks clock | nothing sent
-cancelled: net cpu ai ram gpu processes disks clock | nothing sent
-click: net cpu ai ram gpu processes disks clock | set_card_cpu=off
-keys: net cpu ai ram gpu processes clock disks | set_card_order=net,cpu,ai,ram,gpu,processes,clock,disks
-focus: Move Clock, said: Clock: 7 / 8
-refused: net cpu ai ram gpu processes clock disks | set_card_order=clock,net,cpu,ai,ram,gpu,processes,disks
+handle: clock ai net cpu ram gpu processes disks weather | set_card_order=clock,ai,net,cpu,ram,gpu,processes,disks,weather
+text: ai net cpu ram gpu processes disks clock weather | set_card_order=ai,net,cpu,ram,gpu,processes,disks,clock,weather
+finger on the text: ai net cpu ram gpu processes disks clock weather | nothing sent
+finger on the handle: net cpu ai ram gpu processes disks clock weather | set_card_order=net,cpu,ai,ram,gpu,processes,disks,clock,weather
+escape: net cpu ai ram gpu processes disks clock weather | nothing sent
+cancelled: net cpu ai ram gpu processes disks clock weather | nothing sent
+click: net cpu ai ram gpu processes disks clock weather | set_card_cpu=off
+keys: net cpu ai ram gpu processes clock disks weather | set_card_order=net,cpu,ai,ram,gpu,processes,clock,disks,weather
+focus: Move Clock, said: Clock: 7 / 9
+refused: net cpu ai ram gpu processes clock disks weather | set_card_order=clock,net,cpu,ai,ram,gpu,processes,disks,weather
 original order offered: true
-original: clock ai cpu ram gpu net processes disks | set_card_order=clock,ai,cpu,ram,gpu,net,processes,disks
+original: clock ai cpu ram gpu net processes disks weather | set_card_order=clock,ai,cpu,ram,gpu,net,processes,disks,weather
 original order offered: false
 Clock shape tall=true wide=false, AI shape tall=false wide=true
-wide clock: clock ai cpu ram gpu net processes disks | set_clock_shape=wide
-tall AI card: clock ai cpu ram gpu net processes disks | set_ai_shape=tall
-moved with its buttons: clock cpu ram gpu ai net processes disks | set_card_order=clock,cpu,ram,gpu,ai,net,processes,disks
+wide clock: clock ai cpu ram gpu net processes disks weather | set_clock_shape=wide
+tall AI card: clock ai cpu ram gpu net processes disks weather | set_ai_shape=tall
+moved with its buttons: clock cpu ram gpu ai net processes disks weather | set_card_order=clock,cpu,ram,gpu,ai,net,processes,disks,weather
 Clock shape tall=false wide=true, AI shape tall=true wide=false, both on: true
 EOF
 run_page window
@@ -192,14 +192,17 @@ setTimeout(function () {
   var portrait = innerHeight > innerWidth, problems = [], cases = 0;
   var orders = [
     undefined,
-    'cpu,ram,clock,gpu,net,ai,processes,disks',
+    'cpu,weather,ram,clock,gpu,net,ai,processes,disks',
     'cpu,ram,gpu,net,processes,disks,clock,ai',
     'ai,clock,net,cpu,disks,ram,gpu,processes',
     'disks,ai,net,clock,cpu,processes,gpu,ram',
     'ai,cpu,processes,gpu,clock,net,ram,disks',
     'cpu,ram,gpu,net,ai,processes,disks,clock'
   ];
-  var hidden = [['processes'], [], ['processes', 'gpu'], ['clock', 'processes'], ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks']];
+  // A card the list does not name goes to the end.
+  var whole = function (order) { var named = order.split(','); return named.concat(CARDS.filter(function (name) { return named.indexOf(name) < 0; })); };
+  var hidden = [['processes', 'weather'], [], ['processes', 'gpu'], ['clock', 'processes', 'weather'], ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks', 'weather']];
+  sample.weather = { place: 'Santo Antonio do Exemplo', temp: -12, high: 31, low: -19, code: 95, day: true, age: 5 };
   [[undefined, undefined], ['wide', undefined], [undefined, 'tall'], ['wide', 'tall']].forEach(function (shape) {
   [undefined, 'aurora', 'orbita', 'serra', 'terminal', 'blocos', 'blueprint', 'transit', 'hifi', 'riso'].forEach(function (theme) {
     orders.forEach(function (order) {
@@ -208,7 +211,7 @@ setTimeout(function () {
         sample.clockShape = shape[0]; sample.aiShape = shape[1]; sample.theme = theme; sample.hidden = off; sample.order = order && order.split(',');
         render(sample); render(sample); fitClock();
         var bad = function (what) { problems.push([(shape[0] || 'tall') + '+' + (shape[1] || 'wide'), theme || 'classic', order || 'original', 'without ' + off.join('+'), what].join(' / ')); };
-        var want = (order ? order.split(',') : CARDS).filter(function (name) { return off.indexOf(name) < 0; });
+        var want = (order ? whole(order) : CARDS).filter(function (name) { return off.indexOf(name) < 0; });
         var boxes = want.map(function (name) {
           var box = document.getElementById(name === 'clock' ? 'top' : name).getBoundingClientRect();
           return { name: name, left: box.left, top: box.top, right: box.right, bottom: box.bottom };
@@ -231,7 +234,7 @@ setTimeout(function () {
           if (above ? at('clock').top < at('ai').bottom : at('clock').bottom > at('ai').top) bad('the AI card is not ' + (above ? 'above' : 'below'));
         }
         if (!portrait && others.length) {
-          var list = order ? order.split(',') : CARDS, flow = document.getElementById('app').classList.contains('flow');
+          var list = order ? whole(order) : CARDS, flow = document.getElementById('app').classList.contains('flow');
           var shapeOf = { clock: shape[0] || 'tall', ai: shape[1] || 'wide' };
           // In the original order the wide AI card is below the others.
           if (!order && shapeOf.ai === 'wide') list = list.filter(function (name) { return name !== 'ai'; }).concat('ai');
@@ -276,7 +279,7 @@ setTimeout(function () {
   // A damaged list: unknown, repeated and missing names.
   sample.hidden = []; sample.order = ['battery', 'net', 'net', 7, 'clock'];
   render(sample);
-  if (cardOrder.join() !== 'net,clock,ai,cpu,ram,gpu,processes,disks') problems.push('a damaged list gives ' + cardOrder.join());
+  if (cardOrder.join() !== 'net,clock,ai,cpu,ram,gpu,processes,disks,weather') problems.push('a damaged list gives ' + cardOrder.join());
   sample.order = 'cpu';
   render(sample);
   if (cardOrder.join() !== CARDS.join()) problems.push('a list that is none gives ' + cardOrder.join());

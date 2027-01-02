@@ -8,7 +8,7 @@
 //! data of a hidden card is never sent. The page (`index.html`) reads `hidden` and lays out
 //! the cards that are left; `order` tells it where each card goes.
 
-use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU16, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -23,7 +23,8 @@ const WEATHER_KEPT: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// The `cards` object of the settings file: one key per card, true while the card is shown.
 /// A missing key takes its default: shown, except for the Top processes card, which names the
-/// programs the user runs and so waits until it is turned on.
+/// programs the user runs, and the Weather card, which needs the internet. Both wait until they are
+/// turned on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct Cards {
@@ -43,6 +44,8 @@ pub struct Cards {
     pub processes: bool,
     /// Disks and the time since boot.
     pub disks: bool,
+    /// The weather as a picture, while the weather itself is on.
+    pub weather: bool,
 }
 
 impl Default for Cards {
@@ -56,6 +59,7 @@ impl Default for Cards {
             net: true,
             processes: false,
             disks: true,
+            weather: false,
         }
     }
 }
@@ -80,6 +84,7 @@ impl Cards {
             Card::Net => &mut self.net,
             Card::Processes => &mut self.processes,
             Card::Disks => &mut self.disks,
+            Card::Weather => &mut self.weather,
         }
     }
 
@@ -106,7 +111,7 @@ impl Cards {
 /// and the weather.
 #[derive(Debug)]
 pub struct CardSwitches {
-    hidden: AtomicU8,
+    hidden: AtomicU16,
     theme: Mutex<Theme>,
     order: Mutex<CardOrder>,
     clock_shape: Mutex<Shape>,
@@ -116,9 +121,9 @@ pub struct CardSwitches {
 }
 
 // One bit for each card.
-const _: () = assert!(Card::ALL.len() <= u8::BITS as usize);
+const _: () = assert!(Card::ALL.len() <= u16::BITS as usize);
 
-fn bit(card: Card) -> u8 {
+fn bit(card: Card) -> u16 {
     1 << (card as u8)
 }
 
@@ -130,7 +135,7 @@ impl CardSwitches {
             .iter()
             .fold(0, |bits, card| bits | bit(*card));
         Arc::new(Self {
-            hidden: AtomicU8::new(hidden),
+            hidden: AtomicU16::new(hidden),
             theme: Mutex::default(),
             order: Mutex::default(),
             clock_shape: Mutex::new(Shape::Tall),
@@ -215,15 +220,18 @@ fn fresh(weather: &Weather, age: Duration) -> Option<Weather> {
 }
 
 /// Lists `hidden` in the sample and empties the section of each hidden card: no computer name
-/// and no weather without the clock, no AI section, zeros for processor, memory and network, no GPU, no
+/// without the clock, no weather without the clock and the Weather card, no AI section, zeros for processor, memory and network, no GPU, no
 /// programs, no disks and no uptime (the page shows it on the Disks card). `time`, `ready` and
 /// `error` stay: the page needs them to know that the PC still answers.
 pub fn hide(stats: &mut Stats, hidden: &[Card]) {
     for card in hidden {
         match card {
-            Card::Clock => {
-                stats.host.clear();
-                stats.weather = None;
+            Card::Clock => stats.host.clear(),
+            // The clock shows the weather too, while this card is off.
+            Card::Weather => {
+                if hidden.contains(&Card::Clock) {
+                    stats.weather = None;
+                }
             }
             Card::Ai => stats.ai = None,
             Card::Cpu => {
@@ -361,11 +369,11 @@ mod tests {
     }
 
     #[test]
-    fn every_card_but_the_programs_is_shown_by_default() {
+    fn every_card_but_the_programs_and_the_weather_is_shown_by_default() {
         let cards = Cards::default();
-        assert_eq!(cards.hidden(), [Card::Processes]);
+        assert_eq!(cards.hidden(), [Card::Processes, Card::Weather]);
         let switches = CardSwitches::new(&cards);
-        assert_eq!(switches.hidden(), [Card::Processes]);
+        assert_eq!(switches.hidden(), [Card::Processes, Card::Weather]);
         assert!(!switches.shows(Card::Processes));
         assert!(switches.shows(Card::Cpu));
         assert!(Cards::without(&[]).hidden().is_empty());
@@ -389,8 +397,8 @@ mod tests {
     #[test]
     fn a_missing_card_key_takes_its_default_and_an_unknown_one_is_refused() {
         let cards: Cards = serde_json::from_str("{\"gpu\":false}").unwrap();
-        assert_eq!(cards.hidden(), [Card::Gpu, Card::Processes]);
-        let on: Cards = serde_json::from_str("{\"processes\":true}").unwrap();
+        assert_eq!(cards.hidden(), [Card::Gpu, Card::Processes, Card::Weather]);
+        let on: Cards = serde_json::from_str(r#"{"processes":true,"weather":true}"#).unwrap();
         assert_eq!(on, Cards::without(&[]));
         assert!(serde_json::from_str::<Cards>("{\"battery\":false}").is_err());
         assert!(serde_json::from_str::<Cards>("{\"gpu\":0}").is_err());
@@ -440,7 +448,7 @@ mod tests {
             r#"{"ready":true,"time":"2026-01-01T00:00:01","host":"","uptime":null,"#,
             r#""cpu":{"total":0.0,"cores":[]},"ram":{"used":0,"total":0},"disks":[],"#,
             r#""net":{"down":0,"up":0},"gpu":null,"error":null,"#,
-            r#""hidden":["clock","ai","cpu","ram","gpu","net","processes","disks"]}"#
+            r#""hidden":["clock","ai","cpu","ram","gpu","net","processes","disks","weather"]}"#
         );
         assert_eq!(text, expected);
     }
@@ -503,7 +511,7 @@ mod tests {
             switches.set_theme(theme);
             let stats = sampler.sample(1);
             assert_eq!(stats.theme, theme);
-            assert_eq!(stats.hidden, [Card::Processes]);
+            assert_eq!(stats.hidden, [Card::Processes, Card::Weather]);
             let json = serde_json::to_string(&stats).unwrap();
             assert_eq!(json.contains("\"theme\""), !theme.is_classic());
             assert_eq!(serde_json::from_str::<Stats>(&json).unwrap(), stats);
@@ -519,16 +527,17 @@ mod tests {
         let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
         let json = serde_json::to_string(&sampler.sample(0)).unwrap();
         assert!(!json.contains("\"order\""));
-        let order = CardOrder::from_names("net,clock,gpu,cpu,ram,ai,disks,processes").unwrap();
+        let order =
+            CardOrder::from_names("net,clock,gpu,cpu,ram,ai,weather,disks,processes").unwrap();
         switches.set_order(order);
         let stats = sampler.sample(1);
         assert_eq!(stats.order, order);
         // The place of a hidden card is kept, and the list of hidden cards stays as it was.
         assert_eq!(stats.hidden, [Card::Gpu]);
         let json = serde_json::to_string(&stats).unwrap();
-        assert!(
-            json.contains(r#""order":["net","clock","gpu","cpu","ram","ai","disks","processes"]"#)
-        );
+        assert!(json.contains(
+            r#""order":["net","clock","gpu","cpu","ram","ai","weather","disks","processes"]"#
+        ));
         for level in [Level::V0Compat, Level::Strict] {
             assert!(check_document(&json, level).is_empty());
         }
@@ -590,7 +599,7 @@ mod tests {
     }
 
     #[test]
-    fn the_weather_is_in_the_samples_while_it_is_fresh_and_the_clock_is_shown() {
+    fn the_weather_is_in_the_samples_while_it_is_fresh_and_a_card_shows_it() {
         let weather = Weather {
             place: "Exampleville".to_string(),
             temp: 27,
@@ -604,7 +613,7 @@ mod tests {
         let switches = CardSwitches::new(&Cards::default());
         let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
         let json = serde_json::to_string(&sampler.sample(0)).unwrap();
-        assert!(!json.contains("weather"));
+        assert!(!json.contains(r#""weather":"#));
         switches.set_weather(Some(weather.clone()));
         switches.set_weather_side(WeatherSide::Right);
         let json = serde_json::to_string(&sampler.sample(1)).unwrap();
@@ -615,6 +624,9 @@ mod tests {
         }
         switches.set(Card::Clock, false);
         assert!(sampler.sample(2).weather.is_none());
+        switches.set(Card::Weather, true);
+        assert!(sampler.sample(2).weather.is_some());
+        switches.set(Card::Weather, false);
         switches.set(Card::Clock, true);
         assert!(sampler.sample(3).weather.is_some());
         switches.set_weather(None);

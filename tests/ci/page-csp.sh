@@ -173,7 +173,7 @@ check_hidden() {
     echo "$found"
     failed=1
   fi
-  for card in clock ai cpu ram gpu net processes disks; do
+  for card in clock ai cpu ram gpu net processes disks weather; do
     case ",$list," in
       *",$card,"*)
         if ! grep -q -F "data-card=\"$card\" hidden" "$out/$name.html"; then
@@ -202,7 +202,7 @@ check_hidden() {
 }
 
 # Clock, GPU, Network and Top processes off: three cards and the AI card are left.
-check_hidden some clock,gpu,net,processes "m3 has-ai" "has-top m5"
+check_hidden some clock,gpu,net,processes,weather "m3 has-ai" "has-top m5"
 some_stats="$(curl -s "${url}api/stats")"
 if printf '%s' "$some_stats" | grep -q -F '"processes":'; then
   echo "::error title=Page cards (some)::/api/stats names programs although their card is off."
@@ -224,14 +224,27 @@ if ! grep -q -F 'id="gpuValue">--<' "$out/some.html"; then
 fi
 
 # Top processes on (it is off in a new installation): six cards, and one line for each program.
-check_hidden busy clock "m6 has-ai" "has-top m5" --top-processes
+check_hidden busy clock,weather "m6 has-ai" "has-top m5" --top-processes
 if [ "$(grep -o 'class="process-row"' "$out/busy.html" | wc -l | tr -d '[:space:]')" != 5 ] || ! grep -q -F '>example-browser<' "$out/busy.html"; then
   echo "::error title=Page cards (busy)::The Top processes card does not list the five programs."
   failed=1
 fi
 
+# The Weather card (also off in a new installation): a photo from Pulso, without a violation.
+check_hidden sky clock,gpu,net,processes "m4 has-ai" "has-top m5" --weather
+if ! grep -q -F 'src="sky/rain.webp"' "$out/sky.html"; then
+  echo "::error title=Page cards (sky)::The Weather card does not show its photo."
+  failed=1
+fi
+for photo in sun sun-cloud cloud fog rain storm snow moon moon-cloud; do
+  if [ "$(curl -s -o /dev/null -w '%{http_code} %{content_type}' "${url}sky/$photo.webp")" != '200 image/webp' ]; then
+    echo "::error title=Page cards (sky)::The photo $photo is not served."
+    failed=1
+  fi
+done
+
 # Every card off: the page says so instead of staying empty.
-check_hidden none clock,ai,cpu,ram,gpu,net,processes,disks "m0" "has-top has-ai m5"
+check_hidden none clock,ai,cpu,ram,gpu,net,processes,disks,weather "m0" "has-top has-ai m5"
 if ! grep -q -F '<p id="empty">Every card is turned off' "$out/none.html"; then
   echo "::error title=Page cards (none)::The page does not say that every card is turned off."
   failed=1

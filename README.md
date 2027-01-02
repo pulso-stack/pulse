@@ -141,7 +141,7 @@ downloads them from `dl.google.com` and checks them against a SHA-256 value fixe
 source code. Pulso sends nothing about you, your computer or your phone with that request; Google
 sees what any download shows (IP address and time), as described in the
 [Google Privacy Policy](https://policies.google.com/privacy). You can avoid the download by
-choosing **Use Android tools from a folder...** instead. The second is the weather beside the clock,
+choosing **Use Android tools from a folder...** instead. The second is the weather,
 which is off until you turn it on: then this PC asks [Open-Meteo](https://open-meteo.com) for the city
 you chose every 30 minutes. Open-Meteo sees that city and your IP address. Links in the app (Google's terms, the
 Releases page, this page) open in your browser only when you click them. The optional
@@ -190,8 +190,8 @@ The dashboard changes on its next update, and Pulso remembers the theme after yo
 Use **Preview on this PC** to try a theme without a phone.
 
 **You choose the cards.** Open the Pulso window and look under **Dashboard cards**. Each card
-(Clock, AI agents, CPU, Memory, GPU, Network, Top processes, Disks) has a switch, and all of them
-but Top processes are on at first. Turn a card off and it disappears from the phone within two
+(Clock, AI agents, CPU, Memory, GPU, Network, Top processes, Disks, Weather) has a switch, and all of
+them but Top processes and Weather are on at first. Turn a card off and it disappears from the phone within two
 seconds; the cards that are left share the screen. Turn it on to get it back. While a card is off,
 Pulso does not send its data to the page (for the clock card, that is the computer name).
 
@@ -220,6 +220,12 @@ or on the right. A small clock card shows less: the icon and the temperature sta
 [Open-Meteo](https://open-meteo.com) every 30 minutes; the phone asks nothing. Without a new answer for
 two hours the weather disappears until there is one. Weather data by
 [Open-Meteo.com](https://open-meteo.com) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
+
+**Or in a card of its own.** With the weather on, turn on **Weather** under **Dashboard cards**: the card
+shows the same over a photo of the sky, by day and by night. You move it and change its size like the
+others, and the clock no longer shows the weather. The photos are inside Pulso, so the phone downloads
+nothing; they are free of rights, and [this list](crates/pulso-core/sky/SOURCES.md) says where each one
+comes from.
 
 **Top processes** lists up to five programs that use the most processor time and memory, with all
 processes of a program added up. It is off at first, because the names of your programs can then be
@@ -457,7 +463,8 @@ order. The optional `clockShape` key is `wide` when the user chose the wide cloc
 `aiShape` is `tall` when the user chose the tall AI agents card. The optional `boxes` key holds the
 place and the size of each card, as left, top, width and height in ten-thousandths of the screen, for
 `landscape` and `portrait` (cards side by side touch, and the page leaves the gap); without it the page
-arranges the cards. The optional `weather` key is there only while the weather is on.
+arranges the cards. The optional `weather` key is there only while the weather is on and
+the clock or the Weather card shows it.
 
 ### The older PowerShell / Perl version
 

@@ -429,7 +429,7 @@ fn the_page_csp_is_on_by_default_and_complete() {
     assert!(begins_well, "{policy}");
     assert!(policy.contains("; style-src 'sha256-"), "{policy}");
     let attributes = pulso_core::http::csp::STYLE_ATTRIBUTES;
-    let middle = format!("; {attributes}; connect-src 'self'; base-uri 'none'; ");
+    let middle = format!("; {attributes}; connect-src 'self'; img-src 'self'; ");
     assert!(policy.contains(&middle), "{policy}");
     assert!(policy.ends_with("base-uri 'none'; form-action 'none'; frame-ancestors 'none'"));
     // Same policy on the other route of the page and on HEAD; never on the JSON.
@@ -439,6 +439,12 @@ fn the_page_csp_is_on_by_default_and_complete() {
     assert_eq!(head.header("content-security-policy"), Some(policy));
     let stats = server.get("/api/stats", &[]);
     assert_eq!(stats.header_names(), FIXED_HEADERS);
+    for (path, photo) in pulso_core::sky::PHOTOS {
+        let sky = server.get(path, &[]);
+        assert_eq!(sky.header_names(), FIXED_HEADERS);
+        assert_eq!(sky.header("content-type"), Some("image/webp"));
+        assert!(sky.status == 200 && sky.body == photo, "{path}");
+    }
 
     // The switch still works both ways.
     let off = TestServer::start_with(ServerOptions { page_csp: false });

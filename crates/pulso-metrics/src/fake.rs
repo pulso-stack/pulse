@@ -3,9 +3,24 @@
 
 use pulso_core::model::{Cpu, Disk, Gpu, Net, Program, Ram, Stats, round1};
 use pulso_core::sampler::Sampler;
+use pulso_core::weather::{Weather, WeatherSide};
 
 const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
+
+/// An example of the weather, always the same: a rainy day.
+pub fn weather() -> Weather {
+    Weather {
+        place: "Exampleville".to_string(),
+        temp: 18,
+        high: 21,
+        low: 14,
+        code: 61,
+        day: true,
+        age: 0,
+        side: WeatherSide::Date,
+    }
+}
 
 /// A `Sampler` whose values depend only on the tick number.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

@@ -15,14 +15,16 @@ pulso-headless: the Pulso server, collector and phone loop without any UI (CI to
 Serve the dashboard until the process is stopped:
   pulso-headless [--port auto|N] [--serial S] [--browser PACKAGE] [--keep-phone]
                  [--allow-emulator] [--fake-metrics] [--ai-dir DIR] [--hide-cards LIST]
-                 [--card-order LIST] [--top-processes]
+                 [--card-order LIST] [--top-processes] [--weather]
   --ai-dir DIR adds the AI agent sessions found in DIR (the state files written by
   pulso --ai-hook) to /api/stats.
   --hide-cards LIST hides dashboard cards, as the switches of the Pulso window do. LIST is
-  card names with commas between them: clock, ai, cpu, ram, gpu, net, processes, disks.
+  card names with commas between them: clock, ai, cpu, ram, gpu, net, processes, disks,
+  weather.
   --card-order LIST puts the cards in this order. LIST names every card once, as above.
   --top-processes shows the card with the names of the busiest programs. It is hidden without
   this option, as in a new installation.
+  --weather shows the Weather card with an example, always the same. Nothing is asked for.
 
 Other modes:
   pulso-headless --check-contract URL [--strict]
@@ -76,6 +78,8 @@ pub struct ServeOptions {
     pub order: CardOrder,
     /// `--top-processes`: show the card of the busiest programs (off otherwise).
     pub top_processes: bool,
+    /// `--weather`: show the Weather card with an example (off otherwise).
+    pub weather: bool,
 }
 
 /// Parses the arguments after the program name.
@@ -97,6 +101,7 @@ pub fn parse(args: &[String]) -> Result<Mode, String> {
             "--allow-emulator" => options.allow_emulator = true,
             "--fake-metrics" => options.fake_metrics = true,
             "--top-processes" => options.top_processes = true,
+            "--weather" => options.weather = true,
             "--port" => options.port = port_setting(&value_of(arg, &mut rest)?)?,
             "--serial" => options.serial = Some(serial(value_of(arg, &mut rest)?)?),
             "--browser" => options.browser = Some(package(value_of(arg, &mut rest)?)?),
@@ -137,6 +142,7 @@ fn is_serving_flag(arg: &str) -> bool {
         "--hide-cards",
         "--card-order",
         "--top-processes",
+        "--weather",
     ];
     flags.contains(&arg)
 }
@@ -222,8 +228,9 @@ mod tests {
             "--hide-cards",
             "disks,clock",
             "--card-order",
-            "disks,ai,cpu,ram,gpu,net,processes,clock",
+            "disks,ai,cpu,ram,gpu,net,weather,processes,clock",
             "--top-processes",
+            "--weather",
         ];
         let expected = ServeOptions {
             port: PortSetting::Fixed(9090),
@@ -234,8 +241,10 @@ mod tests {
             fake_metrics: true,
             ai_dir: Some(PathBuf::from("ai-state")),
             hidden: vec![Card::Disks, Card::Clock],
-            order: CardOrder::from_names("disks,ai,cpu,ram,gpu,net,processes,clock").unwrap(),
+            order: CardOrder::from_names("disks,ai,cpu,ram,gpu,net,weather,processes,clock")
+                .unwrap(),
             top_processes: true,
+            weather: true,
         };
         assert_eq!(parse_words(&words), Ok(Mode::Serve(expected)));
         let auto = parse_words(&["--port", "auto"]);

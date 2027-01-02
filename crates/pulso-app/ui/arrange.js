@@ -278,7 +278,7 @@ var PulsoArrange = (function () {
   }
   // The arrangement the page makes by itself (layout() in index.html), close enough to start from: the first
   // change gives every card a box, and nothing should jump. tests/ci/box-editor.sh compares the two.
-  var METRICS = ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks'];
+  var METRICS = ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks', 'weather'];
   // `order`: the cards that are on. `original`: the user never changed the order of the list.
   function automatic(order, shapes, original, W, H) {
     var metrics = order.filter(function (n) { return METRICS.indexOf(n) >= 0; }), count = metrics.length, out = {};
@@ -319,10 +319,10 @@ var PulsoArrange = (function () {
         if (tall.indexOf(n) >= 0) return;
         if (METRICS.indexOf(n) < 0) bands.push(n); else if (Array.isArray(open)) open.push(n); else bands.push([n]);
       });
-      var groups = bands.filter(Array.isArray).length, room = tall.length ? 3 : 5, most = 1, lines = [];
+      var groups = bands.filter(Array.isArray).length, room = tall.length ? 3 : count > 6 ? 4 : 5, most = 1, lines = [];
       bands.forEach(function (band, b) {
         if (!Array.isArray(band)) { lines.push({ cards: [band], h: band === 'ai' ? 82 : 48, edge: b === 0 || b === bands.length - 1 }); return; }
-        var n = band.length, per = groups > 1 ? (n <= room ? n : n === 4 ? 2 : 3) : tall.length > 1 ? Math.min(n, 2) : [0, 1, 2, 3, 2, 3, 3][n];
+        var n = band.length, per = groups > 1 ? (n <= room ? n : n === 4 ? 2 : 3) : tall.length > 1 ? Math.min(n, 2) : [0, 1, 2, 3, 2, 3, 3, 4][n];
         most = Math.max(most, per);
         for (var i = 0; i < n; i += per) lines.push({ cards: band.slice(i, i + per), columns: per });
       });
