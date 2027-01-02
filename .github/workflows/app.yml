@@ -46,8 +46,9 @@ on:
 
 permissions: {}
 
+# A new push to a pull request cancels the run before it. Runs on main are never cancelled.
 concurrency:
-  group: app-${{ github.event.pull_request.number || github.ref }}
+  group: app-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
 defaults:
