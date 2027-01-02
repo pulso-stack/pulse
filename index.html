@@ -621,7 +621,12 @@
     .ai-tall .ai-windows { grid-auto-flow: row; gap: 4px; }
   }
   @media (orientation: landscape) and (max-width: 1000px) { #app.strip.ai-tall #hint, #app.strip .with-weather #hint { display: none; } }
-  @media (orientation: landscape) and (max-width: 700px) { #app.strip.has-top #hint { display: none; } }
+  @media (orientation: landscape) and (max-width: 700px) {
+    #app.strip.has-top #hint { display: none; }
+    #app.strip.has-top #top.with-weather { gap: 0 8px; }
+    #app.strip.has-top #clockWeather { padding-left: 8px; }
+    #app.strip.ai-tall.has-top #top.with-weather #clock { font-size: 36px; }
+  }
   /* A phone: the cards are low, and up to five are beside each other. */
   @media (orientation: landscape) and (max-height: 540px) {
     #app.flow .card:not(.meter) { padding: 6px 9px; }
@@ -631,7 +636,7 @@
     #app.flow #metrics .card:not(.meter) .net-row .value { font-size: 18px; }
     [data-theme="terminal"] #app.flow #metrics .card:not(.meter) .net-row .value { font-size: 16px; }
     #app.flow.m7:not(.low) #metrics .card:not(.meter) .value { font-size: clamp(14px, calc(5.3vw - 19px), 33px); }
-    #app.flow.m7:not(.low) #metrics .card:not(.meter) .net-row .value { font-size: clamp(13px, 2.2vw, 18px); }
+    #app.flow.m7:not(.low) #metrics .card:not(.meter) .net-row .value { font-size: clamp(12px, 2vw, 18px); }
     #app.flow #metrics .card:not(.meter) .info { font-size: 13px; }
     #app.flow #cores { height: 12px; }
     /* The limits of two tools: the two bars of a tool beside each other, without the words. */
