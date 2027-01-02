@@ -6,7 +6,8 @@
 # Random arrangements without gaps, with every theme, on phones in landscape and portrait and on a
 # tablet: each card is in its box and none is over another, the time and the values are whole, a
 # smaller line is whole or not there, and a session that waits for the user is never out of sight
-# (it is listed or counted). When the AI card has nothing to show, or a card is off, the others close
+# (it is listed or counted). Half of the arrangements have the weather beside the clock: it is whole or
+# not there, and a small clock card loses the date before the temperature. When the AI card has nothing to show, or a card is off, the others close
 # the gap. Without boxes, or when a card on the screen has none, the page arranges the cards exactly as
 # it did before. A control first: a page whose texts do not adapt must be reported.
 #
@@ -91,12 +92,14 @@ setTimeout(function () {
     names.forEach(function (name) {
       var card = element(name);
       (must[name] || []).forEach(function (id) { if (!inside(document.getElementById(id), card)) bad(id + ' is cut off'); });
-      ['.info', '#date', '#host', '#status', '#hint', '.title'].forEach(function (selector) {
+      ['.info', '#date', '#host', '#status', '#hint', '#weatherIcon', '#weatherTemp', '#weatherRange', '.title'].forEach(function (selector) {
         card.querySelectorAll(selector).forEach(function (el) {
           var b = el.getBoundingClientRect(), q = card.getBoundingClientRect();
           if (b.height && (b.bottom > q.bottom + 1.5 || b.top < q.top - 1.5 || b.right > q.right + 1.5)) bad(name + ' ' + selector + ' is half cut');
         });
       });
+      if (name === 'clock' && sample.weather && document.getElementById('date').getClientRects().length && !document.getElementById('weatherTemp').getClientRects().length) bad('the date is there without the weather');
+      if (name === 'clock' && sample.weather && document.getElementById('weatherIcon').getClientRects().length && document.getElementById('weatherIcon').getBoundingClientRect().left < document.getElementById('weather').getBoundingClientRect().left - 1) bad('the weather icon is over its line');
       if (name === 'processes' || name === 'disks') {
         var value = name === 'disks' ? '.disk-row .label span' : '.process-row b', seen = Array.from(card.querySelectorAll(value)).filter(function (el) { return inside(el, card); });
         if (!seen.length) bad(name + ' shows no row');
@@ -115,6 +118,7 @@ setTimeout(function () {
     draw();
     var before = automatic();
     for (var i = 0; i < 8; i += 1) {
+      sample.weather = i % 2 ? { place: 'Santo Antonio do Exemplo', temp: -12, high: 31, low: -19, code: 95, day: true, age: 5, side: i % 4 === 1 ? 'right' : undefined } : undefined;
       var boxes = arrangement(), what = (theme || 'classic') + ' ' + i;
       sample.ai = ai; sample.hidden = []; sample.boxes = {}; sample.boxes[side] = boxes;
       draw(); check(what, true);
@@ -122,6 +126,7 @@ setTimeout(function () {
       delete sample.ai; draw(); check(what + ' without AI', true);
       sample.ai = ai; sample.hidden = ['gpu', 'clock']; draw(); check(what + ' without two cards', true);
     }
+    delete sample.weather;
     // One card has no box: the page arranges the cards, and as if there had never been any.
     sample.hidden = []; delete boxes.net; sample.boxes = {}; sample.boxes[side] = boxes;
     draw();

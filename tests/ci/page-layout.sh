@@ -124,7 +124,7 @@ setTimeout(function () {
       a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
     if (!inside) cut.push(name);
   };
-  ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue', 'aiTitle'].forEach(function (id) {
+  ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue', 'aiTitle'].concat(document.getElementById('weather').hidden ? [] : ['weatherIcon', 'weatherTemp', 'weatherRange']).forEach(function (id) {
     check(document.getElementById(id), id);
   });
   // Around a wide clock or AI card the others are low: a small line is whole or not there, never cut in half.
@@ -409,6 +409,19 @@ shape_case ai-tall-wide-clock wide tall 9 ai,cpu,ram,gpu,clock,net,processes,dis
 shape_case ai-tall-two-tools wide tall 12 ai,cpu,ram,gpu,clock,net,processes,disks "$out/before-both.html"
 shape_case ai-tall-below-clock wide tall 12 clock,ai,cpu,ram,gpu,net,processes,disks "$out/before-both.html"
 
+# The weather in the clock card, tall and wide.
+sed 's/"ready":true/"ready":true,"weather":{"place":"Santo Antonio do Exemplo","temp":-12,"high":31,"low":-19,"code":61,"day":false,"age":5}/' "$out/before.html" > "$out/before-weather.html"
+if ! grep -q '"weather":{"place"' "$out/before-weather.html"; then
+  echo "::error title=Page layout::The sample with the weather was not made."
+  exit 1
+fi
+before="$out/before-weather.html"
+make_page landscape-weather
+measure landscape-weather
+check_page landscape-weather
+shape_case weather-strip wide wide 9 ai,cpu,ram,clock,gpu,net,processes,disks "$out/before-weather.html"
+before="$out/before.html"
+
 # Lower screens: 360 is the height of many phones, 320 is this phone with the bars of the browser
 # on the screen. The other cards have no room for everything here, but the clock, the date, the
 # status and the AI card must still show, and the clock must not shrink to make room for less
@@ -444,6 +457,11 @@ check_control control-portrait
 make_page portrait
 measure portrait
 check_page portrait
+before="$out/before-weather.html"
+make_page portrait-weather
+measure portrait-weather
+check_page portrait-weather
+before="$out/before.html"
 # A taller phone: the rules for portrait must still apply to it.
 width=412
 height=915

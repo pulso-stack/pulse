@@ -67,6 +67,7 @@ impl Sampler for FakeSampler {
             clock_shape: Default::default(),
             ai_shape: pulso_core::model::Shape::Wide,
             boxes: Default::default(),
+            weather: None,
         }
     }
 }

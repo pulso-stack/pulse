@@ -140,6 +140,21 @@
     "theme": { "type": "string", "minLength": 1 },
     "clockShape": { "type": "string", "minLength": 1 },
     "aiShape": { "type": "string", "minLength": 1 },
+    "weather": {
+      "type": "object",
+      "required": ["place", "temp", "high", "low", "code", "day", "age"],
+      "additionalProperties": false,
+      "properties": {
+        "place": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "temp": { "type": "integer", "minimum": -100, "maximum": 70 },
+        "high": { "type": "integer", "minimum": -100, "maximum": 70 },
+        "low": { "type": "integer", "minimum": -100, "maximum": 70 },
+        "code": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "day": { "type": "boolean" },
+        "age": { "type": "integer", "minimum": 0 },
+        "side": { "type": "string", "minLength": 1 }
+      }
+    },
     "boxes": {
       "type": "object",
       "additionalProperties": false,

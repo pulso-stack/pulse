@@ -28,7 +28,8 @@ implemented yet. The claims and the tests that check them are listed in
 - **Other user accounts and sessions on the PC** (fast user switching, Remote Desktop).
 - **Whatever listens on adb's port 5037**, which may be another user's adb server or an impostor.
 - **A local attacker who can write to Downloads or `%TEMP%`** (DLL planting next to the exe).
-- **The network path to `dl.google.com`** (proxy, captive portal, TLS interception).
+- **The network path to `dl.google.com`** (proxy, captive portal, TLS interception) and, with the
+  weather on, to the two Open-Meteo hosts, and Open-Meteo itself.
 - **Text an AI session works on** (a repository, a web page, a tool result): it ends up inside
   what Claude Code passes to the hook and what Codex writes to its logs, and it decides how
   large those are. It cannot set the fields Pulso reads; the tools write those themselves. It
@@ -40,7 +41,8 @@ implemented yet. The claims and the tests that check them are listed in
 
 1. **TCP port P on `127.0.0.1` and `[::1]`**: the dashboard server (HTTP/1.1, read-only).
 2. **The adb wire protocol** to the server on port 5037, and the phone commands sent through it.
-3. **The download** of Google's platform-tools archive.
+3. **The download** of Google's platform-tools archive, and the answers of Open-Meteo while the
+   optional weather is on.
 4. **External programs** Pulso runs: an adb found on the PC, `nvidia-smi` (Windows).
 5. **The window's webview** and its command bridge to Rust (IPC); the tray menu.
 6. **A second start of the program** (single-instance hand-over, `--quit`, installer modes).
@@ -89,6 +91,7 @@ trigger a state change. The reader never opens a path supplied in JSON.
 | T16 | DLL planting next to the exe (Downloads, `%TEMP%` copy of the uninstaller) | `SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32)` first in `main`; linked with `/DEPENDENTLOADFLAG:0x800`; `powrprof.dll` and `advapi32.dll` delay-loaded, because their own imports (`umpdc.dll`, the `cryptbase.dll` forwarder) searched the exe's folder; CI checks one PE file with System32-only imports and both delay-loads. Canary DLLs beside the Setup exe and the uninstall copy, all at once and one name at a time | implemented |
 | T17 | Uninstall deletes the wrong files (reparse points, path arguments) | Stage 2 takes no path argument, recomputes the fixed install folder, deletes a fixed list of names there and refuses reparse points, then removes Pulso's settings, data, log and WebView2 folders the same way. `tests/install-windows.ps1` puts junctions and symbolic links in place of the install, settings, data and WebView2 folders. Outside Pulso's folders it edits only Claude Code's settings files on Windows and in WSL (T23), where a symbolic link is followed on purpose | implemented (Windows; the macOS in-app uninstall is not tested in CI) |
 
+| T26 | The weather tells others about the user, or its answer attacks Pulso | Off by default; asked only with a city the user picked. Two fixed hosts, HTTPS, no redirects. A request holds the coordinates of the city (rounded to 0.01 degree) or the searched text; no identifier, no location of the PC. Answers are capped at 64 KB and every value is checked; the name of a city is at most 60 characters without control characters and is written with `textContent`. Wrong weather is the worst a hostile answer can do. Open-Meteo sees the IP address and the city (residual risk, stated in the window and in `CODE_SIGNING.md`) | implemented |
 | T18 | Support report leaks personal data | PC name, user name and most of each serial replaced before copying | implemented |
 | T19 | A tampered release | Built only in GitHub Actions from tags; SHA-256 sums, SLSA provenance attestation, SBOM; from `0.1.0` an Authenticode signature through SignPath with manual approval | release pipeline implemented (`release-rust.yml`; the `0.1.0-beta.N` pre-releases are unsigned); signing **planned** for `0.1.0` |
 | T20 | Conversation content (prompts, answers, tool input, folder names) is stored by Pulso or reaches the page | The hook reads seven fields of its input (event name, session id, notification type, the `source` of a session start, `is_interrupt`, whether `agent_id` is there, and whether the last paragraph of the last answer of a turn asks a question) and stores four values: the tool, the session id, the state and when the state began (the PC's clock). The last answer is read into memory while the input is parsed and then freed; only whether its last paragraph asks a question is used, to choose between the states `waiting` and `done`. Every other field, the folder included, is skipped while parsing and never held in memory. The status line command reads its whole input (at most 1 MB) into memory and stores only the two percentages, their reset times and the model name (at most 40 characters, no control characters); when it wraps the user's status line it hands the input on unchanged to that command. The Codex usage reader extracts percentages, window lengths and reset times from `token_count` events. The session reader checks the header for subagents and uses task events to determine state and time. It keeps file positions between reads and discards incomplete text. The page gets up to 8 characters from the start of a Claude session id or the final segment of a Codex id. Neither command writes a log | implemented |

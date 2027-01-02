@@ -58,8 +58,8 @@ deny = [
     # Tauri and sysinfo must agree on one `windows` release (plan section 2).
     { crate = "windows", deny-multiple-versions = true },
     { crate = "windows-core", deny-multiple-versions = true },
-    # The only outbound HTTP client, and only pulso-adb (src/fetch.rs) may use it.
-    { crate = "ureq", wrappers = ["pulso-adb"], reason = "outbound network is limited to pulso-adb/src/fetch.rs" },
+    # The only outbound HTTP client. Only pulso-adb (src/fetch.rs) and pulso-weather (src/http.rs) may use it.
+    { crate = "ureq", wrappers = ["pulso-adb", "pulso-weather"], reason = "outbound network is limited to pulso-adb/src/fetch.rs and pulso-weather/src/http.rs" },
 ]
 
 [sources]

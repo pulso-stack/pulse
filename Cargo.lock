@@ -2561,6 +2561,7 @@ dependencies = [
  "pulso-core",
  "pulso-install",
  "pulso-metrics",
+ "pulso-weather",
  "serde",
  "serde_json",
  "tauri",
@@ -2613,6 +2614,18 @@ dependencies = [
  "pulso-core",
  "sysinfo",
  "windows",
+]
+
+[[package]]
+name = "pulso-weather"
+version = "0.1.0-beta.7"
+dependencies = [
+ "log",
+ "pulso-core",
+ "rustls",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

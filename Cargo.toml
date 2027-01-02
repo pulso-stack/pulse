@@ -4,8 +4,8 @@
 #
 #   Linux (ubuntu-latest; fast lane, no GTK/WebKit packages needed)
 #     cargo fmt --all --check
-#     cargo clippy --locked -p pulso-core -p pulso-adb -p pulso-metrics -p pulso-cli --all-targets -- -D warnings
-#     cargo test   --locked -p pulso-core -p pulso-adb -p pulso-metrics -p pulso-cli
+#     cargo clippy --locked -p pulso-core -p pulso-adb -p pulso-weather -p pulso-metrics -p pulso-cli --all-targets -- -D warnings
+#     cargo test   --locked -p pulso-core -p pulso-adb -p pulso-weather -p pulso-metrics -p pulso-cli
 #     `--workspace` also works on Linux: there pulso-install has no OS module and pulso-app is
 #     a stub `main` (every Tauri dependency is gated to Windows/macOS and its build script
 #     skips tauri-build), but it compiles tauri-build for the host for nothing, so prefer `-p`.
@@ -34,6 +34,7 @@ members = [
     "crates/pulso-core",
     "crates/pulso-metrics",
     "crates/pulso-adb",
+    "crates/pulso-weather",
     "crates/pulso-install",
     "crates/pulso-cli",
     "crates/pulso-app",
@@ -56,6 +57,7 @@ publish = false
 pulso-core = { path = "crates/pulso-core" }
 pulso-metrics = { path = "crates/pulso-metrics" }
 pulso-adb = { path = "crates/pulso-adb" }
+pulso-weather = { path = "crates/pulso-weather" }
 pulso-install = { path = "crates/pulso-install" }
 
 # UI (pulso-app only). `custom-protocol` = production build (bundled assets, no dev server).
@@ -105,7 +107,7 @@ serde_json = { version = "1.0.157" }
 log = { version = "0.4.35" }
 flexi_logger = { version = "0.32.0", default-features = false }
 
-# adb download: sync HTTP with the OS trust store, ring as the only crypto provider.
+# adb download and weather: sync HTTP with the OS trust store, ring as the only crypto provider.
 ureq = { version = "3.6.0", default-features = false, features = [
     "rustls-no-provider",
     "platform-verifier",

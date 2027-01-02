@@ -22,6 +22,7 @@ pub mod publish;
 pub mod sampler;
 pub mod status;
 pub mod validate;
+pub mod weather;
 
 pub use error::CoreError;
 pub use headless::{HeadlessParts, PhoneService, StopFlag, run_headless};

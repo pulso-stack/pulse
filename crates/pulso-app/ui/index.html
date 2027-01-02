@@ -95,6 +95,23 @@
     </div>
   </details>
 
+  <details id="weather" class="panel">
+    <summary><span data-text="weather.title"></span><span id="weather-now" class="summary-value"></span></summary>
+    <p class="small" data-text="weather.about"></p>
+    <label class="switch"><input type="checkbox" data-action="set_weather"><span data-text="weather.on"></span></label>
+    <form id="city-form">
+      <input id="city-name" type="text" maxlength="60" autocomplete="off" spellcheck="false">
+      <button type="submit" data-text="weather.search"></button>
+    </form>
+    <p id="city-state" class="small" role="status" hidden></p>
+    <div id="city-list" class="buttons" hidden></div>
+    <div class="weather-side">
+      <span data-text="weather.side"></span>
+      <span id="weather-side" class="seg" role="group"><button type="button" data-action="set_weather_side" data-value="date" data-text="weather.side.date" aria-pressed="true"></button><button type="button" data-action="set_weather_side" data-value="right" data-text="weather.side.right" aria-pressed="false"></button></span>
+    </div>
+    <p class="small"><span data-text="weather.by"></span> <button type="button" class="link" data-action="open_weather_site" data-text="weather.site"></button></p>
+  </details>
+
   <details id="advanced" class="panel">
     <summary data-text="footer.advanced"></summary>
     <dl class="values">

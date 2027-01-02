@@ -1,4 +1,4 @@
-//! Download of the pinned platform-tools zip. THE ONLY FILE USING ureq (plan 3.6 item 12).
+//! Download of the pinned platform-tools zip. The only file here using ureq (plan 3.6 item 12); the other is pulso-weather/src/http.rs.
 //!
 //! One host, one file, after consent. The zip is streamed to a temporary file with a hard
 //! cap equal to the pinned size and hashed on the way; size, then SHA-256, must match the

@@ -426,6 +426,7 @@ mod desktop {
         card_switches.set_clock_shape(config.clock_shape);
         card_switches.set_ai_shape(config.ai_shape);
         card_switches.set_boxes(config.card_boxes.clone());
+        // No weather here: without the tray icon nobody sees that Pulso uses the network.
         let parts = HeadlessParts {
             config,
             sampler: cards::with_cards(

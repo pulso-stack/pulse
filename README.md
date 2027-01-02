@@ -135,13 +135,15 @@ were on, also remove the entries that run `pulso` from `~/.claude/settings.json`
 
 Pulso has no account, no telemetry, no crash reporting and no update check. The dashboard is
 served only on this computer (`localhost`) and reaches the phone through the USB cable. **Pulso
-makes exactly one network transfer:** if Google's Android platform-tools (`adb`) are not already
+uses the internet for two things only, and only after you agree.** The first is a download: if Google's Android platform-tools (`adb`) are not already
 on the computer, and only after you agree (by pressing **Install** or **Get started**), it
 downloads them from `dl.google.com` and checks them against a SHA-256 value fixed in Pulso's
 source code. Pulso sends nothing about you, your computer or your phone with that request; Google
 sees what any download shows (IP address and time), as described in the
 [Google Privacy Policy](https://policies.google.com/privacy). You can avoid the download by
-choosing **Use Android tools from a folder...** instead. Links in the app (Google's terms, the
+choosing **Use Android tools from a folder...** instead. The second is the weather beside the clock,
+which is off until you turn it on: then this PC asks [Open-Meteo](https://open-meteo.com) for the city
+you chose every 30 minutes. Open-Meteo sees that city and your IP address. Links in the app (Google's terms, the
 Releases page, this page) open in your browser only when you click them. The optional
 [AI coding agents](#ai-coding-agents-optional) card keeps only each session's state and time and the
 plan usage percentages, on this computer, and sends nothing anywhere. Details:
@@ -210,6 +212,14 @@ the left or right edge, whichever is nearer to its place in the list. **Wide** g
 in its place: from edge to edge at the top as the first of the list and at the bottom as the last, or
 between the cards, where a tall card stays beside it.
 Only in the original order is the wide AI agents card below the others.
+
+**Weather beside the clock.** Off at first. Open **Weather** in the Pulso window, search for your city
+and choose it. The clock card then shows the temperature, the sky, and the highest and lowest
+temperature of the day, in degrees Celsius. In a wide clock you choose whether they are beside the date
+or on the right. A small clock card shows less: the icon and the temperature stay longest. The PC asks
+[Open-Meteo](https://open-meteo.com) every 30 minutes; the phone asks nothing. Without a new answer for
+two hours the weather disappears until there is one. Weather data by
+[Open-Meteo.com](https://open-meteo.com) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)).
 
 **Top processes** lists up to five programs that use the most processor time and memory, with all
 processes of a program added up. It is off at first, because the names of your programs can then be
@@ -447,7 +457,7 @@ order. The optional `clockShape` key is `wide` when the user chose the wide cloc
 `aiShape` is `tall` when the user chose the tall AI agents card. The optional `boxes` key holds the
 place and the size of each card, as left, top, width and height in ten-thousandths of the screen, for
 `landscape` and `portrait` (cards side by side touch, and the page leaves the gap); without it the page
-arranges the cards.
+arranges the cards. The optional `weather` key is there only while the weather is on.
 
 ### The older PowerShell / Perl version
 

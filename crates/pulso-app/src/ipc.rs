@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use pulso_core::cards::Cards;
+use pulso_weather::Search;
 use serde::Serialize;
 use serde_json::Value;
 use tauri::{AppHandle, State, WebviewWindow};
@@ -57,6 +58,8 @@ pub struct Settings {
     pub ai_shape: pulso_core::model::Shape,
     /// The user's own boxes for the cards.
     pub card_boxes: pulso_core::model::Boxes,
+    /// The weather beside the clock.
+    pub weather: pulso_core::weather::WeatherSettings,
     /// The shared theme for the window and the dashboard.
     pub theme: pulso_core::model::Theme,
 }
@@ -83,6 +86,8 @@ pub struct UiState {
     pub settings: Settings,
     /// The "AI coding tools" section.
     pub ai: AiView,
+    /// The search for a city and whether the weather arrives.
+    pub weather: WeatherView,
     /// Show the "still running" hint.
     pub close_hint: bool,
     /// Running under `--ui-selftest`.
@@ -93,6 +98,33 @@ pub struct UiState {
     pub platform: &'static str,
     /// Pulso's version.
     pub version: &'static str,
+}
+
+/// What the window shows of the weather besides its settings.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WeatherView {
+    /// The search: `idle`, `running`, `failed` or `found`.
+    pub search: &'static str,
+    /// What the search found: name and region of each city.
+    pub cities: Vec<(String, String)>,
+    /// The last requests for the weather failed.
+    pub failing: bool,
+}
+
+fn weather_view(core: &AppCore) -> WeatherView {
+    let (search, cities) = match core.weather.found() {
+        Search::Idle => ("idle", Vec::new()),
+        Search::Running => ("running", Vec::new()),
+        Search::Failed => ("failed", Vec::new()),
+        Search::Found(cities) => ("found", cities),
+    };
+    let cities = cities.into_iter().map(|city| (city.name, city.region));
+    WeatherView {
+        search,
+        cities: cities.collect(),
+        failing: core.weather.failing(),
+    }
 }
 
 /// Answer of `run_action`.
@@ -182,6 +214,7 @@ pub fn ui_state(core: &AppCore) -> UiState {
         clock_shape: config.clock_shape,
         ai_shape: config.ai_shape,
         card_boxes: config.card_boxes.clone(),
+        weather: config.weather.clone(),
         theme: config.theme,
     };
     let view = match core.in_setup() {
@@ -198,6 +231,7 @@ pub fn ui_state(core: &AppCore) -> UiState {
         port,
         settings,
         ai: ai_setup::view(core),
+        weather: weather_view(core),
         close_hint: core.close_hint.load(Ordering::SeqCst),
         selftest: core.selftest.is_some(),
         scenario: core

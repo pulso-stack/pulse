@@ -10,11 +10,16 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Boxes, Card, CardOrder, Net, Ram, Shape, Stats, Theme};
 use crate::sampler::Sampler;
+use crate::weather::{Weather, WeatherSide};
+
+/// Older weather is not shown: better none than that of this morning.
+const WEATHER_KEPT: Duration = Duration::from_secs(2 * 60 * 60);
 
 /// The `cards` object of the settings file: one key per card, true while the card is shown.
 /// A missing key takes its default: shown, except for the Top processes card, which names the
@@ -97,7 +102,8 @@ impl Cards {
 }
 
 /// What the window and the collector share: the hidden cards (one bit per card), their order,
-/// the shapes of the clock and the AI card, the user's own boxes and the theme.
+/// the shapes of the clock and the AI card, the user's own boxes, the theme
+/// and the weather.
 #[derive(Debug)]
 pub struct CardSwitches {
     hidden: AtomicU8,
@@ -106,6 +112,7 @@ pub struct CardSwitches {
     clock_shape: Mutex<Shape>,
     ai_shape: Mutex<Shape>,
     boxes: Mutex<Boxes>,
+    weather: Mutex<Option<(Weather, Instant)>>,
 }
 
 // One bit for each card.
@@ -129,6 +136,7 @@ impl CardSwitches {
             clock_shape: Mutex::new(Shape::Tall),
             ai_shape: Mutex::new(Shape::Wide),
             boxes: Mutex::default(),
+            weather: Mutex::default(),
         })
     }
 
@@ -157,6 +165,27 @@ impl CardSwitches {
         *self.boxes.lock().unwrap_or_else(|e| e.into_inner()) = boxes;
     }
 
+    /// The weather from the next sample on, as it is now; `None` takes it off the page.
+    pub fn set_weather(&self, weather: Option<Weather>) {
+        *self.weather.lock().unwrap_or_else(|e| e.into_inner()) =
+            weather.map(|weather| (weather, Instant::now()));
+    }
+
+    /// Moves the weather inside the clock card.
+    pub fn set_weather_side(&self, side: WeatherSide) {
+        let mut kept = self.weather.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some((weather, _)) = kept.as_mut() {
+            weather.side = side;
+        }
+    }
+
+    /// The weather with its age, unless it is too old.
+    pub fn weather(&self) -> Option<Weather> {
+        let kept = self.weather.lock().unwrap_or_else(|e| e.into_inner());
+        let (weather, since) = kept.as_ref()?;
+        fresh(weather, since.elapsed())
+    }
+
     /// Shows or hides `card` from the next sample on.
     pub fn set(&self, card: Card, shown: bool) {
         match shown {
@@ -178,14 +207,24 @@ impl CardSwitches {
     }
 }
 
+fn fresh(weather: &Weather, age: Duration) -> Option<Weather> {
+    (age < WEATHER_KEPT).then(|| Weather {
+        age: age.as_secs(),
+        ..weather.clone()
+    })
+}
+
 /// Lists `hidden` in the sample and empties the section of each hidden card: no computer name
-/// without the clock, no AI section, zeros for processor, memory and network, no GPU, no
+/// and no weather without the clock, no AI section, zeros for processor, memory and network, no GPU, no
 /// programs, no disks and no uptime (the page shows it on the Disks card). `time`, `ready` and
 /// `error` stay: the page needs them to know that the PC still answers.
 pub fn hide(stats: &mut Stats, hidden: &[Card]) {
     for card in hidden {
         match card {
-            Card::Clock => stats.host.clear(),
+            Card::Clock => {
+                stats.host.clear();
+                stats.weather = None;
+            }
             Card::Ai => stats.ai = None,
             Card::Cpu => {
                 // Null only before the second tick, as the contract says for `ready`.
@@ -214,6 +253,7 @@ pub struct WithCards {
 impl Sampler for WithCards {
     fn sample(&mut self, tick: u64) -> Stats {
         let mut stats = self.inner.sample(tick);
+        stats.weather = self.switches.weather();
         hide(&mut stats, &self.switches.hidden());
         stats.theme = *self
             .switches
@@ -308,6 +348,7 @@ mod tests {
             clock_shape: Default::default(),
             ai_shape: crate::model::Shape::Wide,
             boxes: Default::default(),
+            weather: None,
         }
     }
 
@@ -546,6 +587,41 @@ mod tests {
         assert!(!check_document(&outside, Level::Strict).is_empty());
         switches.set_boxes(Boxes::default());
         assert!(sampler.sample(2).boxes.is_empty());
+    }
+
+    #[test]
+    fn the_weather_is_in_the_samples_while_it_is_fresh_and_the_clock_is_shown() {
+        let weather = Weather {
+            place: "Exampleville".to_string(),
+            temp: 27,
+            high: 31,
+            low: 19,
+            code: 2,
+            day: true,
+            age: 0,
+            side: WeatherSide::Date,
+        };
+        let switches = CardSwitches::new(&Cards::default());
+        let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
+        let json = serde_json::to_string(&sampler.sample(0)).unwrap();
+        assert!(!json.contains("weather"));
+        switches.set_weather(Some(weather.clone()));
+        switches.set_weather_side(WeatherSide::Right);
+        let json = serde_json::to_string(&sampler.sample(1)).unwrap();
+        assert!(json.contains(r#""weather":{"place":"Exampleville","temp":27,"high":31,"#));
+        assert!(json.contains(r#""side":"right""#));
+        for level in [Level::V0Compat, Level::Strict] {
+            assert!(check_document(&json, level).is_empty());
+        }
+        switches.set(Card::Clock, false);
+        assert!(sampler.sample(2).weather.is_none());
+        switches.set(Card::Clock, true);
+        assert!(sampler.sample(3).weather.is_some());
+        switches.set_weather(None);
+        assert!(sampler.sample(4).weather.is_none());
+        let old = fresh(&weather, WEATHER_KEPT - Duration::from_secs(1));
+        assert_eq!(old.unwrap().age, 2 * 60 * 60 - 1);
+        assert_eq!(fresh(&weather, WEATHER_KEPT), None);
     }
 
     #[test]

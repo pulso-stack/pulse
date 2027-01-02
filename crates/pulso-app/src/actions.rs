@@ -9,6 +9,7 @@ use std::sync::Arc;
 use std::thread;
 
 use pulso_core::config::{Config, PortSetting};
+use pulso_core::weather::WeatherSettings;
 use pulso_install::UninstallStage;
 use tauri::AppHandle;
 use tauri_plugin_dialog::DialogExt;
@@ -90,6 +91,19 @@ pub fn perform(app: &AppHandle, core: &Arc<AppCore>, action: Action) -> Option<S
                 core.cards.set_boxes(boxes);
             });
         }
+        Action::SearchCity(text) => core.weather.search(text),
+        Action::PickCity(index) => {
+            if let Some(city) = core.weather.take(index) {
+                change_weather(core, |weather| {
+                    weather.city = Some(city);
+                    weather.on = true;
+                });
+            }
+        }
+        Action::WeatherSide(side) => change_weather(core, |weather| weather.side = side),
+        Action::Switch(ActionId::SetWeather, on) => {
+            change_weather(core, |weather| weather.on = on);
+        }
         Action::ChoosePhone(serial) => {
             core.update_config(|config| config.serial = Some(serial.clone()));
             core.phone(PhoneCommand::Choose(Some(serial)));
@@ -121,6 +135,14 @@ pub fn perform(app: &AppHandle, core: &Arc<AppCore>, action: Action) -> Option<S
         Action::Switch(..) => {}
     }
     None
+}
+
+/// Changes the settings of the weather and hands them to the service.
+fn change_weather(core: &AppCore, change: impl FnOnce(&mut WeatherSettings)) {
+    core.update_config(|config| {
+        change(&mut config.weather);
+        core.weather.apply(&config.weather);
+    });
 }
 
 fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
@@ -171,6 +193,7 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
             core.phone(PhoneCommand::RemoveTools);
         }
         ActionId::CodeSigningPolicy => opener::open(Target::SigningPolicy),
+        ActionId::OpenWeatherSite => opener::open(Target::Weather),
         ActionId::AiWaitingOn => ai_setup::waiting_on(core),
         ActionId::AiWaitingOff => ai_setup::waiting_off(core),
         ActionId::AiUsageOn => ai_setup::usage_on(core),
@@ -203,6 +226,10 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
         | ActionId::SetClockShape
         | ActionId::SetAiShape
         | ActionId::SetCardBoxes
+        | ActionId::SetWeather
+        | ActionId::SearchCity
+        | ActionId::PickCity
+        | ActionId::SetWeatherSide
         | ActionId::ChoosePhone
         | ActionId::SetKeepAwake
         | ActionId::SetKeepLandscape

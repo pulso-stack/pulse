@@ -1,0 +1,17 @@
+[package]
+name = "pulso-weather"
+description = "Pulso weather: asks Open-Meteo for the weather of the city the user chose, only while it is on."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+log = { workspace = true }
+pulso-core = { workspace = true }
+rustls = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+ureq = { workspace = true }

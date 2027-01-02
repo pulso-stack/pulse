@@ -6,6 +6,8 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+use crate::weather::Weather;
+
 /// The exact body served before the first sample exists.
 pub const INITIAL_JSON: &str = r#"{"ready":false}"#;
 
@@ -141,6 +143,10 @@ pub struct Stats {
     /// arranges the cards by itself.
     #[serde(default, skip_serializing_if = "Boxes::is_empty")]
     pub boxes: Boxes,
+    /// The weather beside the clock. Optional and added after v0: absent while it is off (the
+    /// default), the clock card is hidden, or there is none that is fresh enough.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weather: Option<Weather>,
 }
 
 /// Processor usage in percent.
@@ -560,6 +566,7 @@ mod tests {
             clock_shape: Default::default(),
             ai_shape: crate::model::Shape::Wide,
             boxes: Default::default(),
+            weather: None,
         }
     }
 
