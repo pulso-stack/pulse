@@ -362,7 +362,18 @@ mod tests {
     #[test]
     fn themes_are_closed_and_have_matching_buttons() {
         let html = include_str!("../ui/index.html");
-        for name in ["classic", "aurora", "orbita", "serra", "terminal", "blocos"] {
+        for name in [
+            "classic",
+            "aurora",
+            "orbita",
+            "serra",
+            "terminal",
+            "blocos",
+            "blueprint",
+            "transit",
+            "hifi",
+            "riso",
+        ] {
             let action = Action::parse("set_theme", Some(name)).unwrap();
             assert_eq!(action.id(), ActionId::SetTheme);
             assert!(html.contains(&format!("data-action=\"set_theme\" data-value=\"{name}\"")));

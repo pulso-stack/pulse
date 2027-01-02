@@ -14,8 +14,8 @@ Exactly one file per release: **`Pulso-X.Y.Z-Windows-Setup.exe`**.
   uninstaller; it contains no other program or library files and extracts none.
 - It is built from the source code in this repository by the workflow
   [`.github/workflows/release-rust.yml`](.github/workflows/release-rust.yml), on GitHub-hosted
-  runners, only from a version tag `vX.Y.Z` that points to a commit on `main`. Pre-release tags
-  (`-beta.N`, `-rc.N`) are never submitted for signing.
+  runners, only from a version tag `vX.Y.Z` that points to a commit on `main` and is signed with
+  the project's key. Pre-release tags (`-beta.N`, `-rc.N`) are never submitted for signing.
 - The file sent to SignPath is the workflow's own build artifact. No file built on a developer's
   computer is ever signed.
 - Product name (`Pulso`) and product version (the tag) are set in the file's metadata and
