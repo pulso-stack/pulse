@@ -268,6 +268,7 @@
   function renderWeather(settings, weather) {
     var city = settings.city, state = '';
     setChecked('set_weather', settings.on);
+    setChecked('set_weather_photo', !settings.plain);
     setText(byId('weather-now'), settings.on && city ? city.name : t('weather.off'));
     // The card has nothing to show until the weather is on.
     setText(list.querySelector('[data-text="cards.weather"]'), t(settings.on && city ? 'cards.weather' : 'cards.weather.off'));

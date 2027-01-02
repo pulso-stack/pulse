@@ -598,7 +598,7 @@
     /* The city and the range go out of sight together when there is no room for them. */
     #app.strip.has-top #clockWeather { grid-area: 1 / 3 / 3; flex-wrap: wrap; justify-content: flex-start; align-content: flex-start; min-width: 0; height: 2em; overflow: hidden; margin: 0; padding-left: 16px; border-left: 1px solid var(--border); font-size: clamp(14px, 3.4vh, 24px); }
     #app.strip.has-top #weatherTemp { line-height: 1.38; }   /* as high as the line */
-    #app.strip.has-top #weatherMore { flex: 1 1 6.5em; }
+    #app.strip.has-top #weatherMore { flex: 1 1 6.5em; min-width: 6.5em; }
     #app.strip.has-top #top.with-weather #hint { grid-area: 1 / 5 / 3; }
     #app.strip.has-top #top.with-weather > div:nth-last-child(2) { grid-area: 1 / 6 / 3; }
     #app.strip.has-top #top.weather-right { grid-template-columns: max-content minmax(max-content, 1fr) auto minmax(0, max-content) auto; }
@@ -662,6 +662,20 @@
      script writes the box (--x, --y, --w, --h), the sizes of the text and the fit-* classes, which
      leave out what the box has no room for: the chart first, the title last, never the value. */
   #app.boxes { display: block !important; position: relative; }
+  /* The same photo behind the clock and its weather. The letters are those of the theme, in white. */
+  #clockSky { display: none; }
+  #top.sky { position: relative; overflow: hidden; isolation: isolate; color: #fff; --text: #fff; --muted: #eef2fa; text-shadow: 0 1px 5px #080e20c0; }
+  #top.sky #clockSky { display: block; position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; object-fit: cover; }
+  #top.sky #art { display: none; }
+  #top.sky #clock, #top.sky #date { color: #fff; text-shadow: 0 1px 6px #080e20c0; }
+  #top.sky #hint { color: #eef2fa; }
+  #top.sky #date, #top.sky #host, #top.sky #hint, #top.sky #clockWeather { background: none; }
+  #app #top.sky #clockWeather { border-color: #ffffff70 !important; }
+  #top.sky #weatherIcon { color: #fff; filter: drop-shadow(0 1px 3px #080e20c0); }
+  #top.sky #status { text-shadow: none; }
+  [data-theme="hifi"] #top.sky #status:not(.off) { background: #17120d; }
+  [data-theme="serra"] #top.sky::before { flex: 1; }
+  [data-theme="serra"] #app #top.sky { padding-bottom: 12px; }
   /* The Weather card: a photo of the sky, the same in every theme. fitSky() sets the sizes. */
   #weather { position: relative; overflow: hidden; isolation: isolate; color: #fff; }
   #weather > * { position: absolute; }
@@ -774,6 +788,7 @@
 <body>
 <div id="app" class="disconnected has-top m5">
   <section class="card" id="top" data-card="clock">
+    <img id="clockSky" alt="">
     <canvas id="art" aria-hidden="true"></canvas>
     <div id="clock">--:--</div>
     <div id="date">&nbsp;</div>
@@ -1702,13 +1717,19 @@ let weatherShown = '';
 function renderWeather(w) {
   if (isShown('weather')) renderSky(w);
   const good = isWeather(w) && !isShown('weather');
-  const key = good ? JSON.stringify([w.place, w.temp, w.high, w.low, w.code, w.day, w.side]) : '';
+  const key = good ? JSON.stringify([w.place, w.temp, w.high, w.low, w.code, w.day, w.side, w.plain]) : '';
   if (key === weatherShown) return;
   weatherShown = key;
+  $('top').style.backgroundColor = '';   // that of the theme, unless the photo comes below
   $('clockWeather').hidden = !good;
   $('top').classList.toggle('with-weather', !!good);
   $('top').classList.toggle('weather-right', !!good && w.side === 'right');
+  $('top').classList.toggle('sky', !!good && w.plain !== true);
   if (good) {
+    if (w.plain !== true) {
+      showSky($('clockSky'), $('top'), weatherKind(w.code, w.day));
+      $('clockSky').style.filter = 'brightness(' + SKIES[weatherKind(w.code, w.day)].light + ')';
+    }
     const [label, path] = WEATHER[weatherKind(w.code, w.day)], degrees = v => Math.round(v) + '°';
     $('weatherIcon').setAttribute('aria-label', label);
     $('weatherIcon').firstElementChild.setAttribute('d', path);
@@ -1720,23 +1741,31 @@ function renderWeather(w) {
   fitClock();
 }
 
-/* ================= The Weather card ================= */
+/* ================= The photos of the sky ================= */
 // A photo for each kind of weather, from Pulso itself (crates/pulso-core/sky): only the one in use is
-// loaded. `behind` is the colour until it arrives, `x` the part that stays in a narrow card, in percent.
+// loaded. `behind` is the colour until it arrives, `x` the part that stays in a narrow card, in percent,
+// and `light` how bright the photo is behind the clock, where small letters are all over it.
 const SKIES = {
-  sun: { photo: 'sun', behind: '#3f6ea5', x: 70 },
-  sunCloud: { photo: 'sun-cloud', behind: '#2d5a9e', x: 60 },
-  cloud: { photo: 'cloud', behind: '#4b5558', x: 65 },
-  fog: { photo: 'fog', behind: '#62636f', x: 75 },
-  rain: { photo: 'rain', behind: '#31504f', x: 50 },
-  storm: { photo: 'storm', behind: '#241a66', x: 42 },
-  snow: { photo: 'snow', behind: '#5b6470', x: 70 },
-  moon: { photo: 'moon', behind: '#0b2a4a', x: 60 },
-  moonCloud: { photo: 'moon-cloud', behind: '#161c40', x: 75 }
+  sun: { photo: 'sun', behind: '#3f6ea5', x: 70, light: 0.49 },
+  sunCloud: { photo: 'sun-cloud', behind: '#2d5a9e', x: 60, light: 0.6 },
+  cloud: { photo: 'cloud', behind: '#4b5558', x: 65, light: 0.56 },
+  fog: { photo: 'fog', behind: '#62636f', x: 75, light: 0.66 },
+  rain: { photo: 'rain', behind: '#31504f', x: 50, light: 0.66 },
+  storm: { photo: 'storm', behind: '#241a66', x: 42, light: 0.52 },
+  snow: { photo: 'snow', behind: '#5b6470', x: 70, light: 0.55 },
+  moon: { photo: 'moon', behind: '#0b2a4a', x: 60, light: 0.85 },
+  moonCloud: { photo: 'moon-cloud', behind: '#161c40', x: 75, light: 1 }
 };
 let skyShown = '', skyText = '', skyFitted = '';
+function showSky(img, card, kind) {
+  const sky = SKIES[kind];
+  card.style.backgroundColor = sky.behind;
+  img.style.objectPosition = sky.x + '% 50%';
+  if (img.getAttribute('src') !== 'sky/' + sky.photo + '.webp') img.src = 'sky/' + sky.photo + '.webp';
+}
 // A photo that did not arrive is asked for again with the next sample.
-$('sky').addEventListener('error', () => { skyShown = ''; });
+$('sky').addEventListener('error', () => { $('sky').removeAttribute('src'); skyShown = ''; });
+$('clockSky').addEventListener('error', () => { $('clockSky').removeAttribute('src'); weatherShown = ''; });
 // Snow on two equal sheets, one above the other: when they moved by one sheet, it starts again. It moves
 // in few steps, so that the phone rests in between.
 function drawSnow() {
@@ -1751,13 +1780,11 @@ function drawSnow() {
   });
 }
 function renderSky(w) {
-  const kind = weatherKind(w.code, w.day), sky = SKIES[kind], degrees = v => Math.round(v) + '°';
+  const kind = weatherKind(w.code, w.day), degrees = v => Math.round(v) + '°';
   const text = [String(w.place || ''), degrees(w.temp), WEATHER[kind][0], '↑ ' + degrees(w.high) + '\u2002↓ ' + degrees(w.low)];
   if (kind !== skyShown) {
     skyShown = kind;
-    $('weather').style.background = sky.behind;
-    $('sky').style.objectPosition = sky.x + '% 50%';
-    $('sky').src = 'sky/' + sky.photo + '.webp';
+    showSky($('sky'), $('weather'), kind);
     $('skyFall').hidden = kind !== 'snow';
     if (kind === 'snow') drawSnow();
   }

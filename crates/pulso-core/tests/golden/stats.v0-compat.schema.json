@@ -152,7 +152,8 @@
         "code": { "type": "integer", "minimum": 0, "maximum": 99 },
         "day": { "type": "boolean" },
         "age": { "type": "integer", "minimum": 0 },
-        "side": { "type": "string", "minLength": 1 }
+        "side": { "type": "string", "minLength": 1 },
+        "plain": { "type": "boolean" }
       }
     },
     "boxes": {

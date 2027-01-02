@@ -176,11 +176,12 @@ impl CardSwitches {
             weather.map(|weather| (weather, Instant::now()));
     }
 
-    /// Moves the weather inside the clock card.
-    pub fn set_weather_side(&self, side: WeatherSide) {
+    /// Moves the weather inside the clock card, and shows the photo behind it unless `plain`.
+    pub fn set_weather_look(&self, side: WeatherSide, plain: bool) {
         let mut kept = self.weather.lock().unwrap_or_else(|e| e.into_inner());
         if let Some((weather, _)) = kept.as_mut() {
             weather.side = side;
+            weather.plain = plain;
         }
     }
 
@@ -609,16 +610,20 @@ mod tests {
             day: true,
             age: 0,
             side: WeatherSide::Date,
+            plain: false,
         };
         let switches = CardSwitches::new(&Cards::default());
         let mut sampler = with_cards(Box::new(Full), Arc::clone(&switches));
         let json = serde_json::to_string(&sampler.sample(0)).unwrap();
         assert!(!json.contains(r#""weather":"#));
         switches.set_weather(Some(weather.clone()));
-        switches.set_weather_side(WeatherSide::Right);
+        switches.set_weather_look(WeatherSide::Right, false);
         let json = serde_json::to_string(&sampler.sample(1)).unwrap();
         assert!(json.contains(r#""weather":{"place":"Exampleville","temp":27,"high":31,"#));
-        assert!(json.contains(r#""side":"right""#));
+        assert!(json.contains(r#""side":"right""#) && !json.contains("plain"));
+        switches.set_weather_look(WeatherSide::Right, true);
+        let json = serde_json::to_string(&sampler.sample(1)).unwrap();
+        assert!(json.contains(r#""plain":true"#));
         for level in [Level::V0Compat, Level::Strict] {
             assert!(check_document(&json, level).is_empty());
         }

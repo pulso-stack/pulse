@@ -19,6 +19,7 @@ pub fn weather() -> Weather {
         day: true,
         age: 0,
         side: WeatherSide::Date,
+        plain: false,
     }
 }
 

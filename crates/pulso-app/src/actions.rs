@@ -101,6 +101,9 @@ pub fn perform(app: &AppHandle, core: &Arc<AppCore>, action: Action) -> Option<S
             }
         }
         Action::WeatherSide(side) => change_weather(core, |weather| weather.side = side),
+        Action::Switch(ActionId::SetWeatherPhoto, on) => {
+            change_weather(core, |weather| weather.plain = !on);
+        }
         Action::Switch(ActionId::SetWeather, on) => {
             change_weather(core, |weather| weather.on = on);
         }
@@ -227,6 +230,7 @@ fn plain(app: &AppHandle, core: &Arc<AppCore>, id: ActionId) -> Option<String> {
         | ActionId::SetAiShape
         | ActionId::SetCardBoxes
         | ActionId::SetWeather
+        | ActionId::SetWeatherPhoto
         | ActionId::SearchCity
         | ActionId::PickCity
         | ActionId::SetWeatherSide
