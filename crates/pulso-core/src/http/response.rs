@@ -19,6 +19,9 @@ pub const TEXT_HTML: &str = "text/html; charset=utf-8";
 /// `Content-Type` of `/api/stats`.
 pub const JSON: &str = "application/json; charset=utf-8";
 
+/// `Content-Type` of the photos.
+pub const WEBP: &str = "image/webp";
+
 /// One response, before it is turned into bytes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Reply<'a> {
@@ -59,6 +62,17 @@ impl<'a> Reply<'a> {
 }
 
 impl Reply<'static> {
+    /// 200 with a photo of the Weather card.
+    pub fn photo(body: &'static [u8]) -> Self {
+        Self {
+            status: 200,
+            content_type: WEBP,
+            body,
+            allow: false,
+            csp: None,
+        }
+    }
+
     /// A plain-text response.
     pub fn text(status: u16, body: &'static str) -> Self {
         Self {
@@ -201,6 +215,7 @@ mod tests {
     fn no_cors_header_is_ever_written() {
         let replies = [
             Reply::json(b"{}"),
+            Reply::photo(b"x"),
             Reply::page(b"x", None),
             Reply::rejection(Rejection::InvalidHost),
             Reply::rejection(Rejection::Forbidden),

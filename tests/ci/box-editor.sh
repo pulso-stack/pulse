@@ -58,7 +58,7 @@ cat > "$out/logic.html" <<'EOF'
 (function () {
 var seed = 20270101, problems = [], cases = 0, empty = 0, W = 871, H = 391, A = PulsoArrange;
 var random = function () { seed = seed * 16807 % 2147483647; return seed / 2147483647; };
-var cards = ['clock', 'ai', 'cpu', 'ram', 'gpu', 'net', 'processes', 'disks'];
+var cards = ['clock', 'ai', 'cpu', 'ram', 'gpu', 'net', 'processes', 'disks', 'weather'];
 var check = function (what, set, count) {
   cases += 1;
   var names = Object.keys(set), rest = A.empty(set, W, H);
@@ -71,7 +71,7 @@ var check = function (what, set, count) {
 var joined = function (answer, name) { var set = {}; Object.keys(answer.set).forEach(function (other) { set[other] = answer.set[other]; }); set[name] = answer.box; return set; };
 for (var run = 0; run < 400; run += 1) {
   var set = A.automatic(cards, { clock: random() < .5 ? 'tall' : 'wide', ai: random() < .5 ? 'tall' : 'wide' }, false, W, H);
-  check('automatic', set, 8);
+  check('automatic', set, 9);
   for (var i = 0; i < 6; i += 1) {
     var names = Object.keys(set), name = names[Math.floor(random() * names.length)], q = set[name], kind = random(), answer;
     if (kind < .45) { answer = A.move(set, name, [random() * (W - q[2]), random() * (H - q[3]), q[2], q[3]], W, H); }
@@ -123,6 +123,7 @@ setTimeout(function () {
     ready: true, time: '2026-09-30T22:28:01', host: 'EXAMPLE-PC', uptime: 93784, error: null, theme: 'aurora',
     cpu: { total: 37, cores: [20, 50] }, ram: { used: 9e9, total: 17e9 }, net: { down: 1.2e6, up: 3e5 }, gpu: null,
     disks: [{ name: 'C:', label: null, total: 5e11, free: 2e11, usage: 60 }], processes: [{ name: 'example', cpu: 1, ram: 1e8 }],
+    weather: { place: 'Santo Antonio do Exemplo', temp: -12, high: 31, low: -19, code: 95, day: true, age: 5 },
     ai: { sessions: [{ tool: 'claude', id: 'a1', state: 'working', age: 60 }], usage: [{ tool: 'claude', age: 5, model: 'Opus', fiveHour: { used: 10, length: 18000, resetsIn: 14400 }, week: { used: 41, length: 604800, resetsIn: 86400 } }] }
   };
   document.getElementById('hint').style.display = 'none';   // as in full screen
@@ -173,14 +174,14 @@ done
 cat > "$out/window-before.html" <<'EOF'
 <script>
 var calls = [], refuse = false;
-var cards = ['clock', 'ai', 'cpu', 'ram', 'gpu', 'net', 'processes', 'disks'];
+var cards = ['clock', 'ai', 'cpu', 'ram', 'gpu', 'net', 'processes', 'disks', 'weather'];
 var state = {
   status: { key: 'x', text: 'x', dot: 'ok', buttons: [] }, view: 'status', rows: [], helpPanel: false,
   phone: null, port: 8080, platform: 'windows', version: 'x', closeHint: false, selftest: false, weather: { search: 'idle', cities: [], failing: false },
   ai: { places: [], found: false, waiting: 'off', usage: 'off' },
   settings: { theme: 'classic', cards: {}, cardOrder: cards.slice(), clockShape: 'wide', aiShape: 'tall', cardBoxes: {}, weather: { on: false } }
 };
-cards.forEach(function (name) { state.settings.cards[name] = true; });
+cards.forEach(function (name) { state.settings.cards[name] = name !== 'weather'; });
 window.__TAURI__ = { core: { invoke: function (command, args) {
   return new Promise(function (done, fail) {
     setTimeout(function () {

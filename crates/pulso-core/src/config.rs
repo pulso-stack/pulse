@@ -279,7 +279,7 @@ mod tests {
             \"keep_phone\": false,\n  \
             \"autostart\": true,\n  \"adb_consent_version\": null,\n  \"ai_waiting\": false,\n  \"ai_usage\": false,\n  \"ai_codex\": false,\n  \"ai_codex_sessions\": false,\n  \
             \"ai_kiro\": false,\n  \"cards\": {\n    \"clock\": true,\n    \"ai\": true,\n    \"cpu\": true,\n    \
-            \"ram\": true,\n    \"gpu\": true,\n    \"net\": true,\n    \"processes\": false,\n    \"disks\": true\n  }\n}\n";
+            \"ram\": true,\n    \"gpu\": true,\n    \"net\": true,\n    \"processes\": false,\n    \"disks\": true,\n    \"weather\": false\n  }\n}\n";
         assert_eq!(text, expected);
         assert_eq!(Config::from_json(&text).unwrap(), Config::default());
     }
@@ -302,7 +302,8 @@ mod tests {
             ai_codex_sessions: true,
             ai_kiro: true,
             cards: Cards::without(&[Card::Clock, Card::Gpu]),
-            card_order: CardOrder::from_names("disks,cpu,clock,ram,gpu,net,processes,ai").unwrap(),
+            card_order: CardOrder::from_names("disks,cpu,clock,weather,ram,gpu,net,processes,ai")
+                .unwrap(),
             clock_shape: Shape::Wide,
             ai_shape: Shape::Tall,
             card_boxes: serde_json::from_str(r#"{"landscape":{"cpu":[0,0,5000,9000]}}"#).unwrap(),
@@ -350,7 +351,8 @@ mod tests {
         let old = "{\"keep_awake\": false, \"ai_usage\": true}";
         assert_eq!(Config::from_json(old).unwrap().cards, Cards::default());
         let some = Config::from_json("{\"cards\": {\"gpu\": false, \"net\": false}}").unwrap();
-        assert_eq!(some.cards.hidden(), [Card::Gpu, Card::Net, Card::Processes]);
+        let off = [Card::Gpu, Card::Net, Card::Processes, Card::Weather];
+        assert_eq!(some.cards.hidden(), off);
         assert!(some.cards.shows(Card::Cpu));
         let empty = Config::from_json("{\"cards\": {}}").unwrap();
         assert_eq!(empty, Config::default());
@@ -396,7 +398,7 @@ mod tests {
     fn the_weather_is_off_until_the_user_turns_it_on() {
         let config = Config::from_json("{}").unwrap();
         assert!(!config.weather.on && config.weather.city.is_none());
-        assert!(!config.to_json().unwrap().contains("weather"));
+        assert!(!config.to_json().unwrap().contains("\"weather\": {"));
         for bad in [
             r#"{"on":"yes"}"#,
             r#"{"url":"x"}"#,

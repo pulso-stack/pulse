@@ -20,6 +20,7 @@ pub mod model;
 pub mod paths;
 pub mod publish;
 pub mod sampler;
+pub mod sky;
 pub mod status;
 pub mod validate;
 pub mod weather;

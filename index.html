@@ -70,12 +70,12 @@
     #app.m0.has-top.has-ai { grid-template-rows: 1fr auto; }
     /* Up to three cards are stacked. Four to six go in two columns. With four or five, Disks and
        a card that is alone in its row (.wide) take the full width. */
-    .m4 #metrics, .m5 #metrics, .m6 #metrics { grid-template-columns: 1fr 1fr; }
+    .m4 #metrics, .m5 #metrics, .m6 #metrics, .m7 #metrics { grid-template-columns: 1fr 1fr; }
     .wide { grid-column: 1 / -1; }
     /* The clock or the AI card is between or below the others: all the cards share one grid. The
        script writes its rows: as high as their text for these two, equal for the others. */
     #app.mixed { grid-template-rows: var(--rows) !important; }
-    #app.mixed.m4, #app.mixed.m5, #app.mixed.m6 { grid-template-columns: 1fr 1fr; }
+    #app.mixed.m4, #app.mixed.m5, #app.mixed.m6, #app.mixed.m7 { grid-template-columns: 1fr 1fr; }
     #app.mixed #metrics { display: contents; }
     .mixed #top, .mixed #ai { order: var(--place); grid-column: 1 / -1; }
   }
@@ -101,7 +101,13 @@
     #ai { order: 1; grid-column: 1 / -1; }
     .m2 #metrics, .m4 #metrics { grid-template-columns: 1fr 1fr; }
     .m3 #metrics, .m5 #metrics, .m6 #metrics { grid-template-columns: repeat(3, 1fr); }
-    .m5 .last { grid-column: span 2; }
+    .m7 #metrics { grid-template-columns: repeat(4, 1fr); }
+    .m5 .last, .m7 .last { grid-column: span 2; }
+    .m7 #metrics .title { font-size: 12px; white-space: nowrap; }
+    .m7 #metrics .card:not(.meter) .value { font-size: clamp(22px, 6vmin, 33px); }
+    .m7 #metrics .net-row { gap: 0 10px; }
+    .m7 #metrics .card:not(.meter) .net-row .value { font-size: 17px; white-space: nowrap; }
+    .m7 #metrics .disk-row { font-size: 13px; }
     #app.has-top.clock-right { grid-template-columns: 3fr 1.2fr; }
     #app.has-top.clock-right.m1 { grid-template-columns: 1fr 1.2fr; }
     #app.has-top.clock-right.m2, #app.has-top.clock-right.m4 { grid-template-columns: 2fr 1.2fr; }
@@ -144,7 +150,7 @@
   #status.off { background: #4a1f24; color: var(--alert); }
   #hint { font-size: 13px; color: #5c667a; margin-top: 6px; }
   /* The weather (optional): icon and temperature, then the city with the highest and lowest of the day */
-  #weather { display: flex; align-items: center; justify-content: center; gap: .45em; max-width: 100%; margin-top: 8px; font-size: 16px; line-height: 1.2; }
+  #clockWeather { display: flex; align-items: center; justify-content: center; gap: .45em; max-width: 100%; margin-top: 8px; font-size: 16px; line-height: 1.2; }
   #weatherIcon { flex: none; width: 1.7em; height: 1.7em; color: var(--up); }
   #weatherTemp { flex: none; font-size: 1.45em; font-weight: 600; }
   #weatherMore { display: flex; flex-direction: column; min-width: 0; font-size: .8em; text-align: left; white-space: nowrap; }
@@ -188,6 +194,9 @@
     #app.has-ai:not(.m0) #clock { font-size: clamp(40px, 16vw, 130px); }
     #app.has-ai:not(.m0) .net-row { gap: 0 14px; }
     #app.has-ai:not(.m0) .net-row .value { font-size: clamp(20px, 6vw, 44px); }
+    #app.has-ai.m7:not(.m0) .net-row .value { font-size: clamp(14px, 3.9vw, 44px); line-height: 1.15; }
+    #app.has-ai.m7 #metrics .card:not(.meter) { padding-top: 8px; padding-bottom: 8px; }
+    #app.has-ai.m7 #metrics .title { font-size: 12px; }
   }
   /* A low phone in landscape, or one with the bars of the browser on the screen: the clock, the
      date and the status come first */
@@ -202,7 +211,7 @@
     #app.has-ai:not(.flow) .with-weather #hint { display: none; }
     #app.has-ai:not(.flow) .with-weather #date { margin-top: 1px; line-height: 1.2; }
     #app.has-ai:not(.flow) .with-weather #host { margin-top: 1px; font-size: 13px; line-height: 1.2; }
-    #app.has-ai:not(.flow) .with-weather #weather { margin-top: 2px; font-size: 14px; }
+    #app.has-ai:not(.flow) .with-weather #clockWeather { margin-top: 2px; font-size: 14px; }
     #app.has-ai:not(.flow) .with-weather #status { margin-top: 3px; padding: 0 10px; font-size: 12px; }
   }
   #ai.waiting { border-color: var(--wait); background: #211c14; }
@@ -310,8 +319,8 @@
     [data-theme="aurora"] #app:not(.m0):not(.flow) #top > div:nth-last-child(2) { text-align: right; }
     [data-theme="aurora"] #app:not(.m0):not(.flow) #hint { margin: 0; }
     [data-theme="aurora"] #app:not(.m0):not(.flow) #top.with-weather { grid-template-columns: max-content max-content 1fr auto; }
-    [data-theme="aurora"] #app:not(.m0):not(.flow) #weather { grid-area: 1 / 3 / 3; justify-self: start; margin: 0; padding-left: 18px; border-left: 1px solid var(--border); font-size: 20px; }
-    [data-theme="aurora"] #app:not(.m0):not(.flow) #top.weather-right #weather { justify-self: end; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #clockWeather { grid-area: 1 / 3 / 3; justify-self: start; margin: 0; padding-left: 18px; border-left: 1px solid var(--border); font-size: 20px; }
+    [data-theme="aurora"] #app:not(.m0):not(.flow) #top.weather-right #clockWeather { justify-self: end; }
     [data-theme="aurora"] #app:not(.m0):not(.flow) #top.with-weather > div:nth-last-child(2) { grid-area: 1 / 4; }
     [data-theme="aurora"] #app:not(.m0):not(.flow) #top.with-weather #hint { grid-area: 2 / 4; }
   }
@@ -393,9 +402,9 @@
   [data-theme="blocos"] #status.off { color: #ffafac; }
   [data-theme="blocos"] #weatherIcon { color: #b3401a; }
   .inks #weatherTemp { font-family: var(--fig); font-weight: var(--fig-weight); letter-spacing: var(--fig-space); }
-  [data-theme="transit"] #weather { border-color: #5f5f5f !important; }
+  [data-theme="transit"] #clockWeather { border-color: #5f5f5f !important; }
   [data-theme="transit"] #weatherIcon, [data-theme="hifi"] #weatherIcon { color: var(--text); }
-  [data-theme="serra"] #weather { background: #f2ebdaed; border-radius: 6px; padding: 1px 8px; }
+  [data-theme="serra"] #clockWeather { background: #f2ebdaed; border-radius: 6px; padding: 1px 8px; }
   [data-theme="blocos"] #cpu { background: #c2b1ff; }
   [data-theme="blocos"] #ram { background: #d9f881; }
   [data-theme="blocos"] #gpu { background: #ffaf85; }
@@ -585,13 +594,16 @@
     #app.strip.has-top #top > div:nth-last-child(2) { grid-area: 1 / 4 / 3; }
     #app.strip.has-top #status { margin: 0; }
     /* With the weather: beside the date, or (.weather-right) before the status at the right end */
-    #app.strip.has-top #top.with-weather { grid-template-columns: max-content minmax(0, max-content) auto minmax(0, 1fr) auto auto; }
-    #app.strip.has-top #weather { grid-area: 1 / 3 / 3; margin: 0; padding-left: 16px; border-left: 1px solid var(--border); font-size: clamp(14px, 3.4vh, 24px); }
+    #app.strip.has-top #top.with-weather { grid-template-columns: max-content auto minmax(0, max-content) minmax(0, 1fr) auto auto; }
+    /* The city and the range go out of sight together when there is no room for them. */
+    #app.strip.has-top #clockWeather { grid-area: 1 / 3 / 3; flex-wrap: wrap; justify-content: flex-start; align-content: flex-start; min-width: 0; height: 2em; overflow: hidden; margin: 0; padding-left: 16px; border-left: 1px solid var(--border); font-size: clamp(14px, 3.4vh, 24px); }
+    #app.strip.has-top #weatherTemp { line-height: 1.38; }   /* as high as the line */
+    #app.strip.has-top #weatherMore { flex: 1 1 6.5em; }
     #app.strip.has-top #top.with-weather #hint { grid-area: 1 / 5 / 3; }
     #app.strip.has-top #top.with-weather > div:nth-last-child(2) { grid-area: 1 / 6 / 3; }
-    #app.strip.has-top #top.weather-right { grid-template-columns: max-content minmax(0, 1fr) auto auto auto; }
+    #app.strip.has-top #top.weather-right { grid-template-columns: max-content minmax(max-content, 1fr) auto minmax(0, max-content) auto; }
     #app.strip.has-top #top.weather-right #hint { grid-area: 1 / 3 / 3; }
-    #app.strip.has-top #top.weather-right #weather { grid-area: 1 / 4 / 3; }
+    #app.strip.has-top #top.weather-right #clockWeather { grid-area: 1 / 4 / 3; }
     #app.strip.has-top #top.weather-right > div:nth-last-child(2) { grid-area: 1 / 5 / 3; }
     /* The hills are beside the clock, not behind its digits. */
     [data-theme="serra"] #app.strip #art {
@@ -618,6 +630,8 @@
     #app.flow #metrics .net-row { gap: 0 10px; }
     #app.flow #metrics .card:not(.meter) .net-row .value { font-size: 18px; }
     [data-theme="terminal"] #app.flow #metrics .card:not(.meter) .net-row .value { font-size: 16px; }
+    #app.flow.m7:not(.low) #metrics .card:not(.meter) .value { font-size: clamp(14px, calc(5.3vw - 19px), 33px); }
+    #app.flow.m7:not(.low) #metrics .card:not(.meter) .net-row .value { font-size: clamp(13px, 2.2vw, 18px); }
     #app.flow #metrics .card:not(.meter) .info { font-size: 13px; }
     #app.flow #cores { height: 12px; }
     /* The limits of two tools: the two bars of a tool beside each other, without the words. */
@@ -643,6 +657,27 @@
      script writes the box (--x, --y, --w, --h), the sizes of the text and the fit-* classes, which
      leave out what the box has no room for: the chart first, the title last, never the value. */
   #app.boxes { display: block !important; position: relative; }
+  /* The Weather card: a photo of the sky, the same in every theme. fitSky() sets the sizes. */
+  #weather { position: relative; overflow: hidden; isolation: isolate; color: #fff; }
+  #weather > * { position: absolute; }
+  #sky { inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  #skyFall { left: 0; right: 0; top: -100%; height: 200%; opacity: .8; animation: sky-fall 9s steps(108) infinite; }
+  #skyFall canvas { display: block; width: 100%; height: 50%; }
+  @keyframes sky-fall { to { transform: translateY(50%); } }
+  @media (prefers-reduced-motion: reduce) { #skyFall { animation: none; } }
+  #skyText {
+    inset: 0; display: flex; flex-direction: column; justify-content: space-evenly; align-items: flex-start;
+    padding: var(--sp) var(--sx); line-height: 1.1; white-space: nowrap; text-shadow: 0 1px 4px #080e20b0;
+    background: linear-gradient(90deg, #080e20a6, #080e2059 50%, #080e2000 85%), linear-gradient(0deg, #080e2066, #080e2000 55%);
+  }
+  #skyText > * { flex: none; }
+  #skyText span { font-size: var(--ss); font-weight: 600; }
+  #skyText #skyTemp { font-size: var(--st); font-weight: 400; letter-spacing: -.05em; line-height: 1; }
+  #skyPlace { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+  #weather.fit-line #skyText { flex-direction: row; justify-content: flex-start; align-items: center; gap: .7em; background: linear-gradient(90deg, #080e20a6, #080e20a0 75%, #080e2070); }
+  #weather.fit-line #skyPlace { flex: 0 1 auto; min-width: 0; }
+  #weather.fit-tall #skyText { justify-content: flex-end; gap: calc(var(--ss) * .45); }
+  #weather.fit-norange #skyRange, #weather.fit-noname #skyName, #weather.fit-noplace #skyPlace { display: none; }
   #app.boxes #metrics { display: contents !important; }
   #app.boxes #combined { display: none !important; }
   #app.boxes.boxes > section, #app.boxes.boxes #metrics > .card {
@@ -707,8 +742,8 @@
   #app.boxes #top #status { font-size: var(--hf) !important; margin-top: .35em; padding: .1em .8em; white-space: nowrap; }
   #app.boxes #top #hint { font-size: var(--hf) !important; margin-top: .3em; white-space: nowrap; }
   [data-theme="serra"] #app.boxes #top::before { flex: 1; }
-  #app.boxes #top #weather { font-size: var(--wf) !important; margin-top: .35em; }
-  #app.boxes #top.fit-nomore #weatherMore, #app.boxes #top.fit-noweather #weather { display: none !important; }
+  #app.boxes #top #clockWeather { font-size: var(--wf) !important; margin-top: .35em; }
+  #app.boxes #top.fit-nomore #weatherMore, #app.boxes #top.fit-noweather #clockWeather { display: none !important; }
   #app.boxes #top.fit-nohint #hint, #app.boxes #top.fit-nohost #host, #app.boxes #top.fit-nostatus > div:nth-last-child(2), #app.boxes #top.fit-nodate #date { display: none !important; }
   #app.boxes #top.fit-strip { display: grid; grid-template-columns: max-content minmax(0, 1fr) auto auto; grid-template-rows: 1fr 1fr; gap: 0 .9em; align-items: center; text-align: left; }
   #app.boxes #top.fit-strip::before, #app.boxes #top.fit-strip::after { display: none; }
@@ -720,12 +755,12 @@
   #app.boxes #top.fit-strip > div:nth-last-child(2) { grid-area: 1 / 4 / 3; }
   #app.boxes #top.fit-strip #status { margin: 0; }
   #app.boxes #top.fit-strip.with-weather { grid-template-columns: max-content auto auto minmax(0, 1fr) auto auto; }
-  #app.boxes #top.fit-strip #weather { grid-area: 1 / 3 / 3; margin: 0; padding-left: .8em; border-left: 1px solid var(--border); }
-  #app.boxes #top.fit-strip.fit-nodate #weather { padding-left: 0; border: 0; }
+  #app.boxes #top.fit-strip #clockWeather { grid-area: 1 / 3 / 3; margin: 0; padding-left: .8em; border-left: 1px solid var(--border); }
+  #app.boxes #top.fit-strip.fit-nodate #clockWeather { padding-left: 0; border: 0; }
   #app.boxes #top.fit-strip.with-weather #hint { grid-area: 1 / 5 / 3; }
   #app.boxes #top.fit-strip.with-weather > div:nth-last-child(2) { grid-area: 1 / 6 / 3; }
   #app.boxes #top.fit-strip.weather-right { grid-template-columns: max-content auto minmax(0, 1fr) auto auto auto; }
-  #app.boxes #top.fit-strip.weather-right #weather { grid-area: 1 / 4 / 3; }
+  #app.boxes #top.fit-strip.weather-right #clockWeather { grid-area: 1 / 4 / 3; }
   [data-theme="serra"] #app.boxes #top.fit-strip #art { left: auto; right: 0; width: 55%; height: 100%; -webkit-mask-image: linear-gradient(90deg, transparent, #000 40%); mask-image: linear-gradient(90deg, transparent, #000 40%); }
   /* Blocos: the rays of a small clock would be behind its date. */
   [data-theme="blocos"] #app.boxes #top.fit-plain { background: #f6f4ec; }
@@ -738,7 +773,7 @@
     <div id="clock">--:--</div>
     <div id="date">&nbsp;</div>
     <div id="host">&nbsp;</div>
-    <div id="weather" hidden>
+    <div id="clockWeather" hidden>
       <svg id="weatherIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" role="img"><path/></svg>
       <b id="weatherTemp"></b>
       <span id="weatherMore"><span id="weatherPlace"></span><span id="weatherRange"></span></span>
@@ -793,6 +828,12 @@
   <section class="card" id="disks" data-card="disks">
     <div class="title">Disks <span id="uptime" style="float:right;letter-spacing:0;text-transform:none"></span></div>
     <div id="diskList"></div>
+  </section>
+
+  <section class="card" id="weather" data-card="weather" hidden>
+    <img id="sky" alt="">
+    <div id="skyFall" hidden><canvas width="360" height="210"></canvas><canvas width="360" height="210"></canvas></div>
+    <div id="skyText"><span id="skyPlace"></span><b id="skyTemp"></b><span id="skyName"></span><span id="skyRange"></span></div>
   </section>
   </div>
 
@@ -1151,10 +1192,10 @@ window.addEventListener('resize', () => { fitted = {}; placeBoxes(); fitClock();
 /* ================= Cards ================= */
 // The user chooses the cards in the Pulso window. Each sample lists the cards that are off in
 // s.hidden (absent while every card is shown, and on older servers) and carries no data for
-// them. The names are the data-card attributes: clock, ai, cpu, ram, gpu, net, processes, disks.
-const METRICS = ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks'];   // also the ids of their elements
+// them. The names are the data-card attributes: clock, ai, cpu, ram, gpu, net, processes, disks, weather.
+const METRICS = ['cpu', 'ram', 'gpu', 'net', 'processes', 'disks', 'weather'];   // also the ids of their elements
 const CHART_OF = { cpu: cpuChart, ram: ramChart, gpu: gpuChart, net: netChart };
-let hiddenCards = ['processes'];   // off until the user turns it on; the first sample says the rest
+let hiddenCards = ['processes', 'weather'];   // off until the user turns them on; the first sample says the rest
 let aiShown = false;   // the AI card is on and has something to show
 // The order of the cards: s.order, absent while it is the original one (and on older servers).
 const CARDS = ['clock', 'ai'].concat(METRICS);
@@ -1181,6 +1222,7 @@ function fitClock() {
 // A card can be too low for the small line below its value: then the line is not shown, rather than
 // cut in half. It keeps its place, so nothing else moves.
 function fitInfo() {
+  fitSky();
   if (boxesActive) { ['ramInfo', 'gpuInfo'].forEach(id => { $(id).style.visibility = ''; }); return; }
   ['ramInfo', 'gpuInfo'].forEach(id => {
     const line = $(id), card = line.parentElement;
@@ -1236,9 +1278,9 @@ function landscape(order, metrics) {
   const groups = bands.filter(Array.isArray);
   // One group with at most one column beside it keeps its own grid (#metrics).
   result.split = groups.length > 1 || tall.length > 1;
-  const room = tall.length ? 3 : 5;
+  const room = tall.length ? 3 : count > 6 ? 4 : 5;
   const perRow = size => groups.length > 1 ? (size <= room ? size : size === 4 ? 2 : 3)
-    : tall.length > 1 ? Math.min(size, 2) : [0, 1, 2, 3, 2, 3, 3][size];
+    : tall.length > 1 ? Math.min(size, 2) : [0, 1, 2, 3, 2, 3, 3, 4][size];
   const sizes = groups.map(group => perRow(group.length));
   let columns = 1;
   while (sizes.some(size => columns % size)) columns++;
@@ -1535,7 +1577,7 @@ function fitTop(card, w, h) {
   card.classList.toggle('fit-plain', h < 110 || w < 300);
   card.style.setProperty('--cf', '100px');
   const ratio = clock.getBoundingClientRect().width / 100 || 2.6;
-  const weather = !$('weather').hidden;
+  const weather = !$('clockWeather').hidden;
   const parts = [clock, $('date'), $('host'), $('status'), $('hint')].concat(weather ? [$('weatherTemp'), $('weatherPlace'), $('weatherRange')] : []);
   // What goes first when there is no room, with the share of the card the clock then gets. The
   // temperature outlasts the date: a small card shows the time and the weather.
@@ -1567,6 +1609,7 @@ function fitAll() {
     const w = card.clientWidth, h = card.clientHeight;
     const key = [w, h, theme, name === 'ai' || name === 'disks' || name === 'processes' ? card.textContent : card.textContent.length, card.classList.contains('meter'), card.classList.contains('meter-card')].join('|');
     if (fitted[name] === key && name !== 'ai') return;
+    if (name === 'weather') return;   // fitSky()
     if (name === 'clock') fitTop(card, w, h);
     else if (name === 'ai') fitAi(card, w, h);
     else if (name === 'processes' || name === 'disks') fitList(name, card, w, h);
@@ -1590,10 +1633,12 @@ function setShapes(clock, ai) {
   shapes = next;
   layout();
 }
-function setCards(hidden, programs) {
+function setCards(hidden, programs, weather) {
   const next = Array.isArray(hidden) ? hidden.map(String) : [];
   // No list of programs, no card: older servers never send one, and the first one takes seconds.
   if (!Array.isArray(programs) && next.indexOf('processes') < 0) next.push('processes');
+  // The same while the weather is off or too old.
+  if (!isWeather(weather) && next.indexOf('weather') < 0) next.push('weather');
   if (next.join() === hiddenCards.join()) return;
   hiddenCards = next;
   METRICS.forEach(name => { if (!isShown(name) && CHART_OF[name]) CHART_OF[name].clear(); });
@@ -1606,7 +1651,7 @@ function render(s) {
   setTheme(s.theme);
   setOrder(s.order);
   setShapes(s.clockShape, s.aiShape);
-  setCards(s.hidden, s.processes);
+  setCards(s.hidden, s.processes, s.weather);
   setBoxes(s.boxes);
   if (isShown('clock')) $('host').textContent = s.host || '';
   renderWeather(s.weather);
@@ -1624,7 +1669,8 @@ function render(s) {
   fitInfo();
 }
 
-// s.weather is optional: absent while the weather is off (the default), too old, or the clock is hidden.
+// s.weather is optional: absent while the weather is off (the default), too old, or no card shows it.
+// It is in the Weather card, or beside the clock while that card is off.
 // One line icons on a 24 x 24 grid, by the groups of the WMO weather codes.
 const CLOUD = 'M7 14a4 4 0 0 1-.4-8A5.5 5.5 0 0 1 17.2 7.2A3.5 3.5 0 0 1 17 14Z';
 const WEATHER = {
@@ -1646,13 +1692,15 @@ function weatherKind(code, day) {
   if (code >= 71 && code <= 77 || code === 85 || code === 86) return 'snow';
   return code >= 51 ? 'rain' : 'cloud';
 }
+const isWeather = w => !!w && typeof w === 'object' && [w.temp, w.high, w.low, w.code].every(Number.isFinite);
 let weatherShown = '';
 function renderWeather(w) {
-  const good = w && typeof w === 'object' && [w.temp, w.high, w.low, w.code].every(Number.isFinite);
+  if (isShown('weather')) renderSky(w);
+  const good = isWeather(w) && !isShown('weather');
   const key = good ? JSON.stringify([w.place, w.temp, w.high, w.low, w.code, w.day, w.side]) : '';
   if (key === weatherShown) return;
   weatherShown = key;
-  $('weather').hidden = !good;
+  $('clockWeather').hidden = !good;
   $('top').classList.toggle('with-weather', !!good);
   $('top').classList.toggle('weather-right', !!good && w.side === 'right');
   if (good) {
@@ -1665,6 +1713,81 @@ function renderWeather(w) {
   }
   fitted.clock = '';
   fitClock();
+}
+
+/* ================= The Weather card ================= */
+// A photo for each kind of weather, from Pulso itself (crates/pulso-core/sky): only the one in use is
+// loaded. `behind` is the colour until it arrives, `x` the part that stays in a narrow card, in percent.
+const SKIES = {
+  sun: { photo: 'sun', behind: '#3f6ea5', x: 70 },
+  sunCloud: { photo: 'sun-cloud', behind: '#2d5a9e', x: 60 },
+  cloud: { photo: 'cloud', behind: '#4b5558', x: 65 },
+  fog: { photo: 'fog', behind: '#62636f', x: 75 },
+  rain: { photo: 'rain', behind: '#31504f', x: 50 },
+  storm: { photo: 'storm', behind: '#241a66', x: 42 },
+  snow: { photo: 'snow', behind: '#5b6470', x: 70 },
+  moon: { photo: 'moon', behind: '#0b2a4a', x: 60 },
+  moonCloud: { photo: 'moon-cloud', behind: '#161c40', x: 75 }
+};
+let skyShown = '', skyText = '', skyFitted = '';
+// A photo that did not arrive is asked for again with the next sample.
+$('sky').addEventListener('error', () => { skyShown = ''; });
+// Snow on two equal sheets, one above the other: when they moved by one sheet, it starts again. It moves
+// in few steps, so that the phone rests in between.
+function drawSnow() {
+  let seed = 77;
+  const r = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const flakes = Array.from({ length: 34 }, () => [r() * 360, r() * 210, .3 + r() * .5, .8 + r() * 1.2]);
+  document.querySelectorAll('#skyFall canvas').forEach(sheet => {
+    const p = sheet.getContext('2d');
+    p.clearRect(0, 0, 360, 210);
+    p.fillStyle = '#fff';
+    flakes.forEach(([x, y, light, size]) => [y, y - 210].forEach(top => { p.globalAlpha = light; p.beginPath(); p.arc(x, top, size, 0, 7); p.fill(); }));
+  });
+}
+function renderSky(w) {
+  const kind = weatherKind(w.code, w.day), sky = SKIES[kind], degrees = v => Math.round(v) + '°';
+  const text = [String(w.place || ''), degrees(w.temp), WEATHER[kind][0], '↑ ' + degrees(w.high) + '\u2002↓ ' + degrees(w.low)];
+  if (kind !== skyShown) {
+    skyShown = kind;
+    $('weather').style.background = sky.behind;
+    $('sky').style.objectPosition = sky.x + '% 50%';
+    $('sky').src = 'sky/' + sky.photo + '.webp';
+    $('skyFall').hidden = kind !== 'snow';
+    if (kind === 'snow') drawSnow();
+  }
+  if (text.join('|') === skyText) return;
+  skyText = text.join('|');
+  ['skyPlace', 'skyTemp', 'skyName', 'skyRange'].forEach((id, i) => { $(id).textContent = text[i]; });
+  skyFitted = '';
+}
+// The sizes of the text for this card. What goes first when there is no room: the name of the weather (the
+// photo says it), the highest and lowest, the city. The temperature always stays.
+function fitSky() {
+  const card = $('weather'), w = card.clientWidth, h = card.clientHeight;
+  if (card.hidden || !w || !h) return;
+  const key = [w, h, theme, skyText].join('|');
+  if (key === skyFitted) return;
+  skyFitted = key;
+  const line = h < 74 || w / h > 3.4, set = (name, value) => card.style.setProperty(name, value.toFixed(1) + 'px');
+  const edge = clamp(6, w * .06, 26), rows = ['skyPlace', 'skyTemp', 'skyName', 'skyRange'].map($);
+  clearFit(card);
+  card.classList.toggle('fit-line', line); card.classList.toggle('fit-tall', h > w * 1.35);
+  set('--sx', edge); set('--sp', line ? 2 : clamp(3, h * .05, 18));
+  let size = line ? clamp(13, h * .52, 46) : clamp(15, Math.min(h * .34, w * .27), 120);
+  const fits = () => {
+    const small = line ? clamp(9, size * .48, 18) : clamp(9.5, size * .29, 26);
+    set('--st', size); set('--ss', small);
+    const q = card.getBoundingClientRect(), boxes = rows.map(row => row.getBoundingClientRect()).filter(b => b.width);
+    // In a line a long name of a city is cut short, but not to a few letters.
+    return boxes.every(b => b.top >= q.top - .5 && b.bottom <= q.bottom + .5 && b.right <= q.left + w - edge + 3)
+      && (!line || card.classList.contains('fit-noplace') || rows[0].clientWidth >= Math.min(rows[0].scrollWidth, small * 4.5) - 1);
+  };
+  for (const drop of ['', 'fit-noname', 'fit-norange', 'fit-noplace']) {
+    if (drop) card.classList.add(drop);
+    if (fits()) break;
+  }
+  for (let i = 0; i < 12 && !fits(); i++) size *= .9;
 }
 
 function renderCpu(cpu) {

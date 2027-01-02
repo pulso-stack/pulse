@@ -12,6 +12,7 @@ macos/app/Pulso text eol=lf
 *.rs   text eol=lf
 *.toml text eol=lf
 index.html text eol=lf
+*.webp binary
 crates/**/ui/** text eol=lf
 # Test fixtures and golden files are compared byte for byte: never converted.
 **/tests/fixtures/** -text

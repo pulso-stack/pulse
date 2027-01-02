@@ -41,20 +41,20 @@ The full threat model is in [docs/threat-model.md](docs/threat-model.md). In sho
 
 - **Local server.** The dashboard listens on `127.0.0.1` and `[::1]` only, on one port (8080 or
   the next free one), and answers only `GET`/`HEAD` on `/`, `/index.html` and `/api/stats`. There
-  is no endpoint that runs commands, writes files or serves files from disk: the page is compiled
-  into the program.
+  is no endpoint that runs commands, writes files or serves files from disk: the page and the nine
+  photos of the Weather card (`/sky/*.webp`, fixed paths) are compiled into the program.
 - **Requests from web pages are refused.** Checks run in this order: `Host` must be exactly one
   `localhost` or `localhost:<port>` (else `400`, which also defeats DNS rebinding); method (else
   `405`); an `Origin` header other than `http://localhost:<port>` gives `403`; `Sec-Fetch-Site`
   must be absent, `same-origin` or `none` (another localhost port or another site gives `403`; a
-  top-level navigation may open the page, never `/api/stats`); unknown paths give `404`.
+  top-level navigation may open the page, never `/api/stats` or a photo); unknown paths give `404`.
 - **Fixed response headers** on every answer: `Cache-Control: no-store`,
   `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
   `Cross-Origin-Resource-Policy: same-origin`, `X-Frame-Options: DENY`, `Connection: close`, and
   never any `Access-Control-*` (CORS) header. The page also carries a strict
   `Content-Security-Policy`: `default-src 'none'`, its one inline script and one style block
-  allowed by SHA-256 hash, inline `style=` attributes, requests to its own origin only, no base,
-  form or frame. CI loads the page in headless Chrome (desktop and phone viewports) and fails on
+  allowed by SHA-256 hash, inline `style=` attributes, requests to and images from its own origin only,
+  no base, form or frame. CI loads the page in headless Chrome (desktop and phone viewports) and fails on
   any violation.
 - **Limits.** 8 KB of request headers, 2 s per socket read or write, 3 s from accept to the last
   byte, no request bodies, no keep-alive, 4 workers with a queue of 16.

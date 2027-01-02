@@ -124,7 +124,7 @@ setTimeout(function () {
       a.left >= b.left - 0.5 && a.right <= b.right + 0.5;
     if (!inside) cut.push(name);
   };
-  ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue', 'aiTitle'].concat(document.getElementById('weather').hidden ? [] : ['weatherIcon', 'weatherTemp', 'weatherRange']).forEach(function (id) {
+  ['clock', 'date', 'status', 'cpuValue', 'ramValue', 'gpuValue', 'downValue', 'upValue', 'aiTitle'].concat(document.getElementById('clockWeather').hidden ? [] : ['weatherIcon', 'weatherTemp', 'weatherRange'], document.getElementById('weather').hidden ? [] : ['skyPlace', 'skyTemp', 'skyName', 'skyRange']).forEach(function (id) {
     check(document.getElementById(id), id);
   });
   // Around a wide clock or AI card the others are low: a small line is whole or not there, never cut in half.
@@ -415,6 +415,13 @@ if ! grep -q '"weather":{"place"' "$out/before-weather.html"; then
   echo "::error title=Page layout::The sample with the weather was not made."
   exit 1
 fi
+# The same in its own card: no card is off. With Top processes that is every card.
+sed -e 's/,"hidden":\[[^]]*\]//' "$out/before-weather.html" > "$out/before-sky.html"
+sed -i -e 's/,"hidden":\[[^]]*\]//' -e 's/"weather":{"place"/"hidden":["weather"],"weather":{"place"/' "$out/before-weather.html"
+before="$out/before-sky.html"
+make_page landscape-sky
+measure landscape-sky
+check_page landscape-sky
 before="$out/before-weather.html"
 make_page landscape-weather
 measure landscape-weather
@@ -457,6 +464,10 @@ check_control control-portrait
 make_page portrait
 measure portrait
 check_page portrait
+before="$out/before-sky.html"
+make_page portrait-sky
+measure portrait-sky
+check_page portrait-sky
 before="$out/before-weather.html"
 make_page portrait-weather
 measure portrait-weather

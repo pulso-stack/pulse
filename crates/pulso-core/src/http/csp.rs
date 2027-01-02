@@ -38,7 +38,7 @@ pub fn page_csp() -> &'static str {
 }
 
 /// Builds the policy for `page`: nothing is allowed except its own inline style and script
-/// blocks, inline `style=` attributes and requests to its own origin.
+/// blocks, inline `style=` attributes, and requests to and images from its own origin.
 pub fn build_csp(page: &[u8]) -> String {
     let scripts = hash_sources(page, "script");
     let styles = hash_sources(page, "style");
@@ -48,6 +48,7 @@ pub fn build_csp(page: &[u8]) -> String {
     policy.push_str(STYLE_ATTRIBUTES);
     policy.push_str("; ");
     policy.push_str("connect-src 'self'; ");
+    policy.push_str("img-src 'self'; ");
     policy.push_str("base-uri 'none'; ");
     policy.push_str("form-action 'none'; ");
     policy.push_str("frame-ancestors 'none'");
