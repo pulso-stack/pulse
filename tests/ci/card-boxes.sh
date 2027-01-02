@@ -110,7 +110,7 @@ setTimeout(function () {
   };
   var draw = function () { render(sample); render(sample); fitClock(); };
   var automatic = function () { return all().map(function (name) { return name + boxOf(name).map(Math.round).join() + getComputedStyle(element(name)).padding; }).join(' ') + document.getElementById('cpuValue').getBoundingClientRect().height; };
-  [undefined, 'aurora', 'orbita', 'serra', 'terminal', 'blocos'].forEach(function (theme) {
+  [undefined, 'aurora', 'orbita', 'serra', 'terminal', 'blocos', 'blueprint', 'transit', 'hifi', 'riso'].forEach(function (theme) {
     sample.theme = theme; sample.hidden = []; sample.ai = ai; delete sample.boxes;
     draw();
     var before = automatic();
@@ -169,7 +169,7 @@ EOF
   echo "--- $name"
   cat "$out/$name.txt"
   problems="$(sed -n 's/^problems=//p' "$out/$name.txt")"
-  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=144' "$out/$name.txt" || [ -z "$problems" ]; then
+  if ! grep -q -x "viewport=${width}x$height" "$out/$name.txt" || ! grep -q -x 'cases=240' "$out/$name.txt" || [ -z "$problems" ]; then
     echo "::error title=Card boxes::The page did not run all its cases ($name)."
     tail -n 20 "$out/$name.log"
     failed=1
